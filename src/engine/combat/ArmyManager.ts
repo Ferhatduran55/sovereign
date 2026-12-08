@@ -3,7 +3,7 @@ import type { Army, ArmyOrder, BattleLine, OrderKind, PresetId, RouteMode, Stanc
 import { aggregateEdicts } from '../../shared/types/diplomacy';
 import { TICKS_PER_DAY } from '../../shared/types/world';
 import type { Vec2 } from '../../shared/types/world';
-import { clamp } from '../util/math';
+import { clamp } from '../../shared/util/math';
 import { provinceAt } from '../map/WorldGenerator';
 import { riskGridFor } from '../sim/CourierSystem';
 import { atWar, emit, isFriendly, makeCharacter, newId, seasonOf } from '../sim/WorldState';

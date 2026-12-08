@@ -1,6 +1,6 @@
 /** Game shell: boots the renderer, SimWorker, UI modules, input (selection, marquee, orders, hotkeys) and save/load flows. */
 import SimWorkerCtor from '../engine/sim/SimWorker?worker&inline';
-import { setLanguage, t, tt } from '../i18n';
+import { setLanguage, t, tt } from '../shared/i18n';
 import type { SettingsConfig, NewGameConfig } from '../shared/types/config';
 import type { RouteMode } from '../shared/types/entities';
 import type { Severity } from '../shared/types/events';
@@ -11,11 +11,11 @@ import { SoundEngine } from '../engine/audio/SoundEngine';
 import type { SfxName } from '../engine/audio/SoundEngine';
 import { fromPacket, generateWorld } from '../engine/map/WorldGenerator';
 import type { GeoCore } from '../engine/map/WorldGenerator';
-import { ClientWorld } from '../engine/render/ClientWorld';
+import { ClientWorld } from '../engine/bridge/ClientWorld';
 import { MAP_MODES } from '../engine/render/TerrainShader';
 import { SceneManager } from '../engine/render/SceneManager';
 import type { PickHit } from '../engine/render/SceneManager';
-import { hashString } from '../engine/util/math';
+import { hashString } from '../shared/util/math';
 import { SaveManager } from '../persistence/SaveManager';
 import { ArmyFormationModal } from '../ui/ArmyFormationModal';
 import { DiplomacyGovernanceModal } from '../ui/DiplomacyGovernanceModal';
@@ -198,6 +198,8 @@ class Game {
     this.settings = s;
     this.saves.saveSettings(s);
     setLanguage(s.language);
+    // i18n itself is DOM-free (shared layer); the document language is applied here.
+    document.documentElement.lang = s.language;
     document.title = t('app.title');
     this.applyUiScale();
     this.scene.applySettings(s);

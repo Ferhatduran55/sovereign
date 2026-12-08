@@ -17,7 +17,7 @@ echo "architecture check…"
 
 # ---------------------------------------------------------------- engine purity
 # engine/ must never import React, the DOM, or higher layers.
-for dir in src/engine/sim src/engine/combat src/engine/map src/engine/util; do
+for dir in src/engine/sim src/engine/combat src/engine/map src/engine/bridge; do
   [ -d "$dir" ] || continue
   hits=$(grep -rn "from 'react'\|from 'react-dom'\|from '\.\./ui/\|from '\.\./render/\|from '\.\./app/\|from '\.\./\.\./ui/\|from '\.\./\.\./render/" "$dir" --include=*.ts 2>/dev/null || true)
   [ -n "$hits" ] && viol "engine-purity" "$dir" "$hits"
@@ -38,8 +38,10 @@ hits=$(grep -rn "Date\.now()\|performance\.now()" src/engine/sim src/engine/comb
 
 # ---------------------------------------------------------------- shared must not depend on engine
 if [ -d src/shared ]; then
-  hits=$(grep -rn "from '\.\./engine/\|from '@engine/" src/shared --include=*.ts 2>/dev/null || true)
-  [ -n "$hits" ] && viol "shared-direction" "src/shared" "$hits"
+  hits=$(grep -rn "from '\.\./engine/\|from '@engine/\|from '\.\./ui/\|from '\.\./render/\|from '@ui/" src/shared --include=*.ts 2>/dev/null || true)
+  [ -n "$hits" ] && viol "shared-direction" "src/shared (must not import engine/ui/render)" "$hits"
+  hits=$(grep -rn "\bdocument\.\|\bwindow\.\|from 'react'" src/shared --include=*.ts 2>/dev/null || true)
+  [ -n "$hits" ] && viol "shared-purity" "src/shared" "$hits"
 fi
 
 # ---------------------------------------------------------------- data layer

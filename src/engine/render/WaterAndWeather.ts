@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { WEATHER_GRID, WORLD_SIZE } from '../../shared/types/world';
 import type { WeatherKind } from '../../shared/types/world';
-import { clamp, smoothstep } from '../util/math';
+import { clamp, smoothstep } from '../../shared/util/math';
 import { CLOUD_GLSL, NOISE_GLSL, makeDataTexture } from './TerrainShader';
 
 const SEA_VERT = /* glsl */ `

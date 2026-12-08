@@ -5,9 +5,9 @@ import {
 } from '../shared/types/config';
 import type { NewGameConfig } from '../shared/types/config';
 import { CULTURES } from '../shared/types/world';
-import { onLanguageChange, t, tt } from '../i18n';
+import { onLanguageChange, t, tt } from '../shared/i18n';
 import { crestDataUrl } from '../engine/render/AssetFactory';
-import { rollName } from '../engine/util/NameGenerator';
+import { rollName } from '../shared/util/names';
 import { button, checkbox, clear, div, el, field, hex, select, slider, span, textInput } from './dom';
 
 export interface MenuHandlers {

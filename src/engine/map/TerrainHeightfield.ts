@@ -4,7 +4,7 @@
  */
 import { HF_N, SEA_LEVEL, WORLD_SIZE } from '../../shared/types/world';
 import type { Biome, HeightfieldData } from '../../shared/types/world';
-import { clamp } from '../util/math';
+import { clamp } from '../../shared/util/math';
 
 export interface Vec3Like {
   x: number;

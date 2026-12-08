@@ -2,9 +2,9 @@
 import { crestDataUrl } from '../engine/render/AssetFactory';
 import { armyTotal, dominantUnit } from '../engine/combat/ArmyTemplate';
 import { getTerrainHeight } from '../engine/map/TerrainHeightfield';
-import { fmtNum } from '../engine/util/math';
+import { fmtNum } from '../shared/util/math';
 import type { Army } from '../shared/types/entities';
-import { t } from '../i18n';
+import { t } from '../shared/i18n';
 import { bar, button, div, el, hex, span } from './dom';
 import type { GameApi } from './GameApi';
 import { PAYLOAD_ICON, STANCE_ICON, TITLE_ICON, UNIT_ICON, armyName, riskColor } from './format';

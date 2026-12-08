@@ -4,7 +4,7 @@ import { WORLD_SIZE } from '../../shared/types/world';
 import type { BridgeSite, RiverPath, RoadPath, Vec2 } from '../../shared/types/world';
 import type { TerrainHeightfield } from '../map/TerrainHeightfield';
 import type { HullLoop, RealmLabel } from '../map/BorderDissolver';
-import { Rng, clamp, smoothstep } from '../util/math';
+import { Rng, clamp, smoothstep } from '../../shared/util/math';
 import { makeDataTexture } from './TerrainShader';
 
 export function buildTerrainGeometry(hf: TerrainHeightfield, segments: number): THREE.BufferGeometry {

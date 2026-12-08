@@ -1,6 +1,6 @@
 /** Supply lines, seasonal attrition, forage and encampment recovery. */
 import { aggregateEdicts } from '../../shared/types/diplomacy';
-import { clamp } from '../util/math';
+import { clamp } from '../../shared/util/math';
 import { armyTotal } from '../combat/ArmyTemplate';
 import { provinceAt } from '../map/WorldGenerator';
 import { isFriendly, seasonOf } from './WorldState';

@@ -5,7 +5,7 @@ import type { RouteMode } from '../shared/types/entities';
 import type { Severity } from '../shared/types/events';
 import type { CouncilContext } from '../shared/types/diplomacy';
 import type { GeoCore } from '../engine/map/WorldGenerator';
-import type { ClientWorld } from '../engine/render/ClientWorld';
+import type { ClientWorld } from '../engine/bridge/ClientWorld';
 import type { SceneManager } from '../engine/render/SceneManager';
 import type { SfxName } from '../engine/audio/SoundEngine';
 

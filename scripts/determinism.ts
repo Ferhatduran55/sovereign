@@ -13,7 +13,7 @@ import { createWorldState, checkVictory } from '../src/engine/sim/WorldState';
 import type { SimContext, WorldState } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';
 import { setActiveHeightfield } from '../src/engine/map/TerrainHeightfield';
-import { Rng, hashString } from '../src/engine/util/math';
+import { Rng, hashString } from '../src/shared/util/math';
 import { dailyEconomy, governorInvestments, monthlyEconomy, recalcRealms } from '../src/engine/sim/EconomySystem';
 import { dailySupply, monthlySupply } from '../src/engine/sim/SupplySystem';
 import { dailyGovernance, monthlyDivan, monthlyGovernance } from '../src/engine/sim/VassalGovernance';

@@ -4,13 +4,13 @@ import type { CourierPayload, CourierTask, OrderKind, RouteMode, UnitType } from
 import type { EventLogEntry } from '../shared/types/events';
 import { BUILDINGS, SEASONS, START_YEAR, WEATHER_GRID, WORLD_SIZE } from '../shared/types/world';
 import type { BuildingId, Season } from '../shared/types/world';
-import { formatDate, onLanguageChange, t, tt } from '../i18n';
+import { formatDate, onLanguageChange, t, tt } from '../shared/i18n';
 import { crestDataUrl } from '../engine/render/AssetFactory';
 import { armyTotal } from '../engine/combat/ArmyTemplate';
 import { buildingCost } from '../engine/sim/EconomySystem';
 import { MAP_MODES } from '../engine/render/TerrainShader';
 import type { MapMode } from '../engine/render/TerrainShader';
-import { fmtNum, clamp } from '../engine/util/math';
+import { fmtNum, clamp } from '../shared/util/math';
 import { bar, button, clear, div, el, field, hex, interactionGuard, select, span } from './dom';
 import type { GameApi } from './GameApi';
 import { PAYLOAD_ICON, SEASON_ICON, STANCE_ICON, TITLE_ICON, WEATHER_ICON, armyName, describeEvent, riskColor } from './format';

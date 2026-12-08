@@ -7,8 +7,8 @@ import { NAV_CELL, NAV_N, RASTER_N, SEA_LEVEL, WORLD_SIZE } from '../../shared/t
 import type {
   BridgeSite, Biome, CultureId, GeometryPacket, HeightfieldData, LakeInfo, ProvinceGeo, ProvinceScale, RiverPath, RiverPoint, RoadPath, SettlementKind, Vec2, WorldType,
 } from '../../shared/types/world';
-import { MinHeap, Rng, clamp, fbm, lerp, ridged, smoothstep } from '../util/math';
-import { generateName } from '../util/NameGenerator';
+import { MinHeap, Rng, clamp, fbm, lerp, ridged, smoothstep } from '../../shared/util/math';
+import { generateName } from '../../shared/util/names';
 import { Pathfinder } from './Pathfinder';
 import { TerrainHeightfield, allocateHeightfield } from './TerrainHeightfield';
 

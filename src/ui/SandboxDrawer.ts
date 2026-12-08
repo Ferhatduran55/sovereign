@@ -3,7 +3,7 @@ import { UNIT_TYPES } from '../shared/types/entities';
 import type { UnitType } from '../shared/types/entities';
 import { SEASONS, WEATHER_KINDS } from '../shared/types/world';
 import type { WeatherKind } from '../shared/types/world';
-import { onLanguageChange, t, tt } from '../i18n';
+import { onLanguageChange, t, tt } from '../shared/i18n';
 import { button, checkbox, clear, div, el, field, select, slider } from './dom';
 import type { GameApi } from './GameApi';
 

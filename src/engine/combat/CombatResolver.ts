@@ -3,7 +3,7 @@
  * Encirclement / Overrun (stackwipe) that makes infinite corner ping-pong impossible, and sieges.
  */
 import type { Army, Battle, BattleSide, Siege } from '../../shared/types/entities';
-import { clamp } from '../util/math';
+import { clamp } from '../../shared/util/math';
 import { sendCourier } from '../sim/CourierSystem';
 import { regionIndex } from '../sim/SupplySystem';
 import { atWar, emit, isFriendly, newId } from '../sim/WorldState';

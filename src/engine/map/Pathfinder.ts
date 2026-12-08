@@ -5,7 +5,7 @@
 import { NAV_CELL, NAV_N, SEA_LEVEL } from '../../shared/types/world';
 import type { Season, TerrainMod, Vec2 } from '../../shared/types/world';
 import type { RouteMode } from '../../shared/types/entities';
-import { MinHeap, clamp } from '../util/math';
+import { MinHeap, clamp } from '../../shared/util/math';
 import type { TerrainHeightfield } from './TerrainHeightfield';
 
 export interface PathOptions {

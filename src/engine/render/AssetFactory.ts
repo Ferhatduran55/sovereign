@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { BannerDesign, CultureId, SettlementKind } from '../../shared/types/world';
 import type { UnitType } from '../../shared/types/entities';
-import { Rng } from '../util/math';
+import { Rng } from '../../shared/util/math';
 
 export class GeoBuilder {
   private parts: THREE.BufferGeometry[] = [];

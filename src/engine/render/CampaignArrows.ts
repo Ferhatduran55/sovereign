@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { Vec2 } from '../../shared/types/world';
 import { getTerrainHeight } from '../map/TerrainHeightfield';
-import { clamp } from '../util/math';
+import { clamp } from '../../shared/util/math';
 
 export interface ArrowEntry {
   key: string;

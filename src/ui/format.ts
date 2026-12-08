@@ -2,8 +2,8 @@
 import type { Army, CourierPayload, Stance, UnitType } from '../shared/types/entities';
 import type { EventLogEntry } from '../shared/types/events';
 import type { Season, WeatherKind } from '../shared/types/world';
-import type { ClientWorld } from '../engine/render/ClientWorld';
-import { t, tt } from '../i18n';
+import type { ClientWorld } from '../engine/bridge/ClientWorld';
+import { t, tt } from '../shared/i18n';
 
 export function armyName(a: Army): string {
   if (a.isRebel) return t('army.rebels');

@@ -5,7 +5,7 @@
 import type { SandboxOp, Command, DeltaPacket, SaveGame, WorkerMessage } from '../../shared/types/protocol';
 import type { Army } from '../../shared/types/entities';
 import { SEASONS, DAYS_PER_YEAR } from '../../shared/types/world';
-import { Rng, clamp, hashString } from '../util/math';
+import { Rng, clamp, hashString } from '../../shared/util/math';
 import { generateWorld, toPacket } from '../map/WorldGenerator';
 import type { WorldGeometry } from '../map/WorldGenerator';
 import { setActiveHeightfield } from '../map/TerrainHeightfield';

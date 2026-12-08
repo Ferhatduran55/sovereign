@@ -2,7 +2,7 @@
 import { EDICT_DEFS, aggregateEdicts } from '../../shared/types/diplomacy';
 import type { BuildingId, DivanFocus, EdictId } from '../../shared/types/world';
 import { MAX_BUILDING_LEVEL } from '../../shared/types/world';
-import { clamp } from '../util/math';
+import { clamp } from '../../shared/util/math';
 import { buildArmy } from '../combat/ArmyTemplate';
 import { recruitUnits } from '../combat/ArmyManager';
 import { buildingCost, collectTax, tryInvest } from './EconomySystem';

@@ -2,7 +2,7 @@
 import { QUALITY_PRESETS } from '../shared/types/config';
 import type { QualityPreset, SettingsConfig } from '../shared/types/config';
 import type { SaveGame } from '../shared/types/protocol';
-import { getLanguage, onLanguageChange, t, tt } from '../i18n';
+import { getLanguage, onLanguageChange, t, tt } from '../shared/i18n';
 import type { SaveManager } from '../persistence/SaveManager';
 import { button, checkbox, clear, div, el, field, select, slider, span, textInput } from './dom';
 

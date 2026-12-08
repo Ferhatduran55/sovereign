@@ -6,7 +6,7 @@
  */
 import { RASTER_N, WORLD_SIZE } from '../../shared/types/world';
 import type { Vec2 } from '../../shared/types/world';
-import { clamp } from '../util/math';
+import { clamp } from '../../shared/util/math';
 
 export interface HullLoop {
   realm: number;
