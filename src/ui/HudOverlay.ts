@@ -3,7 +3,7 @@ import { COURIER_PAYLOADS, ORDER_KINDS, UNIT_TYPES } from '../shared/types/entit
 import type { CourierPayload, CourierTask, OrderKind, RouteMode, UnitType } from '../shared/types/entities';
 import type { EventLogEntry } from '../shared/types/events';
 import { BUILDINGS, SEASONS, START_YEAR, WEATHER_GRID, WORLD_SIZE } from '../shared/types/world';
-import type { BuildingId, Season } from '../shared/types/world';
+import type { BuildingId, Realm, Season } from '../shared/types/world';
 import { formatDate, onLanguageChange, t, tt } from '../shared/i18n';
 import { crestDataUrl } from '../render/assets/AssetFactory';
 import { armyTotal } from '../engine/combat/ArmyTemplate';
@@ -13,6 +13,7 @@ import type { MapMode } from '../render/scene/TerrainShader';
 import { fmtNum, clamp } from '../shared/util/math';
 import { bar, button, clear, div, el, field, hex, interactionGuard, select, span } from './dom';
 import type { GameApi } from './GameApi';
+import type { ClientWorld } from '../engine/bridge/ClientWorld';
 import { PAYLOAD_ICON, SEASON_ICON, STANCE_ICON, TITLE_ICON, WEATHER_ICON, armyName, describeEvent, riskColor } from './format';
 
 type Drawer = 'ledger' | 'couriers' | 'log' | null;
@@ -113,12 +114,36 @@ export class HudOverlay {
   }
 
   /* ------------------------------------------------------------------ top bars */
+  /**
+   * Diff-based HUD state. The overlay used to be rebuilt from scratch 4x per second: every frame
+   * allocated ~40 nodes and threw away click targets (a button under the cursor could vanish
+   * mid-click, and the GC churn showed up in frame times). Now the tree is built once and only the
+   * values that actually changed are written.
+   */
+  private nodes: {
+    root: HTMLElement | null;
+    realm: string;
+    stats: HTMLElement[];
+    flags: HTMLElement | null;
+    date: HTMLElement | null;
+    speed: HTMLElement | null;
+    modes: HTMLElement | null;
+    flagSig: string;
+  } = { root: null, realm: '', stats: [], flags: null, date: null, speed: null, modes: null, flagSig: '' };
+
   update(force = false): void {
     const cw = this.api.cw;
     const realm = cw.player;
     if (!realm || !cw.ready) return;
     if (!force && this.busy()) return;
     const geo = this.api.geo();
+    const rebuild = force || this.nodes.root !== this.topLeft || this.nodes.realm !== `${cw.playerRealm}:${realm.dynasty}:${this.mode}:${this.api.geo()?.seed}`;
+    if (!rebuild) {
+      this.patch(realm, cw);
+      return;
+    }
+    this.nodes.realm = `${cw.playerRealm}:${realm.dynasty}:${this.mode}:${this.api.geo()?.seed}`;
+    this.nodes.root = this.topLeft;
     clear(this.topLeft);
     const crest = el('img', 'crest');
     crest.src = crestDataUrl(realm.banner ?? realm.color, realm.emblem, 72);
@@ -138,6 +163,8 @@ export class HudOverlay {
       stat('⚖', `${Math.round(realm.stability)}`, '', t('hud.stability')),
       stat('⭐', fmtNum(realm.score), `${Math.round(realm.prestige)}`, t('hud.prestige')),
     );
+    // remember the value nodes so `patch()` can update them in place
+    this.nodes.stats = [...stats.children].map((c) => c.querySelector('.val') as HTMLElement).filter(Boolean);
     // alerts
     const unread = cw.events.filter((e) => e.id > this.logRead && (e.realm === cw.playerRealm || e.other === cw.playerRealm) && (e.kind === 'courier' || e.kind === 'report' || e.kind === 'battle' || e.kind === 'siegeEnd')).length;
     let lowLoyal = -1;
@@ -188,6 +215,8 @@ export class HudOverlay {
       button('🐎', () => this.api.openModal('couriers'), 'qbtn', t('hud.couriers')),
     );
     this.topLeft.append(head, stats, flags, quick);
+    this.nodes.flags = flags;
+    this.nodes.flagSig = [unread, lowCount, sieges.length, offers.length].map((n) => (n > 0 ? 1 : 0)).join('');
     // time / map control cluster
     const doy = Math.floor(cw.tick / 10) % 360;
     const season: Season = SEASONS[Math.floor(doy / 90)]!;
@@ -208,7 +237,70 @@ export class HudOverlay {
     }, `mbtn ${this.mode === m ? 'active' : ''}`));
     clear(this.clusterBox);
     this.clusterBox.append(date, speed, modes);
+    this.nodes.date = date;
+    this.nodes.speed = speed;
+    this.nodes.modes = modes;
     void force;
+  }
+
+  /** Write only what changed — called on the 4 Hz tick instead of rebuilding the HUD. */
+  private patch(realm: Realm, cw: ClientWorld): void {
+    const set = (node: HTMLElement | null | undefined, value: string): void => {
+      if (node && node.textContent !== value) node.textContent = value;
+    };
+    const [gold, manpower, supplies, stability, score] = this.nodes.stats;
+    const net = realm.income;
+    set(gold, fmtNum(realm.gold));
+    set(gold?.parentElement?.querySelector('.sub') as HTMLElement | null, `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')}`);
+    set(manpower, fmtNum(realm.manpower));
+    set(manpower?.parentElement?.querySelector('.sub') as HTMLElement | null, `+${fmtNum(realm.manpowerRate)}`);
+    set(supplies, fmtNum(realm.supplies));
+    set(stability, `${Math.round(realm.stability)}`);
+    set(score, fmtNum(realm.score));
+    set(score?.parentElement?.querySelector('.sub') as HTMLElement | null, `${Math.round(realm.prestige)}`);
+    // time cluster: date/weather/speed classes change slowly and are cheap to compare
+    const doy = Math.floor(cw.tick / 10) % 360;
+    const season: Season = SEASONS[Math.floor(doy / 90)]!;
+    const d = this.nodes.date?.querySelector('.d');
+    if (d) set(d as HTMLElement, formatDate(cw.day, START_YEAR));
+    const icon = this.nodes.date?.querySelector('.icon') as HTMLElement | null;
+    if (icon) set(icon, SEASON_ICON[season]);
+    const pauseBtn = this.nodes.speed?.firstElementChild as HTMLButtonElement | null;
+    if (pauseBtn) {
+      set(pauseBtn, cw.paused ? '▶' : '⏸');
+      pauseBtn.classList.toggle('active', cw.paused);
+    }
+    const modeBtns = this.nodes.modes ? [...this.nodes.modes.children] : [];
+    modeBtns.forEach((b, i) => b.classList.toggle('active', MAP_MODES[i] === this.mode));
+    // flag counts change often (unread reports, sieges, offers) — but so cheaply that recomputing
+    // them beats rebuilding four buttons
+    const flags = this.nodes.flags;
+    if (flags) {
+      const unread = cw.events.filter((e) => e.id > this.logRead && (e.realm === cw.playerRealm || e.other === cw.playerRealm) && (e.kind === 'courier' || e.kind === 'report' || e.kind === 'battle' || e.kind === 'siegeEnd')).length;
+      let lowCount = 0;
+      for (const p of cw.provinces) if (p.owner === cw.playerRealm && p.loyalty < 38) lowCount++;
+      const sieges = [...cw.sieges.values()].filter((s) => s.attacker === cw.playerRealm || cw.provinces[s.province]?.owner === cw.playerRealm).length;
+      const offers = (cw.diplomacy?.offers ?? []).filter((o) => o.to === cw.playerRealm).length;
+      const counts = [unread, lowCount, sieges, offers];
+      // a flag appears/disappears when its count crosses zero — only then do we rebuild the row
+      const sig = counts.map((n) => (n > 0 ? 1 : 0)).join('');
+      if (sig !== this.nodes.flagSig) this.update(true);
+      else {
+        [...flags.children].forEach((b, i) => {
+          const n = counts[i];
+          if (n === undefined || n <= 0) return;
+          const label = b.textContent ?? '';
+          const icon = label.slice(0, Math.max(0, label.lastIndexOf(' ')));
+          const wanted = `${icon} ${n}`;
+          if (label !== wanted) b.textContent = wanted;
+        });
+      }
+    }
+    const speedBtns = this.nodes.speed ? [...this.nodes.speed.querySelectorAll('.sbtn')].slice(1) : [];
+    speedBtns.forEach((b, i) => {
+      b.classList.toggle('active', !cw.paused && cw.speed === i + 1);
+      b.classList.toggle('cur', cw.speed === i + 1);
+    });
   }
 
   /* ------------------------------------------------------------------ minimap */

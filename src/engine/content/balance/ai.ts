@@ -31,6 +31,21 @@ export interface AiBalance {
   readonly offensiveShare: number;
   /** how many rebel-held provinces a single army is expected to handle */
   readonly rebelPerArmy: number;
+  /**
+   * Divan (council) automation. Phase 3.5: the Divan existed but the AI never switched it on, so
+   * half of the governance loop (auto-tax, auto-build, auto-recruit, focus auras) was dead.
+   */
+  readonly divanAutoTax: boolean;
+  readonly divanAutoBuild: boolean;
+  readonly divanAutoRecruit: boolean;
+  /** AI keeps this much gold in reserve before the Divan spends */
+  readonly divanBudgetReserve: number;
+  /** AI Divan focus by personality */
+  readonly divanFocusExpansionist: 'balanced' | 'economy' | 'military' | 'defense' | 'stability';
+  readonly divanFocusDefensive: 'balanced' | 'economy' | 'military' | 'defense' | 'stability';
+  readonly divanFocusMerchant: 'balanced' | 'economy' | 'military' | 'defense' | 'stability';
+  /** share of provinces the AI taxes manually each think (Divan handles the rest) */
+  readonly manualTaxShare: number;
   /** peace: accept when warscore below this (from their perspective) … */
   readonly peaceWarscoreLow: number;
   /** … or when exhaustion passes this */
@@ -106,6 +121,14 @@ export const AI_BALANCE: AiBalance = {
   threatRadius: 140,
   offensiveShare: 0.34,
   rebelPerArmy: 4,
+  divanAutoTax: true,
+  divanAutoBuild: true,
+  divanAutoRecruit: true,
+  divanBudgetReserve: 220,
+  divanFocusExpansionist: 'military',
+  divanFocusDefensive: 'defense',
+  divanFocusMerchant: 'economy',
+  manualTaxShare: 0.5,
   peaceWarscoreLow: -35,
   peaceExhaustion: 72,
   peaceMaxWarTicks: 7200,

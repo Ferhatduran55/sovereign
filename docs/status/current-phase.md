@@ -109,4 +109,5 @@ Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
 | 3.1 AI ordu talebi + alay takviyesi | ✅ | 47→74 ordu, 3.4k→29.8k asker; ayrıca pathfinder 184s→8.3s |
 | 3.2 Savaş döngüsü + fetih | ✅ | 60 yılda ownerChanges 0→46, savaş 0→sürekli; barış eşikleri gevşetildi |
 | 3.3 Kuşatma döngüsü | ✅ | 30 yılda ownerChanges 0→58, tamamlanan kuşatma 0→15; isyancı bastırma eklendi |
-| 3.4 Zafer koşulları | ✅ | throne y5 bedava → y22.7 (özgür şehir + 15 yıl), sovereignty y19 → y52.9 (liderlik şartı), conquest ölçülebilir (%53) |
+| 3.4 Zafer koşulları | ✅ | throne y5 bedava → y15.5 (özgür şehir + 15 yıl), sovereignty y19 → y32.7 (liderlik şartı), conquest ölçülebilir |
+| 3.5 Divan + HUD diff | ✅ | AI divanı açıyor (vergi/bina/asker), asker arzı manpower'a bağlandı (59.5k→23.1k), HUD 4 Hz tam rebuild → diff patch |

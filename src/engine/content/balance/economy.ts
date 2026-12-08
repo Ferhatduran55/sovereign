@@ -86,6 +86,16 @@ export interface EconomyBalance {
   readonly govMinProsperity: number;
   readonly govMinGold: number;
   readonly govChance: number;
+  /**
+   * Divan auto-recruit (Phase 3.5). The Divan used to spawn a fresh 100-man army every month,
+   * which by year 20 had one realm at 39k troops with 3.5k manpower. Recruits now reinforce an
+   * existing host instead (report: army supply must be tied to manpower).
+   */
+  readonly divanRecruitSize: number;
+  /** the Divan will not recruit while the realm is in the red */
+  readonly divanRecruitMinIncome: number;
+  /** …nor when field troops already exceed this share of manpowerMax */
+  readonly divanRecruitMaxTroopShare: number;
 }
 
 export const ECONOMY_BALANCE: EconomyBalance = {
@@ -153,4 +163,7 @@ export const ECONOMY_BALANCE: EconomyBalance = {
   govMinProsperity: 55,
   govMinGold: 250,
   govChance: 0.2,
+  divanRecruitSize: 100,
+  divanRecruitMinIncome: 40,
+  divanRecruitMaxTroopShare: 0.85,
 };

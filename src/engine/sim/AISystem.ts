@@ -6,7 +6,7 @@ import type { BuildingId, Realm } from '../../shared/types/world';
 import { raiseArmy, recruitUnits, setOrder, summonArmies, orderMove } from '../combat/ArmyManager';
 import { armyPower, armyTotal } from '../combat/ArmyTemplate';
 import { declareWar, findWar, proposePeace, proposeTreaty } from './DiplomacySystem';
-import { tryInvest } from './EconomySystem';
+import { collectTax, tryInvest } from './EconomySystem';
 import { atWar, getRel, hasTreaty, isFriendly, realmProvinceIds, realmStrength } from './WorldState';
 import type { SimContext } from './WorldState';
 import { toggleEdict } from './VassalGovernance';
@@ -198,6 +198,27 @@ function think(ctx: SimContext, r: Realm): void {
       }
     }
     if (best >= 0) declareWar(ctx, r.id, best);
+  }
+  // Divan setup: every realm automates its council once it can afford one (Phase 3.5)
+  if (r.divan && r.divan.province >= 0) {
+    r.divan.autoTax = AI.divanAutoTax;
+    r.divan.autoBuild = AI.divanAutoBuild;
+    r.divan.autoRecruit = AI.divanAutoRecruit;
+    r.divan.budgetReserve = AI.divanBudgetReserve;
+    if (r.divan.focus === 'balanced' && day > AI.warGraceDays) {
+      r.divan.focus =
+        r.ai.personality === 'merchant'
+          ? AI.divanFocusMerchant
+          : r.ai.personality === 'defensive'
+            ? AI.divanFocusDefensive
+            : AI.divanFocusExpansionist;
+    }
+  }
+  // manual taxation for the rest (calm, wealthy provinces), so revenue is not purely automatic
+  if (r.gold < AI.raiseMinGold * AI.manualTaxShare && ctx.rng.chance(0.5)) {
+    const calm = w.provinces.filter((p) => p.owner === r.id && p.controller === r.id && p.taxHeat < 30 && p.unrest < 40 && p.prosperity > 40);
+    const pick = calm[Math.floor(ctx.rng.next() * calm.length)];
+    if (pick) collectTax(ctx, r.id, pick.id, false);
   }
   peaceLogic(ctx, r);
   manageArmies(ctx, r, enemies);
