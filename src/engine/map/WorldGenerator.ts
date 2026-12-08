@@ -3,7 +3,7 @@
  * heightfield, lakes, Voronoi province graph (logic only), settlements, roads and bridges.
  */
 import { Delaunay } from 'd3-delaunay';
-import { NAV_CELL, NAV_N, RASTER_N, SEA_LEVEL, WORLD_SIZE } from '../../shared/types/world';
+import { MARCH_MAX_HEIGHT, MARCH_MAX_SLOPE, NAV_CELL, NAV_N, RASTER_N, SEA_LEVEL, WORLD_SIZE } from '../../shared/types/world';
 import type {
   BridgeSite, Biome, CultureId, GeometryPacket, HeightfieldData, LakeInfo, ProvinceGeo, ProvinceScale, RiverPath, RiverPoint, RoadPath, SettlementKind, Vec2, WorldType,
 } from '../../shared/types/world';
@@ -973,6 +973,8 @@ function chooseSeat(
       if (fgProv[fj * FG + fi] !== pr.id) continue;
       const h = hf.getHeight(x, z);
       if (h < 1.3 || hf.waterDepth(x, z) > 0.05) continue;
+      // a seat must be a place an army can stand: same slope/height law the pathfinder enforces
+      if (h > MARCH_MAX_HEIGHT || hf.getSlope(x, z) > MARCH_MAX_SLOPE) continue;
       let ok = true;
       for (let q = 0; q < 8 && ok; q++) {
         const px = x + Math.cos((q / 8) * 6.283) * clearR;
@@ -1088,7 +1090,13 @@ export function generateWorld(p: WorldGenParams, progress: Progress = () => unde
             const fi = clamp(Math.floor(x / FG_CELL), 0, FG - 1);
             const fj = clamp(Math.floor(z / FG_CELL), 0, FG - 1);
             if (fgProv[fj * FG + fi] !== pr.id) continue;
-            if (hf.getHeight(x, z) > 1.1 && hf.waterDepth(x, z) <= 0.05 && riverNear(d, x, z) === 0) {
+            if (
+              hf.getHeight(x, z) > 1.1 &&
+              hf.getHeight(x, z) <= MARCH_MAX_HEIGHT &&
+              hf.getSlope(x, z) <= MARCH_MAX_SLOPE &&
+              hf.waterDepth(x, z) <= 0.05 &&
+              riverNear(d, x, z) === 0
+            ) {
               const dd = Math.hypot(x - pr.x, z - pr.z);
               if (dd < bd) {
                 bd = dd;
@@ -1298,6 +1306,10 @@ export function generateWorld(p: WorldGenParams, progress: Progress = () => unde
       pathfinder.markRoad(line, major);
     }
   }
+  // era boundary: the road/bridge phase is the last thing that reshapes the walkable graph, so the
+  // crossing repair runs once here against the final network. Province seats must all be reachable
+  // before any AI order is issued; `Pathfinder.findPath` also repairs lazily for later runtime edits.
+  if (!p.light) pathfinder.repairIfNeeded();
   progress('raster', 0.85);
   const raster = new Uint16Array(RASTER_N * RASTER_N);
   let rh = 0;
