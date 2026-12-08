@@ -2,6 +2,7 @@
 import { DEFAULT_SETTINGS } from '../shared/types/config';
 import type { SaveSlot, SettingsConfig } from '../shared/types/config';
 import type { SaveGame } from '../shared/types/protocol';
+import type { SaveStore } from '../shared/types/save';
 
 const DB_NAME = 'project-sovereign';
 const SETTINGS_KEY = 'sovereign.settings.v2';
@@ -26,7 +27,7 @@ function wrap<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-export class SaveManager {
+export class SaveManager implements SaveStore {
   async list(): Promise<SaveSlot[]> {
     try {
       const db = await open();
