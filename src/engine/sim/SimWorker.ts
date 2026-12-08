@@ -9,20 +9,18 @@ import { Rng, clamp, hashString } from '../../shared/util/math';
 import { generateWorld, toPacket } from '../map/WorldGenerator';
 import type { WorldGeometry } from '../map/WorldGenerator';
 import { setActiveHeightfield } from '../map/TerrainHeightfield';
-import { WORLD_VERSION, checkVictory, createWorldState, emit, newId } from './WorldState';
+import { WORLD_VERSION, createWorldState, emit, newId } from './WorldState';
+import { advanceTick } from './advance';
 import { migrateSave } from '../../shared/save/migrate';
 import type { SimContext, WorldState } from './WorldState';
-import { collectTax, dailyEconomy, governorInvestments, monthlyEconomy, recalcRealms, tryInvest, buildingCost } from './EconomySystem';
-import { dailySupply, monthlySupply } from './SupplySystem';
-import { dailyGovernance, monthlyGovernance, appointGovernor, toggleEdict, establishDivan, setDivanDirective, monthlyDivan } from './VassalGovernance';
+import { collectTax, recalcRealms, tryInvest, buildingCost } from './EconomySystem';
+import { appointGovernor, toggleEdict, establishDivan, setDivanDirective } from './VassalGovernance';
 import { constructBridge, constructRoad, migrateVillage } from './SettlementSystem';
-import { answerOffer, checkRealmDeath, dailyDiplomacy, declareWar, endWar, findWar, handleDiplomacy, monthlyDiplomacy } from './DiplomacySystem';
-import { monthlyDynasty, seasonTransition, updateWeather } from './DynastySystem';
-import { sendCourier, tickCouriers } from './CourierSystem';
-import { tickAI } from './AISystem';
+import { answerOffer, declareWar, endWar, findWar, handleDiplomacy } from './DiplomacySystem';
+import { sendCourier } from './CourierSystem';
 import {
-  assignCorps, balanceArmy, dailyArmies, detachArmies, lockArmies, mergeArmies, monthlyArmies, moveSlot, orderMove, orderStop, raiseArmy,
-  recruitUnits, setArmyPreset, setOrder, setStance, splitArmy, summonArmies, tickArmies,
+  assignCorps, balanceArmy, detachArmies, lockArmies, mergeArmies, moveSlot, orderMove, orderStop, raiseArmy,
+  recruitUnits, setArmyPreset, setOrder, setStance, splitArmy, summonArmies,
 } from '../combat/ArmyManager';
 import { buildArmy } from '../combat/ArmyTemplate';
 import { validateDefinitions } from '../../data/registry';
@@ -31,7 +29,6 @@ import '../../data/cultures';
 import '../../data/buildings';
 import '../../data/edicts';
 import '../../data/doctrines';
-import { tickCombat } from '../combat/CombatResolver';
 import { chooseDoctrine, openCouncil } from '../combat/WarCouncil';
 
 const scope = self as unknown as { postMessage: (m: WorkerMessage, t?: Transferable[]) => void; onmessage: ((e: MessageEvent<Command>) => void) | null };
@@ -160,53 +157,12 @@ function flush(full = false): void {
   if (d) post({ type: 'delta', packet: d });
 }
 
-function daily(c: SimContext): void {
-  const w = c.world;
-  updateWeather(c);
-  seasonTransition(c);
-  dailyEconomy(c);
-  dailySupply(c);
-  dailyGovernance(c);
-  dailyDiplomacy(c);
-  dailyArmies(c);
-  tickAI(c);
-  checkVictory(c);
-  if (w.victory && !w.paused) w.paused = true;
-  const day = Math.floor(w.tick / 10);
-  if (day % 30 === 0) {
-    monthlyEconomy(c);
-    governorInvestments(c);
-    monthlySupply(c);
-    monthlyGovernance(c);
-    monthlyDivan(c);
-    monthlyDynasty(c);
-    monthlyDiplomacy(c);
-    monthlyArmies(c);
-    recalcRealms(c);
-    checkRealmDeath(c);
-  }
-  if (day % 90 === 0 && day > 0) {
-    let s = '';
-    for (const p of w.provinces) s += String.fromCharCode(65 + p.owner + 1);
-    w.snapshots.push({ tick: w.tick, owners: s });
-  }
-}
-
-function step(c: SimContext): void {
-  const w = c.world;
-  w.tick++;
-  tickArmies(c);
-  tickCombat(c);
-  tickCouriers(c);
-  if (w.tick % 10 === 0) daily(c);
-}
-
 function loop(): void {
   if (!ctx) return;
   const w = ctx.world;
   if (!w.paused && !w.victory) {
     const steps = clamp(Math.round(w.speed), 1, 5);
-    for (let i = 0; i < steps; i++) step(ctx);
+    for (let i = 0; i < steps; i++) advanceTick(ctx);
   }
   flush();
 }

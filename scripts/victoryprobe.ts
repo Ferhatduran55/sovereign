@@ -1,4 +1,5 @@
 import { defaultNewGame } from '../src/shared/types/config';
+import { advanceTick } from '../src/engine/sim/advance';
 import { createWorldState, checkVictory } from '../src/engine/sim/WorldState';
 import type { SimContext } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';
@@ -32,11 +33,7 @@ for (const vk of ['sovereignty', 'throne', 'conquest'] as const) {
     const day = Math.floor(w.tick / 10);
     if (day % 30 === 0) { monthlyEconomy(c); governorInvestments(c); monthlySupply(c); monthlyGovernance(c); monthlyDivan(c); monthlyDynasty(c); monthlyDiplomacy(c); monthlyArmies(c); recalcRealms(c); checkRealmDeath(c); }
   };
-  while (world.tick < 150 * 360 * 10 && !world.victory) {
-    world.tick++;
-    tickArmies(ctx); tickCombat(ctx); tickCouriers(ctx);
-    if (world.tick % 10 === 0) daily(ctx);
-  }
+  while (world.tick < 150 * 360 * 10 && !world.victory) advanceTick(ctx);
   const sizes = world.realms.map((r) => world.provinces.filter((p) => p.owner === r.id).length);
   const lead = Math.max(...sizes);
   const largest = sizes.filter((n) => n === lead).length;

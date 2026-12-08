@@ -1,5 +1,6 @@
 /** Focused probe: do sieges ever complete and do provinces ever change owner? */
 import { defaultNewGame } from '../src/shared/types/config';
+import { advanceTick } from '../src/engine/sim/advance';
 import { createWorldState, checkVictory } from '../src/engine/sim/WorldState';
 import type { SimContext } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';
@@ -47,11 +48,7 @@ const daily = (c: SimContext): void => {
     siegeEvents.push(`y${(day / 360).toFixed(1)} wars=${w.diplomacy.wars.length} sieges=${w.sieges.length} occupied=${occupied} ${sieges}`);
   }
 };
-while (world.tick < years * 360 * 10) {
-  world.tick++;
-  tickArmies(ctx); tickCombat(ctx); tickCouriers(ctx);
-  if (world.tick % 10 === 0) daily(ctx);
-}
+while (world.tick < years * 360 * 10) advanceTick(ctx);
 console.log(siegeEvents.filter((_, i) => i % 6 === 0).join('\n'));
 console.log('ownerChanges(monthly)=', ownerChanges, 'maxSiegeProgress=', maxSiegeProgress.toFixed(1), 'completedSieges=', completedSieges);
 console.log('siegeEnd events:', world.log.filter((e) => e.kind === 'siegeEnd').length, 'siegeStart:', world.log.filter((e) => e.kind === 'siegeStart').length, 'battle:', world.log.filter((e) => e.kind === 'battle').length, 'rout:', world.log.filter((e) => e.kind === 'rout').length, 'overrun:', world.log.filter((e) => e.kind === 'overrun').length);

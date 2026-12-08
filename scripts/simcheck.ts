@@ -6,6 +6,7 @@
  */
 import { defaultNewGame } from '../src/shared/types/config';
 import type { Difficulty } from '../src/shared/types/config';
+import { advanceTick } from '../src/engine/sim/advance';
 import { createWorldState } from '../src/engine/sim/WorldState';
 import type { SimContext } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';
@@ -95,11 +96,7 @@ const daily = (c: SimContext): void => {
 const t0 = Date.now();
 const endTick = years * DAYS_PER_YEAR * TICKS_PER_DAY;
 while (world.tick < endTick) {
-  world.tick++;
-  tickArmies(ctx);
-  tickCombat(ctx);
-  tickCouriers(ctx);
-  if (world.tick % 10 === 0) daily(ctx);
+  advanceTick(ctx);
 }
 const ms = Date.now() - t0;
 console.log(timeline.filter((_, i) => i % 12 === 0 || i > timeline.length - 4).join('\n'));

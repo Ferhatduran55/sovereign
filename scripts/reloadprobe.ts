@@ -13,6 +13,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { defaultNewGame } from '../src/shared/types/config';
+import { advanceTick } from '../src/engine/sim/advance';
 import { createWorldState, checkVictory } from '../src/engine/sim/WorldState';
 import type { SimContext, WorldState } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';
@@ -31,41 +32,12 @@ import { tickCouriers } from '../src/engine/sim/CourierSystem';
 
 type Cfg = ReturnType<typeof defaultNewGame>;
 
-function daily(c: SimContext): void {
-  const w = c.world;
-  updateWeather(c);
-  seasonTransition(c);
-  dailyEconomy(c);
-  dailySupply(c);
-  dailyGovernance(c);
-  dailyDiplomacy(c);
-  dailyArmies(c);
-  tickAI(c);
-  checkVictory(c);
-  const day = Math.floor(w.tick / 10);
-  if (day % 30 === 0) {
-    monthlyEconomy(c);
-    governorInvestments(c);
-    monthlySupply(c);
-    monthlyGovernance(c);
-    monthlyDivan(c);
-    monthlyDynasty(c);
-    monthlyDiplomacy(c);
-    monthlyArmies(c);
-    recalcRealms(c);
-    checkRealmDeath(c);
-  }
-}
 
 function advance(world: WorldState, geo: ReturnType<typeof generateWorld>, years: number): void {
   const ctx: SimContext = { world, geo, rng: new Rng(world.rngState), pf: geo.pathfinder, riskCache: new Map() };
   const endTick = world.tick + years * 360 * 10;
   while (world.tick < endTick && !world.victory) {
-    world.tick++;
-    tickArmies(ctx);
-    tickCombat(ctx);
-    tickCouriers(ctx);
-    if (world.tick % 10 === 0) daily(ctx);
+    advanceTick(ctx);
   }
   world.rngState = ctx.rng.state;
 }
