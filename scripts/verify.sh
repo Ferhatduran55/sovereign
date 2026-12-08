@@ -13,6 +13,15 @@ FAST=0
 
 STEP=0
 FAILED=""
+# Each step is a shell function, not `bash -c ...` — a subshell loses the `pipefail` set above, and
+# a missing script piped into `tail` then reports ✓. That silent green happened with `simprobe`.
+run_ts() {
+  npx tsx "$@" > /tmp/step.out 2>&1
+  local rc=$?
+  tail -n "${TAIL_LINES:-6}" /tmp/step.out
+  return $rc
+}
+
 run() {
   local name="$1"; shift
   STEP=$((STEP + 1))
@@ -39,17 +48,35 @@ run "build (vite single-file)" build
 # 3. layer boundaries --------------------------------------------------------
 run "architecture boundaries" bash scripts/architecture-check.sh
 
-# 4. determinism -------------------------------------------------------------
+# 4. application boot ---------------------------------------------------------
+# Covers the path the gate never touched: constructing the renderer and mounting the shell in a DOM,
+# with WebGL present, missing, blocked, and failing mid-session. Cheap (~20 s) so it runs in --fast
+# too: a blank page is a worse regression than any balance drift.
+boot_all() {
+  local mode
+  for mode in ok null throw stall; do
+    npx tsx scripts/smoke/boot.ts "$mode" > "/tmp/boot-$mode.log" 2>&1 || {
+      echo "  ✗ mode=$mode"
+      grep -E "✗|Error" "/tmp/boot-$mode.log" | head -4
+      return 1
+    }
+    echo "  ✓ mode=$mode"
+  done
+}
+run "bootcheck (DOM boot: WebGL ok/missing/blocked/stalled)" boot_all
+TAIL_LINES=14 run "frameloop (rAF containment)" run_ts scripts/smoke/frameloop.ts
+
+# 5. determinism -------------------------------------------------------------
 run "determinism (same seed → same world)" npx tsx scripts/determinism.ts 5 123456
 
 if [ "$FAST" -eq 0 ]; then
-  # 5-8. balance benchmarks (record; do not fail on KPI drift — review them instead)
-  run "simcheck 30y (balance)" bash -c "npx tsx scripts/simcheck.ts 30 123456 normal 5 | tail -14"
-  run "simprobe 15y (sieges/churn)" bash -c "npx tsx scripts/simprobe.ts 15 | tail -2"
-  run "victoryprobe (win conditions)" bash -c "npx tsx scripts/victoryprobe.ts"
-  run "armyprobe (sizes/siege math)" bash -c "npx tsx scripts/armyprobe.ts | tail -6"
-  run "migrateprobe (save upgrades)" bash -c "npx tsx scripts/migrateprobe.ts | tail -3"
-  run "hotkeyprobe (input contract)" bash -c "npx tsx scripts/hotkeyprobe.ts | tail -2"
+  # 6+. balance benchmarks (record; do not fail on KPI drift — review them instead)
+  run "simcheck 30y (balance)" run_ts scripts/simcheck.ts 30 123456 normal 5
+  run "simprobe 15y (sieges/churn)" run_ts scripts/siegeprobe.ts 15
+  run "victoryprobe (win conditions)" run_ts scripts/victoryprobe.ts
+  run "armyprobe (sizes/siege math)" run_ts scripts/armyprobe.ts
+  run "migrateprobe (save upgrades)" run_ts scripts/migrateprobe.ts
+  run "hotkeyprobe (input contract)" run_ts scripts/hotkeyprobe.ts
 fi
 
 echo ""
