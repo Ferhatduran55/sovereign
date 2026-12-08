@@ -4,7 +4,7 @@
 > okur, sonra `AGENTS.md` ve ilgili skill dosyasına geçer.
 
 **Son güncelleme:** 2025-12-08
-**Aktif faz:** Faz 0 — Ajan altyapısı (tamamlandı) → **Faz 1'e hazır**
+**Aktif faz:** Faz 1 — veri/denge çıkarımı (tamamlandı) → **Faz 2'ye hazır**
 **Branch:** `arena/d7b76e83-sovereign`
 
 ---
@@ -14,8 +14,8 @@
 | Faz | Kapsam | Durum | Kapı |
 |---|---|---|---|
 | 0 | AGENTS.md, skills, ADR, verify/determinism/arch, baseline | ✅ **Tamam** | `verify` PASS |
-| 1 | Veri & denge çıkarımı (registry, `data/`, `content/balance/`) | ⏭ Sıradaki | determinizm hash aynı |
-| 2 | Dizin/katman refactor'ü (shared, render, ui, app, sim) | ⬜ Bekliyor | hash aynı + arch PASS |
+| 1 | Veri & denge çıkarımı (registry, `data/`, `content/balance/`) | ✅ **Tamam** | hash `7e6ce0bb…` aynı |
+| 2 | Dizin/katman refactor'ü (shared, render, ui, app, sim) | ⏭ Sıradaki | hash aynı + arch PASS |
 | 3 | 5 oynanış hamlesi + P1 | ⬜ Bekliyor | KPI hedefleri |
 
 ## Faz 0 çıktıları
@@ -59,12 +59,22 @@ npm run determinism   # yalnız determinizm (varsayılan 5 yıl / 123456)
 | R6 | `WORLD_VERSION` katı — her state değişikliği eski kayıtları öldürür | Açık | Faz 1/2'de her state değişikliğinde `migrate()` + versiyon artışı |
 | R7 | Denge sabitleri hâlâ sistem dosyalarında (12 konum) | Açık | Faz 1 |
 
-## Sıradaki adım (Faz 1.1)
+## Faz 1 çıktıları
 
-`src/data/registry.ts` + `validateDefinitions()` iskeleti: tip güvenli `createRegistry`, çift/eksik
-id kontrolü, açılışta doğrulama (yalnız dev'de hata fırlat, prod'da konsol uyarısı). Ardından
-1.2 `units` + `cultures` çıkarımı — **eski export'lar shim olarak korunur**, determinizm hash'i
-aynı kalmalı.
+| Dosya | Kapsam |
+|---|---|
+| `src/data/{registry,units,cultures,buildings,edicts,doctrines}.ts` | tüm oyun tanımları + boot doğrulaması |
+| `src/engine/content/balance/{ai,siege,economy,supply,difficulty,victory}.ts` | tüm denge sabitleri |
+| `docs/benchmarks/0002-phase1-data-extraction.md` | hash + KPI eşitliği kanıtı |
+
+Detay ve shim listesi: `docs/benchmarks/0002-phase1-data-extraction.md`.
+
+## Sıradaki adım (Faz 2.1)
+
+Alias'ları (`@shared`, `@data`, `@engine`, `@render`, `@ui`) `tsconfig.paths` + `vite.config`'e ekle,
+`src/types` → `src/shared/` `git mv` (içerik değişmeden), sonra import düzeltme commit'i.
+`WorldState` tipi `shared/types/worldState.ts`'e taşınacak (ADR-0002) — bu, `types → engine` ters
+bağımlılığını keser ve `arch` allowlist'i silinebilir.
 
 ## Karar günlüğü (özet)
 

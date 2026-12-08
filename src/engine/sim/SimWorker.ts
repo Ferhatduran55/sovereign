@@ -24,6 +24,12 @@ import {
   recruitUnits, setArmyPreset, setOrder, setStance, splitArmy, summonArmies, tickArmies,
 } from '../combat/ArmyManager';
 import { buildArmy } from '../combat/ArmyTemplate';
+import { validateDefinitions } from '../../data/registry';
+import '../../data/units';
+import '../../data/cultures';
+import '../../data/buildings';
+import '../../data/edicts';
+import '../../data/doctrines';
 import { tickCombat } from '../combat/CombatResolver';
 import { chooseDoctrine, openCouncil } from '../combat/WarCouncil';
 
@@ -220,6 +226,7 @@ function copyGeometry(geo: WorldGeometry): { packet: ReturnType<typeof toPacket>
 }
 
 function boot(config: SaveGame['config'], save: SaveGame | null): void {
+  validateDefinitions(import.meta.env?.DEV ?? false);
   const seed = hashString(config.seed);
   const geo = generateWorld(
     {
