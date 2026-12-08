@@ -8,6 +8,8 @@ import type { EventKind, EventLogEntry, Severity, TimelapseFrame, VictoryState }
 import { DAYS_PER_YEAR, SEASONS, TICKS_PER_DAY, WEATHER_GRID } from '../../types/world';
 import type { BridgeSite, Character, CharacterRole, CultureId, ProvinceState, Realm, RegionWeather, RoadPath, Season, SettlementKind, TerrainMod, TraitId } from '../../types/world';
 import { CULTURES, TRAITS } from '../../types/world';
+import { DIFFICULTY_PROFILES } from '../content/balance/difficulty';
+import { VICTORY_BALANCE as V } from '../content/balance/victory';
 import { Rng, clamp } from '../util/math';
 import { generateName } from '../util/NameGenerator';
 import type { Pathfinder } from '../map/Pathfinder';
@@ -164,7 +166,7 @@ export function makeCharacter(w: WorldState, rng: Rng, role: CharacterRole, cult
   };
 }
 
-const DIFF_AI: Record<string, number> = { easy: 0.8, normal: 1, hard: 1.2, brutal: 1.5 };
+// Difficulty profiles live in engine/content/balance/difficulty.ts (ADR-0003).
 
 export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: number): WorldState {
   const rng = new Rng(seed ^ 0x51ed270b);
@@ -202,7 +204,8 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
     throneSince: 0,
     battlesWon: new Array<number>(R).fill(0),
   };
-  const mul = DIFF_AI[cfg.difficulty] ?? 1;
+  const prof = DIFFICULTY_PROFILES[cfg.difficulty] ?? DIFFICULTY_PROFILES.normal;
+  const mul = prof.aiGoldStart;
   const usedColors = new Set<number>([cfg.banner?.primary ?? cfg.bannerColor]);
   const palette = BANNER_COLORS.filter((c) => c !== (cfg.banner?.primary ?? cfg.bannerColor));
   let pi = 0;
@@ -365,15 +368,15 @@ export function checkVictory(ctx: SimContext): void {
   if (kind === 'endless') return;
   if (kind === 'conquest' && alive.length === 1) {
     w.victory = { kind: 'conquest', winner: alive[0]!.id, tick: w.tick };
-  } else if (kind === 'throne' && w.throneHolder >= 0 && w.tick - w.throneSince >= 5 * DAYS_PER_YEAR * TICKS_PER_DAY) {
+  } else if (kind === 'throne' && w.throneHolder >= 0 && w.tick - w.throneSince >= V.throneHoldYears * DAYS_PER_YEAR * TICKS_PER_DAY) {
     w.victory = { kind: 'throne', winner: w.throneHolder, tick: w.tick };
   } else if (kind === 'sovereignty') {
     let total = 0;
-    for (const g of ctx.geo.provinces) total += 10 + (g.settlement === 'city' ? 40 : g.settlement === 'castle' ? 15 : 0);
-    const target = total * 0.6;
+    for (const g of ctx.geo.provinces) total += V.scoreProvinceBase + (g.settlement === 'city' ? V.scorePerCity : g.settlement === 'castle' ? V.scorePerCastle : 0);
+    const target = total * V.sovereigntyScoreShare;
     const best = [...alive].sort((a, b) => b.score - a.score)[0]!;
     const years = w.tick / (DAYS_PER_YEAR * TICKS_PER_DAY);
-    if (best.score >= target || years >= 150) w.victory = { kind: 'sovereignty', winner: best.id, tick: w.tick };
+    if (best.score >= target || years >= V.sovereigntyYearLimit) w.victory = { kind: 'sovereignty', winner: best.id, tick: w.tick };
   }
   if (w.victory) {
     w.snapshots.push({ tick: w.tick, owners: encodeOwners(w) });
