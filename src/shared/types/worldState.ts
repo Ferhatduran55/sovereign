@@ -6,7 +6,7 @@
  */
 import type { NewGameConfig, SandboxState } from './config';
 import type { Army, Battle, Corps, Courier, Siege } from './entities';
-import type { DiplomacyState } from './diplomacy';
+import type { CouncilSession, DiplomacyState } from './diplomacy';
 import type { EventLogEntry, TimelapseFrame, VictoryState } from './events';
 import type {
   BridgeSite, ProvinceState, Realm, RegionWeather, RoadPath, SettlementKind, TerrainMod,
@@ -21,6 +21,13 @@ export interface WorldState {
   speed: number;
   paused: boolean;
   nextId: number;
+  /**
+   * Open War Council (Kurultay) sessions, keyed by session id.
+   * Phase 2.8: these used to live in a module-level Map inside WarCouncil.ts, which meant the same
+   * seed could produce different doctrine picks in a reloaded process and a saved game lost its
+   * open councils. They are part of the world now.
+   */
+  councils: Record<number, CouncilSession>;
   nextEventId: number;
   playerRealm: number;
   realms: Realm[];

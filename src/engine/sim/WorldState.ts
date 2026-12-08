@@ -16,7 +16,11 @@ import type { Pathfinder } from '../map/Pathfinder';
 import type { WorldGeometry } from '../map/WorldGenerator';
 import { armyPower, armyTotal, buildArmy, makeSlots } from '../combat/ArmyTemplate';
 
-export const WORLD_VERSION = 3;
+/**
+ * Save format version.
+ * 3 -> 4 (Phase 2.8): open War Council sessions moved from module scope into `world.councils`.
+ */
+export const WORLD_VERSION = 4;
 
 export type { WorldState } from '../../shared/types/worldState';
 
@@ -148,6 +152,7 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
     speed: 1,
     paused: true,
     nextId: 1,
+    councils: {},
     nextEventId: 1,
     playerRealm: 0,
     realms: [],

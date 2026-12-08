@@ -14,6 +14,7 @@
     "arch": "bash scripts/architecture-check.sh",
     "determinism": "tsx scripts/determinism.ts",
     "reloadprobe": "tsx scripts/reloadprobe.ts",
+    "migrateprobe": "tsx scripts/migrateprobe.ts",
     "verify": "bash scripts/verify.sh"
   },
   "dependencies": {

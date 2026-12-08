@@ -48,6 +48,7 @@ if [ "$FAST" -eq 0 ]; then
   run "simprobe 15y (sieges/churn)" bash -c "npx tsx scripts/simprobe.ts 15 | tail -2"
   run "victoryprobe (win conditions)" bash -c "npx tsx scripts/victoryprobe.ts"
   run "armyprobe (sizes/siege math)" bash -c "npx tsx scripts/armyprobe.ts | tail -6"
+  run "migrateprobe (save upgrades)" bash -c "npx tsx scripts/migrateprobe.ts | tail -3"
 fi
 
 echo ""

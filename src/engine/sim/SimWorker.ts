@@ -10,6 +10,7 @@ import { generateWorld, toPacket } from '../map/WorldGenerator';
 import type { WorldGeometry } from '../map/WorldGenerator';
 import { setActiveHeightfield } from '../map/TerrainHeightfield';
 import { WORLD_VERSION, checkVictory, createWorldState, emit, newId } from './WorldState';
+import { migrateSave } from '../../shared/save/migrate';
 import type { SimContext, WorldState } from './WorldState';
 import { collectTax, dailyEconomy, governorInvestments, monthlyEconomy, recalcRealms, tryInvest, buildingCost } from './EconomySystem';
 import { dailySupply, monthlySupply } from './SupplySystem';
@@ -358,11 +359,18 @@ function handle(cmd: Command): void {
     return;
   }
   if (cmd.type === 'load') {
-    if (cmd.save.version !== WORLD_VERSION) {
+    // upgrade instead of rejecting: a v3 save has no `world.councils`, a v2 save predates the
+    // WorldState type split. Migration is deterministic, so a migrated save keeps simulating
+    // exactly like the original process did.
+    let save = cmd.save;
+    try {
+      save = migrateSave(cmd.save).save;
+      if (save.world.version < WORLD_VERSION) save.world.version = WORLD_VERSION;
+    } catch {
       post({ type: 'error', message: 'version' });
       return;
     }
-    boot(cmd.save.config, cmd.save);
+    boot(save.config, save);
     return;
   }
   const c = ctx;

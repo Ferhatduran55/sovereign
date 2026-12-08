@@ -130,6 +130,7 @@ Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
 | 3.6/3.7 | Barış toparlanması (yıkım/huzursuzluk/refah/manpower) | isyancı 8 → 2, unrest 18.3 → 4.8 |
 | 3.8/3.9 | Ateşkes 1080 → 360 gün, manpower dolumu %4.5 → %7 | muharebe 6 → 115, manpower %4-8 → %60-90 |
 | 2.9 | Faz-1 shim'leri silindi, `shared/types` → `data/` yasağı | determinizm bit-bit aynı (`696f872e…`) |
+| 2.8 | Kurultay oturumları `world.councils`'e taşındı, `WORLD_VERSION 3 → 4` + `migrateSave()` | eski kayıtlar reddedilmiyor, yükseltiliyor; `verify` 9 adım |
 
 ### Bilinen açık noktalar
 

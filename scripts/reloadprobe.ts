@@ -18,6 +18,7 @@ import type { SimContext, WorldState } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';
 import { setActiveHeightfield } from '../src/engine/map/TerrainHeightfield';
 import { Rng, hashString } from '../src/shared/util/math';
+import { migrateSave } from '../src/shared/save/migrate';
 import { dailyEconomy, governorInvestments, monthlyEconomy, recalcRealms } from '../src/engine/sim/EconomySystem';
 import { dailySupply, monthlySupply } from '../src/engine/sim/SupplySystem';
 import { dailyGovernance, monthlyDivan, monthlyGovernance } from '../src/engine/sim/VassalGovernance';
@@ -105,10 +106,21 @@ if (mode === '--write') {
   console.log(`wrote ${out} at tick=${world.tick} hash=${hashOf(world)} armies=${world.armies.length}`);
 } else if (mode === '--continue') {
   const years = Number(process.argv[3] ?? 2);
-  const { geoSeed, world: raw } = JSON.parse(readFileSync(process.argv[4] ?? '/tmp/rel.json', 'utf8')) as {
+  const parsed = JSON.parse(readFileSync(process.argv[4] ?? '/tmp/rel.json', 'utf8')) as {
     geoSeed: number;
     world: WorldState;
+    save?: unknown;
   };
+  const geoSeed = parsed.geoSeed;
+  let raw = parsed.world;
+  // v3 dumps predate `world.councils`; migrate them exactly like the worker does so the probe
+  // checks the same upgrade path a real save takes
+  if (parsed.save) {
+    raw = migrateSave(parsed.save as never).save.world as typeof raw;
+  } else if (!raw.councils) {
+    console.log('note: pre-v4 dump, applying empty war-council registry');
+    raw.councils = {};
+  }
   const cfg = raw.config;
   const geo = geometryFor(cfg);
   if (geo.checksum !== undefined && geoSeed !== hashString(cfg.seed)) console.error('seed mismatch');
