@@ -3,10 +3,10 @@
  * heightfield, lakes, Voronoi province graph (logic only), settlements, roads and bridges.
  */
 import { Delaunay } from 'd3-delaunay';
-import { NAV_CELL, NAV_N, RASTER_N, SEA_LEVEL, WORLD_SIZE } from '../../types/world';
+import { NAV_CELL, NAV_N, RASTER_N, SEA_LEVEL, WORLD_SIZE } from '../../shared/types/world';
 import type {
   BridgeSite, Biome, CultureId, GeometryPacket, HeightfieldData, LakeInfo, ProvinceGeo, ProvinceScale, RiverPath, RiverPoint, RoadPath, SettlementKind, Vec2, WorldType,
-} from '../../types/world';
+} from '../../shared/types/world';
 import { MinHeap, Rng, clamp, fbm, lerp, ridged, smoothstep } from '../util/math';
 import { generateName } from '../util/NameGenerator';
 import { Pathfinder } from './Pathfinder';

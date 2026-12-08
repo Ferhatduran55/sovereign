@@ -1,11 +1,11 @@
 /** Main-thread mirror of the authoritative simulation, rebuilt from SimWorker delta packets. */
-import { DEFAULT_SANDBOX } from '../../types/config';
-import type { NewGameConfig, SandboxState } from '../../types/config';
-import type { Army, Battle, Corps, Courier, Siege } from '../../types/entities';
-import type { DiplomacyState } from '../../types/diplomacy';
-import type { EventLogEntry, TimelapseFrame, VictoryState } from '../../types/events';
-import type { DeltaPacket } from '../../types/protocol';
-import type { ProvinceState, Realm, RegionWeather } from '../../types/world';
+import { DEFAULT_SANDBOX } from '../../shared/types/config';
+import type { NewGameConfig, SandboxState } from '../../shared/types/config';
+import type { Army, Battle, Corps, Courier, Siege } from '../../shared/types/entities';
+import type { DiplomacyState } from '../../shared/types/diplomacy';
+import type { EventLogEntry, TimelapseFrame, VictoryState } from '../../shared/types/events';
+import type { DeltaPacket } from '../../shared/types/protocol';
+import type { ProvinceState, Realm, RegionWeather } from '../../shared/types/world';
 
 export class ClientWorld {
   tick = 0;

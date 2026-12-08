@@ -8,7 +8,7 @@
  * Usage: npx tsx scripts/determinism.ts [years=5] [seed=123456]
  */
 import { createHash } from 'node:crypto';
-import { defaultNewGame } from '../src/types/config';
+import { defaultNewGame } from '../src/shared/types/config';
 import { createWorldState, checkVictory } from '../src/engine/sim/WorldState';
 import type { SimContext, WorldState } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';

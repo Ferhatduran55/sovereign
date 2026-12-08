@@ -1,5 +1,5 @@
 /** End-game 30-second historical documentary: replays territorial snapshots on a map canvas with captions. */
-import { START_YEAR } from '../types/world';
+import { START_YEAR } from '../shared/types/world';
 import { formatDate, onLanguageChange, t, tt } from '../i18n';
 import { clamp } from '../engine/util/math';
 import { button, clear, div, el, span } from './dom';

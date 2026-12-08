@@ -2,7 +2,7 @@
  * Combat resolution: combat width & lanes, flanking, shattered retreat with immunity,
  * Encirclement / Overrun (stackwipe) that makes infinite corner ping-pong impossible, and sieges.
  */
-import type { Army, Battle, BattleSide, Siege } from '../../types/entities';
+import type { Army, Battle, BattleSide, Siege } from '../../shared/types/entities';
 import { clamp } from '../util/math';
 import { sendCourier } from '../sim/CourierSystem';
 import { regionIndex } from '../sim/SupplySystem';

@@ -2,9 +2,9 @@
 import {
   BANNER_BORDERS, BANNER_COLORS, BANNER_PATTERNS, DIFFICULTIES, EMBLEM_COLORS, EMBLEMS,
   PROVINCE_SCALES, VICTORY_KINDS, WORLD_TYPES, defaultNewGame, randomBanner,
-} from '../types/config';
-import type { NewGameConfig } from '../types/config';
-import { CULTURES } from '../types/world';
+} from '../shared/types/config';
+import type { NewGameConfig } from '../shared/types/config';
+import { CULTURES } from '../shared/types/world';
 import { onLanguageChange, t, tt } from '../i18n';
 import { crestDataUrl } from '../engine/render/AssetFactory';
 import { rollName } from '../engine/util/NameGenerator';

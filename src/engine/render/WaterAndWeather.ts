@@ -1,7 +1,7 @@
 /** Animated sea/river water, regional rain/snow GPU particles and drifting altitude clouds. */
 import * as THREE from 'three';
-import { WEATHER_GRID, WORLD_SIZE } from '../../types/world';
-import type { WeatherKind } from '../../types/world';
+import { WEATHER_GRID, WORLD_SIZE } from '../../shared/types/world';
+import type { WeatherKind } from '../../shared/types/world';
 import { clamp, smoothstep } from '../util/math';
 import { CLOUD_GLSL, NOISE_GLSL, makeDataTexture } from './TerrainShader';
 

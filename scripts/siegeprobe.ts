@@ -1,5 +1,5 @@
 /** Focused probe: do sieges ever complete and do provinces ever change owner? */
-import { defaultNewGame } from '../src/types/config';
+import { defaultNewGame } from '../src/shared/types/config';
 import { createWorldState, checkVictory } from '../src/engine/sim/WorldState';
 import type { SimContext } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';

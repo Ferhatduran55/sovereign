@@ -12,7 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { defaultNewGame } from '../src/types/config';
+import { defaultNewGame } from '../src/shared/types/config';
 import { createWorldState, checkVictory } from '../src/engine/sim/WorldState';
 import type { SimContext, WorldState } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';

@@ -5,7 +5,7 @@
  * aggression; Phase 1 only preserves the existing behaviour (all fields except `aiGoldStart`
  * and `aiAggression` are 1.0 = no-op).
  */
-import type { Difficulty } from '../../../types/config';
+import type { Difficulty } from '../../../shared/types/config';
 
 export interface DifficultyProfile {
   /** multiplier on AI starting treasury */

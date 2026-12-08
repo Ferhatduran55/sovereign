@@ -4,8 +4,8 @@
  *
  * Usage: npx tsx scripts/simcheck.ts [years] [seed] [difficulty] [rivals]
  */
-import { defaultNewGame } from '../src/types/config';
-import type { Difficulty } from '../src/types/config';
+import { defaultNewGame } from '../src/shared/types/config';
+import type { Difficulty } from '../src/shared/types/config';
 import { createWorldState } from '../src/engine/sim/WorldState';
 import type { SimContext } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';
@@ -21,7 +21,7 @@ import { dailyArmies, monthlyArmies, tickArmies } from '../src/engine/combat/Arm
 import { tickCombat } from '../src/engine/combat/CombatResolver';
 import { tickCouriers } from '../src/engine/sim/CourierSystem';
 import { checkVictory } from '../src/engine/sim/WorldState';
-import { TICKS_PER_DAY, DAYS_PER_YEAR } from '../src/types/world';
+import { TICKS_PER_DAY, DAYS_PER_YEAR } from '../src/shared/types/world';
 
 const years = Number(process.argv[2] ?? 60);
 const seedStr = process.argv[3] ?? '123456';

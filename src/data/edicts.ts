@@ -3,7 +3,7 @@
  * Values moved verbatim from types/diplomacy.ts (ADR-0003); tuning of edict *strength* is a
  * balance concern kept here because each edict's identity is inseparable from its effect bundle.
  */
-import type { EdictId, EdictPillar } from '../types/world';
+import type { EdictId, EdictPillar } from '../shared/types/world';
 import { createRegistry, register } from './registry';
 import type { Def } from './registry';
 

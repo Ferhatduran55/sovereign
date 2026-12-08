@@ -1,12 +1,12 @@
 /** Game shell: boots the renderer, SimWorker, UI modules, input (selection, marquee, orders, hotkeys) and save/load flows. */
 import SimWorkerCtor from '../engine/sim/SimWorker?worker&inline';
 import { setLanguage, t, tt } from '../i18n';
-import type { SettingsConfig, NewGameConfig } from '../types/config';
-import type { RouteMode } from '../types/entities';
-import type { Severity } from '../types/events';
-import type { CouncilContext } from '../types/diplomacy';
-import type { Command, SaveGame, WorkerMessage } from '../types/protocol';
-import { WORLD_SIZE } from '../types/world';
+import type { SettingsConfig, NewGameConfig } from '../shared/types/config';
+import type { RouteMode } from '../shared/types/entities';
+import type { Severity } from '../shared/types/events';
+import type { CouncilContext } from '../shared/types/diplomacy';
+import type { Command, SaveGame, WorkerMessage } from '../shared/types/protocol';
+import { WORLD_SIZE } from '../shared/types/world';
 import { SoundEngine } from '../engine/audio/SoundEngine';
 import type { SfxName } from '../engine/audio/SoundEngine';
 import { fromPacket, generateWorld } from '../engine/map/WorldGenerator';

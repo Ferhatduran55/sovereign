@@ -3,7 +3,7 @@ import { crestDataUrl } from '../engine/render/AssetFactory';
 import { armyTotal, dominantUnit } from '../engine/combat/ArmyTemplate';
 import { getTerrainHeight } from '../engine/map/TerrainHeightfield';
 import { fmtNum } from '../engine/util/math';
-import type { Army } from '../types/entities';
+import type { Army } from '../shared/types/entities';
 import { t } from '../i18n';
 import { bar, button, div, el, hex, span } from './dom';
 import type { GameApi } from './GameApi';

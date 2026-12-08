@@ -1,7 +1,7 @@
 /** Smooth topographic mesh, sea/lake water grid, river ribbons, roads, hull ribbons, label ribbons and tree scatter. */
 import * as THREE from 'three';
-import { WORLD_SIZE } from '../../types/world';
-import type { BridgeSite, RiverPath, RoadPath, Vec2 } from '../../types/world';
+import { WORLD_SIZE } from '../../shared/types/world';
+import type { BridgeSite, RiverPath, RoadPath, Vec2 } from '../../shared/types/world';
 import type { TerrainHeightfield } from '../map/TerrainHeightfield';
 import type { HullLoop, RealmLabel } from '../map/BorderDissolver';
 import { Rng, clamp, smoothstep } from '../util/math';

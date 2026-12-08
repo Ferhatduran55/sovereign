@@ -3,7 +3,7 @@
  * Values moved verbatim from engine/combat/ArmyTemplate.ts — do not retune here;
  * siege/AI/economy pacing lives in engine/content/balance/ (ADR-0003).
  */
-import type { BattleLine, UnitType } from '../types/entities';
+import type { BattleLine, UnitType } from '../shared/types/entities';
 import { createRegistry, register } from './registry';
 import type { Def } from './registry';
 

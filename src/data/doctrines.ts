@@ -2,7 +2,7 @@
  * War Council (Kurultay) doctrines — data. Which doctrines are offered per context.
  * The risk/reward maths lives in engine/combat/WarCouncil.ts; the *list* is content.
  */
-import type { CouncilContext, DoctrineId } from '../types/diplomacy';
+import type { CouncilContext, DoctrineId } from '../shared/types/diplomacy';
 import { createRegistry, register } from './registry';
 import type { Def } from './registry';
 

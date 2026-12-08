@@ -2,9 +2,9 @@
  * Free-form continuous navigation: fine nav grid + Theta* (any-angle line-of-sight string pulling)
  * with Fastest / Safest routing modes and seasonal terrain costs.
  */
-import { NAV_CELL, NAV_N, SEA_LEVEL } from '../../types/world';
-import type { Season, TerrainMod, Vec2 } from '../../types/world';
-import type { RouteMode } from '../../types/entities';
+import { NAV_CELL, NAV_N, SEA_LEVEL } from '../../shared/types/world';
+import type { Season, TerrainMod, Vec2 } from '../../shared/types/world';
+import type { RouteMode } from '../../shared/types/entities';
 import { MinHeap, clamp } from '../util/math';
 import type { TerrainHeightfield } from './TerrainHeightfield';
 

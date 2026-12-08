@@ -1,6 +1,6 @@
 /** Dynamic settlement operations: village migration and player-built roads & bridges. */
-import type { BridgeSite, RoadPath, Vec2 } from '../../types/world';
-import { WORLD_SIZE } from '../../types/world';
+import type { BridgeSite, RoadPath, Vec2 } from '../../shared/types/world';
+import { WORLD_SIZE } from '../../shared/types/world';
 import { clamp, lerp } from '../util/math';
 import { generateName } from '../util/NameGenerator';
 import { emit } from './WorldState';

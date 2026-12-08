@@ -3,7 +3,7 @@
  * The *cost curve* is balance (`engine/content/balance/economy.ts`); this file only defines
  * identity, order and the i18n key convention.
  */
-import type { BuildingId } from '../types/world';
+import type { BuildingId } from '../shared/types/world';
 import { createRegistry, register } from './registry';
 import type { Def } from './registry';
 

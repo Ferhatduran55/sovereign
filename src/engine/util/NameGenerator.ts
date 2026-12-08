@@ -2,7 +2,7 @@
  * Linguistic procedural name generator for all 8 cultures.
  * Uses culture-specific phonetic prefix + root + suffix combinatorics for people, dynasties, realms, and settlements.
  */
-import type { CultureId } from '../../types/world';
+import type { CultureId } from '../../shared/types/world';
 import { Rng } from './math';
 
 export type NameKind = 'person' | 'dynasty' | 'realm' | 'city' | 'castle' | 'village' | 'province';

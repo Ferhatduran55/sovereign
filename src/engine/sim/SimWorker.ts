@@ -2,9 +2,9 @@
  * SimWorker: headless deterministic simulation at 10 TPS with delta-state messaging,
  * save/load serialization and sandbox hooks. Bundled as an inline Web Worker.
  */
-import type { SandboxOp, Command, DeltaPacket, SaveGame, WorkerMessage } from '../../types/protocol';
-import type { Army } from '../../types/entities';
-import { SEASONS, DAYS_PER_YEAR } from '../../types/world';
+import type { SandboxOp, Command, DeltaPacket, SaveGame, WorkerMessage } from '../../shared/types/protocol';
+import type { Army } from '../../shared/types/entities';
+import { SEASONS, DAYS_PER_YEAR } from '../../shared/types/world';
 import { Rng, clamp, hashString } from '../util/math';
 import { generateWorld, toPacket } from '../map/WorldGenerator';
 import type { WorldGeometry } from '../map/WorldGenerator';

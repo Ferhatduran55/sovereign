@@ -1,8 +1,8 @@
 /** Bottom-left contextual inspection card (Province / City / Army / Siege / Battle / Courier) + RoK-style city interior actions. */
-import { UNIT_TYPES } from '../types/entities';
-import type { Army, OrderKind } from '../types/entities';
-import { BUILDINGS, MAX_BUILDING_LEVEL } from '../types/world';
-import type { BuildingId } from '../types/world';
+import { UNIT_TYPES } from '../shared/types/entities';
+import type { Army, OrderKind } from '../shared/types/entities';
+import { BUILDINGS, MAX_BUILDING_LEVEL } from '../shared/types/world';
+import type { BuildingId } from '../shared/types/world';
 import { onLanguageChange, t, tt } from '../i18n';
 import { crestDataUrl } from '../engine/render/AssetFactory';
 import type { CityBuildingId } from '../engine/render/CityInteriorView';
@@ -108,7 +108,7 @@ export class InfoBoxPanel {
     return div('irow', span('il', label), typeof value === 'string' ? span('iv', value) : value);
   }
 
-  private header(title: string, sub: string, color: number, emblem: number, banner?: import('../types/world').BannerDesign): HTMLElement {
+  private header(title: string, sub: string, color: number, emblem: number, banner?: import('../shared/types/world').BannerDesign): HTMLElement {
     const img = el('img', 'crest');
     img.src = crestDataUrl(banner ?? color, emblem, 56);
     return div('ihead', img, div('ititle', div('iname', title), div('isub', sub)), button('✕', () => this.api.clearSelection(), 'qbtn'));

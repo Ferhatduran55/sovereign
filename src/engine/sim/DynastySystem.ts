@@ -1,6 +1,6 @@
 /** Calendar, seasons, regional weather shifts, hero aging & heir succession. */
-import { DAYS_PER_YEAR, WEATHER_GRID } from '../../types/world';
-import type { Character, Season, WeatherKind } from '../../types/world';
+import { DAYS_PER_YEAR, WEATHER_GRID } from '../../shared/types/world';
+import type { Character, Season, WeatherKind } from '../../shared/types/world';
 import { emit, makeCharacter, seasonOf } from './WorldState';
 import type { SimContext } from './WorldState';
 

@@ -1,6 +1,6 @@
 /** RoK-style semantic close-up: a 3D courtyard (keep, barracks, market, council hall, granary, gates) with ambient life and clickable buildings. */
 import * as THREE from 'three';
-import type { CultureId } from '../../types/world';
+import type { CultureId } from '../../shared/types/world';
 import { AssetFactory, GeoBuilder, PALETTE_OF, house, keep, tower, wall } from './AssetFactory';
 
 export type CityBuildingId = 'keep' | 'barracks' | 'market' | 'council' | 'granary' | 'gates';

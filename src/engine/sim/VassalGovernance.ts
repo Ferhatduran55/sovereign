@@ -1,7 +1,7 @@
 /** Bailiffs/governors, Realm Edicts (Kararname), loyalty, unrest and rebellions. */
-import { EDICT_DEFS, aggregateEdicts } from '../../types/diplomacy';
-import type { BuildingId, DivanFocus, EdictId } from '../../types/world';
-import { MAX_BUILDING_LEVEL } from '../../types/world';
+import { EDICT_DEFS, aggregateEdicts } from '../../shared/types/diplomacy';
+import type { BuildingId, DivanFocus, EdictId } from '../../shared/types/world';
+import { MAX_BUILDING_LEVEL } from '../../shared/types/world';
 import { clamp } from '../util/math';
 import { buildArmy } from '../combat/ArmyTemplate';
 import { recruitUnits } from '../combat/ArmyManager';

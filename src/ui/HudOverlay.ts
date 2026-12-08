@@ -1,9 +1,9 @@
 /** EU4/AoH3-style HUD: dynasty & treasury bar, time/speed/map-mode cluster, minimap, alerts, ledger, courier tracker and event log drawers. */
-import { COURIER_PAYLOADS, ORDER_KINDS, UNIT_TYPES } from '../types/entities';
-import type { CourierPayload, CourierTask, OrderKind, RouteMode, UnitType } from '../types/entities';
-import type { EventLogEntry } from '../types/events';
-import { BUILDINGS, SEASONS, START_YEAR, WEATHER_GRID, WORLD_SIZE } from '../types/world';
-import type { BuildingId, Season } from '../types/world';
+import { COURIER_PAYLOADS, ORDER_KINDS, UNIT_TYPES } from '../shared/types/entities';
+import type { CourierPayload, CourierTask, OrderKind, RouteMode, UnitType } from '../shared/types/entities';
+import type { EventLogEntry } from '../shared/types/events';
+import { BUILDINGS, SEASONS, START_YEAR, WEATHER_GRID, WORLD_SIZE } from '../shared/types/world';
+import type { BuildingId, Season } from '../shared/types/world';
 import { formatDate, onLanguageChange, t, tt } from '../i18n';
 import { crestDataUrl } from '../engine/render/AssetFactory';
 import { armyTotal } from '../engine/combat/ArmyTemplate';

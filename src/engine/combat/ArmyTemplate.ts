@@ -1,6 +1,6 @@
 /** Unit stats, culture rosters/bonuses and the simplified 4-line battle array presets. */
-import type { Army, ArmyOrder, BattleLine, CommanderInfo, PresetId, UnitSlot, UnitType } from '../../types/entities';
-import type { CultureId } from '../../types/world';
+import type { Army, ArmyOrder, BattleLine, CommanderInfo, PresetId, UnitSlot, UnitType } from '../../shared/types/entities';
+import type { CultureId } from '../../shared/types/world';
 
 import { CULTURE_BY_ID } from '../../data/cultures';
 import { UNIT_BY_ID } from '../../data/units';

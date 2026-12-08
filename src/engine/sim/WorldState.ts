@@ -1,13 +1,13 @@
 /** Authoritative simulation state, shared helpers, world creation, score & victory conditions. */
-import { BANNER_COLORS, DEFAULT_SANDBOX, randomBanner } from '../../types/config';
-import type { NewGameConfig, SandboxState } from '../../types/config';
-import type { Army, Battle, Corps, Courier, Siege } from '../../types/entities';
-import type { Vec2 as Vec2Like } from '../../types/world';
-import type { DiplomacyState, TreatyKind } from '../../types/diplomacy';
-import type { EventKind, EventLogEntry, Severity, TimelapseFrame, VictoryState } from '../../types/events';
-import { DAYS_PER_YEAR, SEASONS, TICKS_PER_DAY, WEATHER_GRID } from '../../types/world';
-import type { BridgeSite, Character, CharacterRole, CultureId, ProvinceState, Realm, RegionWeather, RoadPath, Season, SettlementKind, TerrainMod, TraitId } from '../../types/world';
-import { CULTURES, TRAITS } from '../../types/world';
+import { BANNER_COLORS, DEFAULT_SANDBOX, randomBanner } from '../../shared/types/config';
+import type { NewGameConfig } from '../../shared/types/config';
+import type { Vec2 as Vec2Like } from '../../shared/types/world';
+import type { TreatyKind } from '../../shared/types/diplomacy';
+import type { EventKind, Severity } from '../../shared/types/events';
+import { DAYS_PER_YEAR, SEASONS, TICKS_PER_DAY, WEATHER_GRID } from '../../shared/types/world';
+import type { Character, CharacterRole, CultureId, Realm, Season, TraitId } from '../../shared/types/world';
+import type { WorldState } from '../../shared/types/worldState';
+import { CULTURES, TRAITS } from '../../shared/types/world';
 import { DIFFICULTY_PROFILES } from '../content/balance/difficulty';
 import { VICTORY_BALANCE as V } from '../content/balance/victory';
 import { Rng, clamp } from '../util/math';
@@ -18,39 +18,7 @@ import { armyPower, armyTotal, buildArmy, makeSlots } from '../combat/ArmyTempla
 
 export const WORLD_VERSION = 3;
 
-export interface WorldState {
-  version: number;
-  config: NewGameConfig;
-  seed: number;
-  rngState: number;
-  tick: number;
-  speed: number;
-  paused: boolean;
-  nextId: number;
-  nextEventId: number;
-  playerRealm: number;
-  realms: Realm[];
-  provinces: ProvinceState[];
-  armies: Army[];
-  corps: Corps[];
-  couriers: Courier[];
-  sieges: Siege[];
-  battles: Battle[];
-  diplomacy: DiplomacyState;
-  weather: RegionWeather[];
-  terrainMods: TerrainMod[];
-  dynamicRoads: RoadPath[];
-  dynamicBridges: BridgeSite[];
-  settlementChanges: { id: number; settlement: SettlementKind; x: number; z: number; name?: string }[];
-  log: EventLogEntry[];
-  snapshots: TimelapseFrame[];
-  sandbox: SandboxState;
-  victory: VictoryState | null;
-  throneProvince: number;
-  throneHolder: number;
-  throneSince: number;
-  battlesWon: number[];
-}
+export type { WorldState } from '../../shared/types/worldState';
 
 export interface SimContext {
   world: WorldState;

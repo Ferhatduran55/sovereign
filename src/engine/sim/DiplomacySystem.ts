@@ -1,5 +1,5 @@
 /** Wars, peace terms, alliances, coalitions, trade pacts, vassalization and diplomatic offers. */
-import type { DiplomacyAction, PeaceTerms, Treaty, TreatyKind, War } from '../../types/diplomacy';
+import type { DiplomacyAction, PeaceTerms, Treaty, TreatyKind, War } from '../../shared/types/diplomacy';
 import { clamp } from '../util/math';
 import { addRel, atWar, emit, getRel, hasTreaty, overlordOf, realmStrength } from './WorldState';
 import type { SimContext } from './WorldState';

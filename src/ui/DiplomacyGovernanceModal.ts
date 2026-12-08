@@ -1,7 +1,7 @@
 /** Diplomacy (wars, peace terms, treaties, coalitions, vassalization), Royal Court (ruler, heir, bailiffs) and Realm Edicts (Kararname). */
-import { EDICT_DEFS, EDICT_PILLARS, aggregateEdicts } from '../types/diplomacy';
-import type { DiplomacyAction, EdictEffects, PeaceTerms } from '../types/diplomacy';
-import type { Character, DivanFocus } from '../types/world';
+import { EDICT_DEFS, EDICT_PILLARS, aggregateEdicts } from '../shared/types/diplomacy';
+import type { DiplomacyAction, EdictEffects, PeaceTerms } from '../shared/types/diplomacy';
+import type { Character, DivanFocus } from '../shared/types/world';
 import { onLanguageChange, t, tt } from '../i18n';
 import { crestDataUrl } from '../engine/render/AssetFactory';
 import { armyTotal } from '../engine/combat/ArmyTemplate';

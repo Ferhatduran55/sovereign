@@ -60,8 +60,8 @@ export interface DiplomacyState {
 }
 
 // Edict data moved to data/edicts.ts (ADR-0003). Re-exported here as a shim until Phase 2.9.
-export type { EdictDef, EdictEffects } from '../data/edicts';
-export { EDICT_DEFS, EDICT_PILLARS, ZERO_EFFECTS, aggregateEdicts } from '../data/edicts';
+export type { EdictDef, EdictEffects } from '../../data/edicts';
+export { EDICT_DEFS, EDICT_PILLARS, ZERO_EFFECTS, aggregateEdicts } from '../../data/edicts';
 
 export type DoctrineId =
   | 'feignedRetreat'
@@ -76,7 +76,7 @@ export type DoctrineId =
   | 'forcedMarch';
 export type CouncilContext = 'battle' | 'siege' | 'campaign';
 // Doctrine lists moved to data/doctrines.ts (ADR-0003). Re-exported here as a shim until Phase 2.9.
-export { DOCTRINES_BY_CONTEXT } from '../data/doctrines';
+export { DOCTRINES_BY_CONTEXT } from '../../data/doctrines';
 
 export interface CouncilModifier {
   /** i18n key suffix: mod.<key> */

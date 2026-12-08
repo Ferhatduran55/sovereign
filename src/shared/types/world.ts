@@ -150,7 +150,7 @@ export interface GeometryPacket {
 
 export type BuildingId = 'irrigation' | 'roads' | 'walls' | 'watchtower' | 'market';
 // Building list moved to data/buildings.ts (ADR-0003); re-exported as a shim until Phase 2.9.
-export { BUILDING_IDS as BUILDINGS } from '../data/buildings';
+export { BUILDING_IDS as BUILDINGS } from '../../data/buildings';
 export const MAX_BUILDING_LEVEL = 3;
 
 export interface ProvinceState {

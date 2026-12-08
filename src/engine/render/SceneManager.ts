@@ -3,10 +3,10 @@
  * political map modes, borders/labels, weather, fog of war and the city interior view.
  */
 import * as THREE from 'three';
-import type { SettingsConfig } from '../../types/config';
-import type { Army, Courier, UnitType } from '../../types/entities';
-import { SEA_LEVEL, SEASONS, WORLD_SIZE } from '../../types/world';
-import type { BridgeSite, CultureId, RoadPath, Season, SettlementKind } from '../../types/world';
+import type { SettingsConfig } from '../../shared/types/config';
+import type { Army, Courier, UnitType } from '../../shared/types/entities';
+import { SEA_LEVEL, SEASONS, WORLD_SIZE } from '../../shared/types/world';
+import type { BridgeSite, CultureId, RoadPath, Season, SettlementKind } from '../../shared/types/world';
 import { BorderDissolver } from '../map/BorderDissolver';
 import type { RealmLabel } from '../map/BorderDissolver';
 import type { GeoCore } from '../map/WorldGenerator';

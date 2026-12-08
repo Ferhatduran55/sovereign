@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import type { BannerDesign, CultureId, SettlementKind } from '../../types/world';
-import type { UnitType } from '../../types/entities';
+import type { BannerDesign, CultureId, SettlementKind } from '../../shared/types/world';
+import type { UnitType } from '../../shared/types/entities';
 import { Rng } from '../util/math';
 
 export class GeoBuilder {

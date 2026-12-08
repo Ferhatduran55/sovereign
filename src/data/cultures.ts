@@ -2,8 +2,8 @@
  * Culture profiles (data): per-culture combat modifiers, economy multipliers and recruitment roster.
  * Values moved verbatim from engine/combat/ArmyTemplate.ts (ADR-0003).
  */
-import type { UnitType } from '../types/entities';
-import type { CultureId } from '../types/world';
+import type { UnitType } from '../shared/types/entities';
+import type { CultureId } from '../shared/types/world';
 import { createRegistry, register } from './registry';
 import type { Def } from './registry';
 

@@ -1,6 +1,6 @@
 /** RTS camera with a 4-tier semantic zoom continuum (City Interior -> Tactical -> Operational -> Strategic), edge pan and cursor zoom. */
 import * as THREE from 'three';
-import { WORLD_SIZE } from '../../types/world';
+import { WORLD_SIZE } from '../../shared/types/world';
 import { clamp, smoothstep } from '../util/math';
 
 export type ZoomTier = 'city' | 'tactical' | 'operational' | 'strategic';

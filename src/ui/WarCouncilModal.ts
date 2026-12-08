@@ -1,5 +1,5 @@
 /** War Council (Kurultay): doctrines with contextual modifiers, advantages/disadvantages, uncertainty ranges and risk probabilities. */
-import type { CouncilSession } from '../types/diplomacy';
+import type { CouncilSession } from '../shared/types/diplomacy';
 import { onLanguageChange, t, tt } from '../i18n';
 import { clamp } from '../engine/util/math';
 import { bar, button, clear, div, el, span } from './dom';

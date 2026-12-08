@@ -4,7 +4,7 @@ import type { Army, ArmyOrder, BattleLine, Battle, Corps, Courier, CourierPayloa
 import type { CouncilContext, CouncilSession, DiplomacyAction, DiplomacyState, DoctrineId, PeaceTerms } from './diplomacy';
 import type { EventLogEntry, VictoryState } from './events';
 import type { BridgeSite, BuildingId, DivanFocus, EdictId, GeometryPacket, ProvinceState, Realm, RegionWeather, RoadPath, Season, SettlementKind, WeatherKind } from './world';
-import type { WorldState } from '../engine/sim/WorldState';
+import type { WorldState } from './worldState';
 
 export type SandboxOp =
   | { op: 'addGold'; amount: number }

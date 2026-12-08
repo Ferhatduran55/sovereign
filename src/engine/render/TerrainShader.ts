@@ -1,6 +1,6 @@
 /** Custom GLSL terrain: elevation/slope/moisture splatting, seasons, contours, bump relief, political map modes, borders, parchment fog of war. */
 import * as THREE from 'three';
-import { WORLD_SIZE } from '../../types/world';
+import { WORLD_SIZE } from '../../shared/types/world';
 import { clamp } from '../util/math';
 
 export type MapMode = 'terrain' | 'political' | 'supply' | 'diplomacy';

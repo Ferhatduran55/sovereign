@@ -1,5 +1,5 @@
 /** Sizes: starting army vs garrison vs siege rate — the core "why no province changes hands" numbers. */
-import { defaultNewGame } from '../src/types/config';
+import { defaultNewGame } from '../src/shared/types/config';
 import { createWorldState } from '../src/engine/sim/WorldState';
 import type { SimContext } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';

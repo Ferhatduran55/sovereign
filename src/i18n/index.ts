@@ -2,7 +2,7 @@
 import { en } from './locales/en';
 import type { TKey } from './locales/en';
 import { tr } from './locales/tr';
-import type { LangCode } from '../types/config';
+import type { LangCode } from '../shared/types/config';
 
 export type { TKey };
 export type Params = Record<string, string | number>;
