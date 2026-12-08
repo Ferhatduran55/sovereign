@@ -1,0 +1,238 @@
+/** Main Menu, New Game customization wizard, Load screen entry and loading overlay. */
+import {
+  BANNER_BORDERS, BANNER_COLORS, BANNER_PATTERNS, DIFFICULTIES, EMBLEM_COLORS, EMBLEMS,
+  PROVINCE_SCALES, VICTORY_KINDS, WORLD_TYPES, defaultNewGame, randomBanner,
+} from '../types/config';
+import type { NewGameConfig } from '../types/config';
+import { CULTURES } from '../types/world';
+import { onLanguageChange, t, tt } from '../i18n';
+import { crestDataUrl } from '../engine/render/AssetFactory';
+import { rollName } from '../engine/util/NameGenerator';
+import { button, checkbox, clear, div, el, field, hex, select, slider, span, textInput } from './dom';
+
+export interface MenuHandlers {
+  newGame(cfg: NewGameConfig): void;
+  openLoad(): void;
+  openSettings(): void;
+  continueGame(): void;
+  hasContinue(): Promise<boolean>;
+}
+
+type Screen = 'main' | 'new' | 'guide';
+
+export class MainMenu {
+  readonly root: HTMLElement;
+  private body: HTMLElement;
+  private loading: HTMLElement;
+  private screen: Screen = 'main';
+  private cfg: NewGameConfig = defaultNewGame();
+  private canContinue = false;
+
+  constructor(parent: HTMLElement, private h: MenuHandlers) {
+    this.root = div('menu-root');
+    this.body = div('menu-body');
+    this.loading = div('loading hidden');
+    this.root.append(this.body, this.loading);
+    parent.append(this.root);
+    onLanguageChange(() => this.render());
+    void this.refresh();
+  }
+
+  async refresh(): Promise<void> {
+    this.canContinue = await this.h.hasContinue();
+    this.render();
+  }
+
+  show(): void {
+    this.root.classList.remove('hidden');
+    this.screen = 'main';
+    void this.refresh();
+  }
+  hide(): void {
+    this.root.classList.add('hidden');
+  }
+
+  setLoading(stage: string | null, pct = 0): void {
+    if (stage === null) {
+      this.loading.classList.add('hidden');
+      return;
+    }
+    this.loading.classList.remove('hidden');
+    clear(this.loading);
+    const fill = div('fill');
+    fill.style.width = `${Math.round(pct * 100)}%`;
+    this.loading.append(el('h2', '', t('loading.title')), div('loading-stage', tt(`loading.${stage}`)), div('progress', fill));
+  }
+
+  private render(): void {
+    clear(this.body);
+    if (this.screen === 'main') this.renderMain();
+    else if (this.screen === 'new') this.renderNew();
+    else this.renderGuide();
+  }
+
+  private renderMain(): void {
+    const box = div('menu-card');
+    box.append(div('logo', span('logo-mark', '♛'), div('logo-text', el('h1', '', t('app.title')), div('tagline', t('app.tagline')))));
+    const mk = (key: Parameters<typeof t>[0], fn: () => void, cls = 'btn big', disabled = false): HTMLElement => {
+      const b = button(t(key), fn, cls);
+      b.disabled = disabled;
+      return b;
+    };
+    box.append(
+      mk('menu.newGame', () => {
+        this.screen = 'new';
+        this.render();
+      }, 'btn big primary'),
+      mk('menu.continue', () => this.h.continueGame(), 'btn big', !this.canContinue),
+      mk('menu.load', () => this.h.openLoad()),
+      mk('menu.settings', () => this.h.openSettings()),
+      mk('menu.guide', () => {
+        this.screen = 'guide';
+        this.render();
+      }),
+      div('credits', t('menu.credits')),
+    );
+    this.body.append(box);
+  }
+
+  private renderGuide(): void {
+    const box = div('menu-card wide');
+    box.append(el('h2', '', t('guide.title')));
+    const items = ['guide.1', 'guide.2', 'guide.3', 'guide.4', 'guide.5', 'guide.6', 'guide.7'] as const;
+    const list = el('ul', 'guide');
+    for (const k of items) list.append(el('li', '', t(k)));
+    box.append(list, div('credits', t('menu.credits')), button(t('common.back'), () => {
+      this.screen = 'main';
+      this.render();
+    }, 'btn primary'));
+    this.body.append(box);
+  }
+
+  private renderNew(): void {
+    const c = this.cfg;
+    const box = div('menu-card wide wizard');
+    box.append(el('h2', '', t('new.title')));
+    const cols = div('wizard-cols');
+    // kingdom
+    const k = div('wizard-col');
+    k.append(el('h3', '', t('new.kingdom')));
+    const nameField = (label: string, val: string, set: (v: string) => void, kind: 'realm' | 'dynasty' | 'person' | 'city'): HTMLElement => {
+      const inp = textInput(val, set);
+      return field(label, div('roll-row', inp, button('🎲', () => {
+        const next = rollName(c.culture, kind);
+        set(next);
+        inp.value = next;
+      }, 'btn small', t('new.rollName'))));
+    };
+    k.append(
+      nameField(t('new.kingdomName'), c.kingdomName, (v) => (c.kingdomName = v), 'realm'),
+      nameField(t('new.dynasty'), c.dynastyName, (v) => (c.dynastyName = v), 'dynasty'),
+      nameField(t('new.ruler'), c.rulerName, (v) => (c.rulerName = v), 'person'),
+      nameField(t('new.capital'), c.capitalName, (v) => (c.capitalName = v), 'city'),
+    );
+
+    // Heraldry / Banner Designer
+    const b = c.banner;
+    const previewImg = el('img');
+    previewImg.src = crestDataUrl(b, b.emblem, 96);
+    const syncBanner = (): void => {
+      c.bannerColor = b.primary;
+      c.emblem = b.emblem;
+      this.render();
+    };
+    const mkSwatches = (palette: readonly number[], current: number, onPick: (col: number) => void): HTMLElement => {
+      const wrap = div('swatches');
+      for (const col of palette) {
+        const s = div(`swatch ${col === current ? 'active' : ''}`);
+        s.style.background = hex(col);
+        s.addEventListener('click', () => {
+          onPick(col);
+          syncBanner();
+        });
+        wrap.append(s);
+      }
+      return wrap;
+    };
+    const em = div('emblems');
+    for (let i = 0; i < EMBLEMS.length; i++) {
+      const img = el('img', `emblem ${i === b.emblem ? 'active' : ''}`);
+      img.src = crestDataUrl({ ...b, emblem: i }, i, 48);
+      img.addEventListener('click', () => {
+        b.emblem = i;
+        syncBanner();
+      });
+      em.append(img);
+    }
+    const designer = div('banner-designer',
+      div('banner-preview', previewImg, button(`🎲 ${t('new.rollFlag')}`, () => {
+        c.banner = randomBanner();
+        c.bannerColor = c.banner.primary;
+        c.emblem = c.banner.emblem;
+        this.render();
+      }, 'btn small')),
+      div('banner-controls',
+        div('row tight',
+          field(t('new.pattern'), select(BANNER_PATTERNS.map((p) => ({ value: p, label: tt(`pattern.${p}`) })), b.pattern, (v) => {
+            b.pattern = v;
+            syncBanner();
+          })),
+          field(t('new.border'), select(BANNER_BORDERS.map((bd) => ({ value: bd, label: tt(`border.${bd}`) })), b.border, (v) => {
+            b.border = v;
+            syncBanner();
+          })),
+        ),
+        field(t('new.primaryColor'), mkSwatches(BANNER_COLORS, b.primary, (col) => (b.primary = col))),
+        field(t('new.secondaryColor'), mkSwatches(BANNER_COLORS, b.secondary, (col) => (b.secondary = col))),
+        field(t('new.emblemColor'), mkSwatches(EMBLEM_COLORS, b.emblemColor, (col) => (b.emblemColor = col))),
+        field(t('new.emblem'), em),
+      ),
+    );
+    k.append(div('field', span('field-label', t('new.banner')), designer));
+
+    const cultures = div('cultures scroll');
+    for (const cu of CULTURES) {
+      const card = div(`culture ${cu === c.culture ? 'active' : ''}`, div('culture-name', tt(`culture.${cu}`)), div('culture-desc', tt(`culture.${cu}.desc`)));
+      card.addEventListener('click', () => {
+        c.culture = cu;
+        c.kingdomName = rollName(cu, 'realm');
+        c.dynastyName = rollName(cu, 'dynasty');
+        c.rulerName = rollName(cu, 'person');
+        c.capitalName = rollName(cu, 'city');
+        this.render();
+      });
+      cultures.append(card);
+    }
+    k.append(div('field', span('field-label', t('new.culture')), cultures));
+    // world
+    const w = div('wizard-col');
+    w.append(el('h3', '', t('new.world')));
+    const seed = textInput(c.seed, (v) => (c.seed = v), 24);
+    w.append(
+      field(t('new.seed'), div('row tight', seed, button('🎲', () => {
+        c.seed = String(Math.floor(Math.random() * 900000 + 100000));
+        seed.value = c.seed;
+      }, 'btn small', t('new.randomize')))),
+      field(t('new.worldType'), select(WORLD_TYPES.map((wt) => ({ value: wt, label: tt(`worldtype.${wt}`) })), c.worldType, (v) => (c.worldType = v))),
+      field(t('new.provinceScale'), select(PROVINCE_SCALES.map((ps) => ({ value: ps, label: tt(`scale.${ps}`) })), c.provinceScale, (v) => (c.provinceScale = v))),
+      field(t('new.waterRatio'), slider(0.2, 0.75, 0.05, c.waterRatio, (v) => (c.waterRatio = v), (v) => `${Math.round(v * 100)}%`)),
+      field(t('new.riverDensity'), slider(0.3, 2.0, 0.1, c.riverDensity, (v) => (c.riverDensity = v), (v) => `${Math.round(v * 100)}%`)),
+      field(t('new.lakeDensity'), slider(0.0, 2.0, 0.1, c.lakeDensity, (v) => (c.lakeDensity = v), (v) => `${Math.round(v * 100)}%`)),
+      field(t('new.rivals'), slider(1, 7, 1, c.rivals, (v) => (c.rivals = v))),
+      field(t('new.victory'), select(VICTORY_KINDS.map((v) => ({ value: v, label: tt(`victory.${v}`) })), c.victory, (v) => (c.victory = v))),
+      field(t('new.difficulty'), select(DIFFICULTIES.map((v) => ({ value: v, label: tt(`difficulty.${v}`) })), c.difficulty, (v) => (c.difficulty = v))),
+      field(t('new.wealth'), slider(200, 2000, 50, c.startingWealth, (v) => (c.startingWealth = v))),
+      field(t('new.development'), slider(1, 8, 1, c.startingDevelopment, (v) => (c.startingDevelopment = v))),
+      field(t('new.cities'), slider(8, 60, 1, c.cityCount, (v) => (c.cityCount = v))),
+      field(t('new.villages'), slider(1, 8, 1, c.villagesPerCity, (v) => (c.villagesPerCity = v))),
+      checkbox(t('new.sandbox'), c.sandbox, (v) => (c.sandbox = v)),
+      span('hint', t('new.provinceHint')),
+    );
+    cols.append(k, w);
+    box.append(cols, div('row', button(t('common.back'), () => {
+      this.screen = 'main';
+      this.render();
+    }), button(t('new.start'), () => this.h.newGame({ ...c, banner: { ...c.banner } }), 'btn big primary')));
+    this.body.append(box);
+  }
+}

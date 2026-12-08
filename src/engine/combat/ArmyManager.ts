@@ -1,0 +1,522 @@
+/** Multi-army management: orders, free-form movement, corps, merge/split, Bannerlord-style assembly & autonomous stances. */
+import type { Army, ArmyOrder, BattleLine, OrderKind, PresetId, RouteMode, Stance, UnitType } from '../../types/entities';
+import { aggregateEdicts } from '../../types/diplomacy';
+import { TICKS_PER_DAY } from '../../types/world';
+import type { Vec2 } from '../../types/world';
+import { clamp } from '../util/math';
+import { provinceAt } from '../map/WorldGenerator';
+import { riskGridFor } from '../sim/CourierSystem';
+import { atWar, emit, isFriendly, makeCharacter, newId, seasonOf } from '../sim/WorldState';
+import type { SimContext } from '../sim/WorldState';
+import { applyPreset, armyPower, armySpeed, armyTotal, autoBalance, buildArmy, emptyOrder, makeSlots, recruitCost } from './ArmyTemplate';
+
+export const BASE_SPEED = 17; // world units per day on open ground
+export const SUMMON_SPACING = 9;
+
+export function findArmy(ctx: SimContext, id: number): Army | undefined {
+  return ctx.world.armies.find((a) => a.id === id);
+}
+
+function planPath(ctx: SimContext, a: Army, x: number, z: number, mode: RouteMode): Vec2[] | null {
+  const risk = mode === 'safest' ? riskGridFor(ctx, a.owner) : null;
+  return ctx.pf.findPath({ x: a.x, z: a.z }, { x, z }, { mode, season: seasonOf(ctx.world), risk });
+}
+
+/** Mid-march redirection: always recomputes the optimal topographic path from the army's live position. */
+export function orderMove(ctx: SimContext, owner: number, ids: number[], x: number, z: number, append: boolean, mode: RouteMode): void {
+  for (const id of ids) {
+    const a = findArmy(ctx, id);
+    if (!a || a.owner !== owner || a.battle >= 0) continue;
+    const startFrom = append && a.path.length > 0 ? a.path[a.path.length - 1]! : { x: a.x, z: a.z };
+    const risk = mode === 'safest' ? riskGridFor(ctx, a.owner) : null;
+    const path = ctx.pf.findPath(startFrom, { x, z }, { mode, season: seasonOf(ctx.world), risk });
+    if (!path) {
+      emit(ctx, 'unreachable', owner, { army: a.name }, 'warn');
+      continue;
+    }
+    a.attachedTo = -1;
+    a.summonTo = -1;
+    a.routeMode = mode;
+    a.path = append ? [...a.path, ...path] : path;
+    a.stance = 'march';
+    a.order = { ...a.order, kind: append ? a.order.kind : 'none' };
+    a.stuckTicks = 0;
+  }
+}
+
+export function orderStop(ctx: SimContext, owner: number, ids: number[]): void {
+  for (const id of ids) {
+    const a = findArmy(ctx, id);
+    if (!a || a.owner !== owner || a.battle >= 0) continue;
+    a.path = [];
+    a.stance = 'idle';
+    a.order = emptyOrder();
+    a.summonTo = -1;
+  }
+}
+
+export function setStance(ctx: SimContext, owner: number, ids: number[], stance: Stance): void {
+  for (const id of ids) {
+    const a = findArmy(ctx, id);
+    if (!a || a.owner !== owner || a.battle >= 0 || a.stance === 'rout') continue;
+    a.path = [];
+    a.stance = stance;
+  }
+}
+
+export function setOrder(ctx: SimContext, owner: number, ids: number[], kind: OrderKind, province: number, entity: number): void {
+  for (const id of ids) {
+    const a = findArmy(ctx, id);
+    if (!a || a.owner !== owner || a.stance === 'rout') continue;
+    const g = province >= 0 ? ctx.geo.provinces[province] : undefined;
+    const prov = g ? province : provinceAt(ctx.geo, a.x, a.z, 0);
+    const pg = ctx.geo.provinces[Math.max(0, prov)]!;
+    a.order = { kind, province: prov, entity, ax: g ? g.x : a.x, az: g ? g.z : a.z };
+    if (kind === 'none') continue;
+    a.path = [];
+    a.stance = kind === 'patrol' ? 'patrol' : kind === 'defend' ? 'defend' : kind === 'hunt' ? 'hunt' : kind === 'raid' ? 'raid' : kind === 'escort' ? 'escort' : 'march';
+    if (kind === 'defend' || kind === 'patrol') {
+      a.order.ax = g ? g.x : pg.x;
+      a.order.az = g ? g.z : pg.z;
+    }
+  }
+}
+
+export function mergeArmies(ctx: SimContext, owner: number, ids: number[]): boolean {
+  const list = ids.map((i) => findArmy(ctx, i)).filter((a): a is Army => !!a && a.owner === owner && a.battle < 0);
+  if (list.length < 2) return false;
+  list.sort((a, b) => armyTotal(b) - armyTotal(a));
+  const main = list[0]!;
+  for (const o of list.slice(1)) {
+    if (Math.hypot(o.x - main.x, o.z - main.z) > 45) continue;
+    for (const s of o.slots) {
+      const same = main.slots.find((m) => m.type === s.type && m.line === s.line);
+      if (same) {
+        same.xp = (same.xp * same.count + s.xp * s.count) / Math.max(1, same.count + s.count);
+        same.count += s.count;
+        same.maxCount += s.maxCount;
+      } else main.slots.push(s);
+    }
+    main.organization = Math.min(main.organization, o.organization);
+    if (o.isHero) {
+      main.isHero = true;
+      main.commander = o.commander;
+      const r = ctx.world.realms[owner];
+      if (r) r.heroArmyId = main.id;
+    }
+    removeArmy(ctx, o.id);
+  }
+  return true;
+}
+
+export function splitArmy(ctx: SimContext, owner: number, id: number, slotIds: number[]): boolean {
+  const a = findArmy(ctx, id);
+  if (!a || a.owner !== owner || a.battle >= 0 || armyTotal(a) < 2) return false;
+  let moved: typeof a.slots;
+  if (slotIds.length === 0 || slotIds.length >= a.slots.length) {
+    moved = [];
+    for (const s of a.slots) {
+      if (s.count < 2) continue;
+      const take = Math.floor(s.count / 2);
+      s.count -= take;
+      s.maxCount = Math.max(s.count, s.maxCount - take);
+      moved.push({ ...s, id: newId(ctx.world), count: take, maxCount: take });
+    }
+    if (moved.length === 0) return false;
+  } else {
+    moved = a.slots.filter((s) => slotIds.includes(s.id));
+    if (moved.length === 0) return false;
+    a.slots = a.slots.filter((s) => !slotIds.includes(s.id));
+  }
+  const realm = ctx.world.realms[owner];
+  const m = makeCharacter(ctx.world, ctx.rng, 'marshal', realm ? realm.culture : 'feudal');
+  const pos = ctx.pf.nearestWalkablePoint(a.x + 6, a.z + 6, seasonOf(ctx.world)) ?? { x: a.x, z: a.z };
+  const n = buildArmy(newId(ctx.world), owner, m.name, pos.x, pos.z, moved, { name: m.name, title: 'marshal', skill: m.martial });
+  n.organization = a.organization;
+  n.morale = a.morale;
+  n.supplies = a.supplies;
+  ctx.world.armies.push(n);
+  return true;
+}
+
+export function setArmyPreset(ctx: SimContext, owner: number, id: number, preset: PresetId): void {
+  const a = findArmy(ctx, id);
+  if (a && a.owner === owner) applyPreset(a.slots, preset);
+}
+export function balanceArmy(ctx: SimContext, owner: number, id: number): void {
+  const a = findArmy(ctx, id);
+  if (a && a.owner === owner) autoBalance(a.slots);
+}
+export function moveSlot(ctx: SimContext, owner: number, id: number, slotId: number, line: BattleLine): void {
+  const a = findArmy(ctx, id);
+  const s = a?.slots.find((x) => x.id === slotId);
+  if (a && s && a.owner === owner) s.line = line;
+}
+export function lockArmies(ctx: SimContext, owner: number, ids: number[], locked: boolean): void {
+  for (const id of ids) {
+    const a = findArmy(ctx, id);
+    if (a && a.owner === owner) a.locked = locked;
+  }
+}
+
+export function assignCorps(ctx: SimContext, owner: number, key: number, ids: number[]): void {
+  const w = ctx.world;
+  w.corps = w.corps.filter((c) => !(c.owner === owner && c.key === key));
+  for (const c of w.corps) c.armyIds = c.armyIds.filter((i) => !ids.includes(i));
+  w.corps = w.corps.filter((c) => c.armyIds.length > 0);
+  for (const a of w.armies) if (ids.includes(a.id) && a.owner === owner) a.corps = -1;
+  const valid = ids.filter((i) => findArmy(ctx, i)?.owner === owner);
+  if (valid.length === 0) return;
+  const corps = { id: newId(w), owner, name: String(key), key, armyIds: valid, order: emptyOrder() };
+  w.corps.push(corps);
+  for (const i of valid) findArmy(ctx, i)!.corps = corps.id;
+}
+
+export function removeArmy(ctx: SimContext, id: number): void {
+  const w = ctx.world;
+  w.armies = w.armies.filter((a) => a.id !== id);
+  for (const a of w.armies) {
+    if (a.attachedTo === id) a.attachedTo = -1;
+    if (a.summonTo === id) a.summonTo = -1;
+  }
+  for (const c of w.corps) c.armyIds = c.armyIds.filter((i) => i !== id);
+  w.corps = w.corps.filter((c) => c.armyIds.length > 0);
+  for (const s of w.sieges) s.armyIds = s.armyIds.filter((i) => i !== id);
+}
+
+export function recruitUnits(ctx: SimContext, owner: number, provId: number, unit: UnitType, count: number): boolean {
+  const w = ctx.world;
+  const p = w.provinces[provId];
+  const g = ctx.geo.provinces[provId];
+  const r = w.realms[owner];
+  if (!p || !g || !r || p.owner !== owner || p.controller !== owner) return false;
+  const cost = recruitCost(unit, count);
+  if (r.gold < cost.gold || r.manpower < cost.manpower) return false;
+  r.gold -= cost.gold;
+  r.manpower -= cost.manpower;
+  const host = w.armies.find((a) => a.owner === owner && a.battle < 0 && Math.hypot(a.x - g.x, a.z - g.z) < 24 && !a.isHero);
+  if (host) {
+    const s = host.slots.find((x) => x.type === unit);
+    if (s) {
+      s.count += count;
+      s.maxCount = Math.max(s.maxCount, s.count);
+    } else host.slots.push({ id: newId(w), type: unit, count, maxCount: count, line: unit === 'archer' || unit === 'siege' ? 'rear' : unit === 'horseArcher' ? 'vanguard' : unit === 'cavalry' ? 'left' : 'center', xp: 0 });
+  } else {
+    const m = makeCharacter(w, ctx.rng, 'marshal', r.culture);
+    const a = buildArmy(newId(w), owner, m.name, g.x + 8, g.z + 5, [{ id: newId(w), type: unit, count, maxCount: count, line: unit === 'archer' || unit === 'siege' ? 'rear' : 'center', xp: 0 }], { name: m.name, title: 'marshal', skill: m.martial });
+    w.armies.push(a);
+  }
+  emit(ctx, 'recruit', owner, { unit, count, province: g.name }, 'good', { province: provId });
+  return true;
+}
+
+export function raiseArmy(ctx: SimContext, owner: number, provId: number, scale = 0.45): Army | null {
+  const w = ctx.world;
+  const r = w.realms[owner];
+  const g = ctx.geo.provinces[provId];
+  const p = w.provinces[provId];
+  if (!r || !g || !p || p.owner !== owner || p.controller !== owner) return null;
+  const slots = makeSlots(r.culture, scale, () => newId(w), ['spear', 'infantry', 'archer', 'cavalry']);
+  const total = slots.reduce((s, x) => s + x.count, 0);
+  const gold = slots.reduce((s, x) => s + recruitCost(x.type, x.count).gold, 0);
+  if (r.gold < gold || r.manpower < total) return null;
+  r.gold -= gold;
+  r.manpower -= total;
+  const m = makeCharacter(w, ctx.rng, 'marshal', r.culture);
+  const a = buildArmy(newId(w), owner, m.name, g.x + 7, g.z - 5, slots, { name: m.name, title: 'marshal', skill: m.martial });
+  w.armies.push(a);
+  emit(ctx, 'recruit', owner, { unit: 'army', count: total, province: g.name }, 'good', { province: provId });
+  return a;
+}
+
+/** Bannerlord-style grand army assembly: summoned lords march to the lead and trail in a column. */
+export function summonArmies(ctx: SimContext, owner: number, leadId: number, ids: number[]): void {
+  const lead = findArmy(ctx, leadId);
+  if (!lead || lead.owner !== owner) return;
+  const w = ctx.world;
+  const list = ids.length
+    ? ids.map((i) => findArmy(ctx, i)).filter((a): a is Army => !!a)
+    : w.armies.filter((a) => a.owner !== -1 && a.id !== leadId && isFriendly(w, owner, a.owner) && !a.isHero && a.battle < 0 && Math.hypot(a.x - lead.x, a.z - lead.z) < 700);
+  for (const a of list) {
+    if (a.id === leadId || a.battle >= 0 || !isFriendly(w, owner, a.owner) || a.attachedTo === leadId) continue;
+    a.summonTo = leadId;
+    a.order = emptyOrder();
+    const path = planPath(ctx, a, lead.x, lead.z, 'fastest');
+    if (path) {
+      a.path = path;
+      a.stance = 'march';
+    }
+  }
+}
+
+export function detachArmies(ctx: SimContext, owner: number, ids: number[]): void {
+  for (const id of ids) {
+    const a = findArmy(ctx, id);
+    if (a && a.owner === owner) {
+      a.attachedTo = -1;
+      a.summonTo = -1;
+      if (a.stance !== 'battle') a.stance = 'idle';
+    }
+  }
+}
+
+export function groupOf(ctx: SimContext, a: Army): Army[] {
+  const leadId = a.attachedTo >= 0 ? a.attachedTo : a.id;
+  return ctx.world.armies.filter((x) => x.id === leadId || x.attachedTo === leadId);
+}
+
+function nearestEnemy(ctx: SimContext, a: Army, maxD: number): Army | null {
+  let best: Army | null = null;
+  let bd = maxD;
+  for (const b of ctx.world.armies) {
+    if (b.id === a.id || !atWar(ctx.world, a.owner, b.owner) || b.immuneUntil > ctx.world.tick) continue;
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    if (d < bd) {
+      bd = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+function randomNear(ctx: SimContext, x: number, z: number, r: number): Vec2 {
+  for (let i = 0; i < 6; i++) {
+    const ang = ctx.rng.range(0, Math.PI * 2);
+    const d = ctx.rng.range(r * 0.3, r);
+    const px = x + Math.cos(ang) * d;
+    const pz = z + Math.sin(ang) * d;
+    if (ctx.pf.isWalkable(px, pz)) return { x: px, z: pz };
+  }
+  return { x, z };
+}
+
+function runOrder(ctx: SimContext, a: Army): void {
+  const w = ctx.world;
+  const o = a.order;
+  const mine = armyPower(a);
+  const repath = (x: number, z: number): void => {
+    const p = planPath(ctx, a, x, z, a.routeMode);
+    if (p) a.path = p;
+  };
+  switch (o.kind) {
+    case 'patrol': {
+      const foe = nearestEnemy(ctx, a, 80);
+      if (foe && armyPower(foe) < mine * 1.1) {
+        repath(foe.x, foe.z);
+        a.stance = 'hunt';
+      } else if (a.path.length === 0) {
+        const t = randomNear(ctx, o.ax, o.az, 70);
+        repath(t.x, t.z);
+        a.stance = 'patrol';
+      }
+      break;
+    }
+    case 'defend': {
+      const foe = nearestEnemy(ctx, a, 70);
+      if (foe && armyPower(foe) < mine * 1.05) {
+        repath(foe.x, foe.z);
+        a.stance = 'defend';
+      } else if (Math.hypot(a.x - o.ax, a.z - o.az) > 20 && a.path.length === 0) repath(o.ax, o.az);
+      break;
+    }
+    case 'hunt': {
+      const foe = nearestEnemy(ctx, a, 420);
+      if (foe && armyPower(foe) < mine * 1.25) repath(foe.x, foe.z);
+      else if (!foe && a.path.length === 0 && Math.hypot(a.x - o.ax, a.z - o.az) > 30) repath(o.ax, o.az);
+      a.stance = 'hunt';
+      break;
+    }
+    case 'raid': {
+      let tp = o.province >= 0 ? w.provinces[o.province] : undefined;
+      if (!tp || !atWar(w, a.owner, tp.owner)) {
+        tp = undefined;
+        let bd = 1e9;
+        for (const p of w.provinces) {
+          if (p.owner < 0 || !atWar(w, a.owner, p.owner) || p.controller !== p.owner) continue;
+          const g = ctx.geo.provinces[p.id]!;
+          const d = Math.hypot(g.x - a.x, g.z - a.z);
+          if (d < bd) {
+            bd = d;
+            tp = p;
+          }
+        }
+        if (tp) o.province = tp.id;
+      }
+      if (!tp) break;
+      const g = ctx.geo.provinces[tp.id]!;
+      if (Math.hypot(g.x - a.x, g.z - a.z) > 22) {
+        if (a.path.length === 0) repath(g.x, g.z);
+        a.stance = 'march';
+      } else {
+        a.stance = 'raid';
+        tp.devastation = Math.min(60, tp.devastation + 0.5);
+        tp.prosperity = Math.max(0, tp.prosperity - 0.9);
+        const r = w.realms[a.owner];
+        if (r) r.gold += tp.prosperity * 0.02;
+      }
+      break;
+    }
+    case 'besiege': {
+      const g = ctx.geo.provinces[o.province];
+      if (g && Math.hypot(g.x - a.x, g.z - a.z) > 15 && a.path.length === 0 && a.siege < 0) repath(g.x, g.z);
+      break;
+    }
+    case 'escort': {
+      const lead = findArmy(ctx, o.entity);
+      if (lead && Math.hypot(lead.x - a.x, lead.z - a.z) > 28 && (a.path.length === 0 || w.tick % 30 === 0)) repath(lead.x, lead.z);
+      a.stance = 'escort';
+      break;
+    }
+    default:
+  }
+}
+
+export function tickArmies(ctx: SimContext): void {
+  const w = ctx.world;
+  const season = seasonOf(w);
+  for (const a of w.armies) {
+    a.lastProvince = Math.max(0, provinceAt(ctx.geo, a.x, a.z, Math.max(0, a.lastProvince)));
+    if (a.battle >= 0) continue;
+    const realm = a.owner >= 0 ? w.realms[a.owner] : undefined;
+    const fx = realm ? aggregateEdicts(realm.edicts) : null;
+    const speedBase = BASE_SPEED * armySpeed(a, realm ? realm.culture : 'feudal') * (fx ? 1 + fx.speedMul : 1) * w.sandbox.speedMul * (0.65 + 0.35 * a.organization) * (a.doctrine === 'forcedMarch' && a.doctrineUntil > w.tick ? 1.4 : 1);
+    // assembly: attached armies trail in column behind the lead
+    if (a.attachedTo >= 0) {
+      const lead = findArmy(ctx, a.attachedTo);
+      if (!lead) {
+        a.attachedTo = -1;
+        continue;
+      }
+      const sibs = w.armies.filter((x) => x.attachedTo === lead.id).sort((p, q) => p.id - q.id);
+      const rank = sibs.findIndex((x) => x.id === a.id) + 1;
+      const tx = lead.x - Math.cos(lead.heading) * rank * SUMMON_SPACING;
+      const tz = lead.z - Math.sin(lead.heading) * rank * SUMMON_SPACING;
+      const dx = tx - a.x;
+      const dz = tz - a.z;
+      const d = Math.hypot(dx, dz);
+      const step = Math.min(d, (speedBase * 1.25) / TICKS_PER_DAY);
+      if (d > 0.01) {
+        const nx = a.x + (dx / d) * step;
+        const nz = a.z + (dz / d) * step;
+        if (ctx.pf.isWalkable(nx, nz, season)) {
+          a.x = nx;
+          a.z = nz;
+        } else {
+          a.x = lead.x;
+          a.z = lead.z;
+        }
+        a.heading = Math.atan2(dz, dx);
+      }
+      a.stance = lead.stance === 'battle' ? 'idle' : lead.stance;
+      continue;
+    }
+    if (a.summonTo >= 0 && a.path.length === 0) {
+      const lead = findArmy(ctx, a.summonTo);
+      if (lead && Math.hypot(lead.x - a.x, lead.z - a.z) < 30) {
+        a.attachedTo = lead.id;
+        a.summonTo = -1;
+        a.path = [];
+      } else if (lead) {
+        const p = planPath(ctx, a, lead.x, lead.z, 'fastest');
+        if (p) a.path = p;
+      } else a.summonTo = -1;
+    }
+    if (a.summonTo >= 0 && w.tick % 40 === 0) {
+      const lead = findArmy(ctx, a.summonTo);
+      if (lead) {
+        const p = planPath(ctx, a, lead.x, lead.z, 'fastest');
+        if (p) a.path = p;
+      }
+    }
+    // autonomous orders
+    if (a.order.kind !== 'none' && (w.tick + a.id) % 10 === 0 && a.stance !== 'rout' && a.siege < 0) runOrder(ctx, a);
+    if (a.path.length > 0 && a.stance !== 'camp' && a.stance !== 'ambush') {
+      const cost = ctx.pf.costAt(a.x, a.z, season);
+      const riverSlow = ctx.pf.isUnbridgedRiver(a.x, a.z) ? 0.45 : 1;
+      const sp = ((speedBase * riverSlow) / cost) * (a.stance === 'rout' ? 1.3 : 1) / TICKS_PER_DAY;
+      const px = a.x;
+      const pz = a.z;
+      let remain = sp;
+      while (remain > 0 && a.path.length > 0) {
+        const t = a.path[0]!;
+        const dx = t.x - a.x;
+        const dz = t.z - a.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.001) {
+          a.path.shift();
+          continue;
+        }
+        a.heading = Math.atan2(dz, dx);
+        if (d <= remain) {
+          a.x = t.x;
+          a.z = t.z;
+          remain -= d;
+          a.path.shift();
+        } else {
+          a.x += (dx / d) * remain;
+          a.z += (dz / d) * remain;
+          remain = 0;
+        }
+      }
+      if (Math.hypot(a.x - px, a.z - pz) < 0.02) a.stuckTicks++;
+      else a.stuckTicks = 0;
+      if (a.stuckTicks > 40) {
+        a.path = [];
+        a.stuckTicks = 0;
+      }
+      if (a.path.length === 0) {
+        if (a.stance === 'rout') {
+          a.stance = 'idle';
+          a.retreatTarget = -1;
+        } else if (a.stance === 'march') a.stance = a.order.kind === 'none' ? 'idle' : a.order.kind === 'besiege' ? 'march' : 'idle';
+      }
+    } else if (a.path.length === 0 && (a.stance === 'march' || a.stance === 'hunt' || a.stance === 'patrol') && a.order.kind === 'none') a.stance = 'idle';
+    if (a.doctrine && a.doctrineUntil <= w.tick) {
+      a.doctrine = '';
+    }
+  }
+}
+
+export function dailyArmies(ctx: SimContext): void {
+  const w = ctx.world;
+  // disband empty armies, release stale corps
+  for (const a of [...w.armies]) if (armyTotal(a) <= 0) removeArmy(ctx, a.id);
+  // peace expulsion: armies standing in foreign non-allied land go home once truce is in force
+  for (const a of w.armies) {
+    if (a.isRebel || a.battle >= 0 || a.stance === 'rout' || a.path.length > 0 || a.attachedTo >= 0 || a.owner < 0) continue;
+    const pid = a.lastProvince;
+    const p = w.provinces[pid];
+    if (!p || p.controller < 0 || isFriendly(w, a.owner, p.controller) || atWar(w, a.owner, p.controller) || atWar(w, a.owner, p.owner)) continue;
+    if (w.diplomacy.treaties.some((t) => t.kind === 'truce' && ((t.a === a.owner && t.b === p.controller) || (t.b === a.owner && t.a === p.controller)))) {
+      const home = w.provinces.find((q) => q.owner === a.owner && q.controller === a.owner);
+      if (home) {
+        const g = ctx.geo.provinces[home.id]!;
+        const path = planPath(ctx, a, g.x, g.z, 'fastest');
+        if (path) {
+          a.path = path;
+          a.stance = 'march';
+        }
+      }
+    }
+  }
+}
+
+export function monthlyArmies(ctx: SimContext): void {
+  const w = ctx.world;
+  for (const r of w.realms) {
+    if (!r.alive || w.armies.some((a) => a.id === r.heroArmyId)) continue;
+    const cap = w.provinces[r.capital];
+    const g = ctx.geo.provinces[r.capital]!;
+    if (!cap || cap.owner !== r.id || cap.controller !== r.id || r.gold < 100) continue;
+    r.gold -= 100;
+    const hero = buildArmy(newId(w), r.id, r.ruler.name, g.x + 4, g.z + 4, makeSlots(r.culture, 0.2, () => newId(w), ['cavalry', 'spear']), { name: r.ruler.name, title: 'king', skill: r.ruler.martial });
+    hero.isHero = true;
+    w.armies.push(hero);
+    r.heroArmyId = hero.id;
+  }
+}
+
+export function clampOrg(a: Army): void {
+  a.organization = clamp(a.organization, 0, 1);
+}
+export type { ArmyOrder };

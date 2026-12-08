@@ -1,0 +1,202 @@
+/** AI kingdoms: war declarations, campaign planning, assembly, recruitment, investment, edicts and diplomacy. */
+import type { Army } from '../../types/entities';
+import type { PeaceTerms } from '../../types/diplomacy';
+import { BUILDINGS } from '../../types/world';
+import type { BuildingId, Realm } from '../../types/world';
+import { raiseArmy, setOrder, summonArmies, orderMove } from '../combat/ArmyManager';
+import { armyPower, armyTotal } from '../combat/ArmyTemplate';
+import { declareWar, findWar, proposePeace, proposeTreaty } from './DiplomacySystem';
+import { tryInvest } from './EconomySystem';
+import { atWar, getRel, hasTreaty, isFriendly, realmStrength } from './WorldState';
+import type { SimContext } from './WorldState';
+import { toggleEdict } from './VassalGovernance';
+
+function enemiesOf(ctx: SimContext, r: Realm): number[] {
+  const out = new Set<number>();
+  for (const w of ctx.world.diplomacy.wars) {
+    if (w.attackers.includes(r.id)) w.defenders.forEach((d) => out.add(d));
+    if (w.defenders.includes(r.id)) w.attackers.forEach((d) => out.add(d));
+  }
+  return [...out];
+}
+
+function neighborRealms(ctx: SimContext, r: Realm): number[] {
+  const set = new Set<number>();
+  for (const p of ctx.world.provinces) {
+    if (p.owner !== r.id) continue;
+    for (const n of ctx.geo.provinces[p.id]!.neighbors) {
+      const o = ctx.world.provinces[n]!.owner;
+      if (o >= 0 && o !== r.id) set.add(o);
+    }
+  }
+  return [...set];
+}
+
+function manageArmies(ctx: SimContext, r: Realm, enemies: number[]): void {
+  const w = ctx.world;
+  const mine = w.armies.filter((a) => a.owner === r.id);
+  const field = mine.filter((a) => !a.isHero && a.battle < 0 && a.stance !== 'rout' && a.attachedTo < 0 && armyTotal(a) > 0);
+  const hero = mine.find((a) => a.isHero);
+  const capital = ctx.geo.provinces[r.capital]!;
+  if (hero && hero.order.kind === 'none' && hero.battle < 0) setOrder(ctx, r.id, [hero.id], 'defend', r.capital, -1);
+  if (enemies.length === 0) {
+    for (const a of field) if (a.order.kind === 'none' || a.order.kind === 'besiege' || a.order.kind === 'hunt') {
+      const owned = w.provinces.filter((p) => p.owner === r.id && ctx.geo.provinces[p.id]!.settlement !== 'none');
+      const pick = owned.length ? owned[Math.floor(ctx.rng.next() * owned.length)]! : w.provinces[r.capital]!;
+      setOrder(ctx, r.id, [a.id], ctx.rng.chance(0.5) ? 'patrol' : 'defend', pick.id, -1);
+    }
+    return;
+  }
+  // target: weakest nearby enemy province
+  let target = -1;
+  let best = 1e9;
+  const anchor = field[0] ?? hero;
+  const ax = anchor ? anchor.x : capital.x;
+  const az = anchor ? anchor.z : capital.z;
+  for (const p of w.provinces) {
+    if (!enemies.includes(p.owner) || p.controller === r.id) continue;
+    const g = ctx.geo.provinces[p.id]!;
+    const score = Math.hypot(g.x - ax, g.z - az) + p.garrison * 0.15 + (g.settlement === 'city' ? -30 : 0);
+    if (score < best) {
+      best = score;
+      target = p.id;
+    }
+  }
+  if (target < 0) return;
+  // threat check: enemy armies near our land
+  const myPower = field.reduce((s, a) => s + armyPower(a), 0);
+  let enemyPower = 0;
+  for (const e of w.armies) if (enemies.includes(e.owner) && e.battle < 0) enemyPower += armyPower(e);
+  const idle = field.filter((a) => a.path.length === 0 && a.siege < 0 && (a.order.kind === 'none' || a.order.kind === 'patrol' || a.order.kind === 'defend'));
+  if (idle.length === 0) return;
+  const lead = [...idle].sort((a, b) => armyPower(b) - armyPower(a))[0]!;
+  if (myPower < enemyPower * 0.7) {
+    for (const a of idle) setOrder(ctx, r.id, [a.id], 'defend', r.capital, -1);
+    return;
+  }
+  const tg = ctx.geo.provinces[target]!;
+  if (idle.length > 1 && enemyPower > myPower * 0.5) {
+    summonArmies(ctx, r.id, lead.id, idle.filter((a) => a.id !== lead.id).map((a) => a.id));
+  }
+  setOrder(ctx, r.id, [lead.id], 'besiege', target, -1);
+  orderMove(ctx, r.id, [lead.id], tg.x, tg.z, false, 'fastest');
+  lead.order = { kind: 'besiege', province: target, entity: -1, ax: tg.x, az: tg.z };
+  if (idle.length === 1 || enemyPower <= myPower * 0.5) {
+    for (const a of idle) {
+      if (a.id === lead.id) continue;
+      const other = w.provinces.find((p) => enemies.includes(p.owner) && p.controller !== r.id && p.id !== target);
+      if (other) {
+        const og = ctx.geo.provinces[other.id]!;
+        setOrder(ctx, r.id, [a.id], 'besiege', other.id, -1);
+        orderMove(ctx, r.id, [a.id], og.x, og.z, false, 'fastest');
+        a.order = { kind: 'besiege', province: other.id, entity: -1, ax: og.x, az: og.z };
+      }
+    }
+  }
+}
+
+function peaceLogic(ctx: SimContext, r: Realm): void {
+  const w = ctx.world;
+  for (const war of [...w.diplomacy.wars]) {
+    if (!war.attackers.includes(r.id) && !war.defenders.includes(r.id)) continue;
+    const isAtt = war.attackers.includes(r.id);
+    const enemyLead = isAtt ? war.leaderD : war.leaderA;
+    if ((isAtt ? war.leaderA : war.leaderD) !== r.id) continue;
+    const ws = isAtt ? war.warscore : -war.warscore;
+    const age = w.tick - war.started;
+    if (ws < -22 || r.warExhaustion > 62 || age > 4800 || ws > 35) {
+      if (w.diplomacy.offers.some((o) => o.from === r.id && o.action === 'proposePeace')) continue;
+      const terms: PeaceTerms = { provinces: [], tribute: 0, vassalize: false };
+      if (ws > 15) {
+        let budget = ws * 0.9;
+        const cand = w.provinces.filter((p) => p.owner === enemyLead && p.controller === r.id).sort((a, b) => b.prosperity - a.prosperity);
+        for (const p of cand) {
+          const cost = ctx.geo.provinces[p.id]!.settlement === 'city' ? 20 : 12;
+          if (budget >= cost) {
+            terms.provinces.push(p.id);
+            budget -= cost;
+          }
+        }
+      } else if (ws < -22) terms.tribute = -Math.min(150, Math.max(0, r.gold) * 0.25);
+      proposePeace(ctx, r.id, enemyLead, terms);
+    }
+  }
+}
+
+function think(ctx: SimContext, r: Realm): void {
+  const w = ctx.world;
+  const enemies = enemiesOf(ctx, r);
+  const day = w.tick / 10;
+  // war declaration
+  if (enemies.length === 0 && day > 60 && ctx.rng.chance(0.1 + r.ai.aggression * 0.14)) {
+    const my = realmStrength(w, r.id);
+    let best = -1;
+    let bs = 1e9;
+    for (const o of neighborRealms(ctx, r)) {
+      const O = w.realms[o]!;
+      if (!O.alive || hasTreaty(w, 'truce', r.id, o) || isFriendly(w, r.id, o) || hasTreaty(w, 'nap', r.id, o)) continue;
+      if (o === w.playerRealm && day < 150) continue;
+      const ratio = realmStrength(w, o) / Math.max(1, my);
+      const score = ratio - (getRel(w, r.id, o) < -20 ? 0.2 : 0) - r.ai.aggression * 0.3;
+      if (ratio < (r.ai.personality === 'defensive' ? 0.6 : 1) && score < bs) {
+        bs = score;
+        best = o;
+      }
+    }
+    if (best >= 0 && r.ai.personality !== 'merchant') declareWar(ctx, r.id, best);
+  }
+  peaceLogic(ctx, r);
+  manageArmies(ctx, r, enemies);
+  // recruitment
+  const myArmies = w.armies.filter((a) => a.owner === r.id && !a.isHero).length;
+  const want = 2 + Math.floor(r.provinceCount / 14) + (enemies.length ? 1 : 0);
+  if (myArmies < want && r.gold > 260 && r.manpower > 500) {
+    const owned = w.provinces.filter((p) => p.owner === r.id && p.controller === r.id && ctx.geo.provinces[p.id]!.settlement === 'city' && p.siegeId < 0);
+    if (owned.length) {
+      const p = owned[Math.floor(ctx.rng.next() * owned.length)]!;
+      raiseArmy(ctx, r.id, p.id, 0.5 + ctx.rng.next() * 0.3);
+    }
+  }
+  // investment
+  if (r.gold > 350 && ctx.rng.chance(0.4)) {
+    const owned = w.provinces.filter((p) => p.owner === r.id && p.prosperity > 40);
+    if (owned.length) {
+      const p = owned[Math.floor(ctx.rng.next() * owned.length)]!;
+      let best: BuildingId = 'irrigation';
+      let bl = 9;
+      for (const b of BUILDINGS) if (p.buildings[b] < bl) {
+        bl = p.buildings[b];
+        best = b;
+      }
+      tryInvest(ctx, r.id, p.id, best, 'vassal', false);
+    }
+  }
+  // edicts
+  const hasLevy = r.edicts.some((e) => e.id === 'levy');
+  if (enemies.length && !hasLevy && r.gold > 300) toggleEdict(ctx, r.id, 'levy', true);
+  else if (!enemies.length && hasLevy) toggleEdict(ctx, r.id, 'levy', false);
+  // diplomacy
+  if (ctx.rng.chance(0.12)) {
+    const others = w.realms.filter((o) => o.alive && o.id !== r.id && !atWar(w, r.id, o.id));
+    if (others.length) {
+      const o = others[Math.floor(ctx.rng.next() * others.length)]!;
+      const kind = r.ai.personality === 'merchant' ? 'trade' : ctx.rng.chance(0.4) ? 'alliance' : ctx.rng.chance(0.5) ? 'nap' : 'trade';
+      if (getRel(w, r.id, o.id) > 0 && !hasTreaty(w, kind, r.id, o.id)) proposeTreaty(ctx, kind, r.id, o.id);
+    }
+  }
+}
+
+export function tickAI(ctx: SimContext): void {
+  const w = ctx.world;
+  for (const r of w.realms) {
+    if (!r.alive || r.isPlayer || w.tick < r.ai.nextThink) continue;
+    r.ai.nextThink = w.tick + ctx.rng.int(40, 90);
+    think(ctx, r);
+  }
+}
+
+export function aiHasWar(ctx: SimContext, id: number): boolean {
+  return !!findWar(ctx, id, id) || enemiesOf(ctx, ctx.world.realms[id]!).length > 0;
+}
+
+export type { Army };

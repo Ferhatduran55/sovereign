@@ -1,0 +1,635 @@
+/** Game shell: boots the renderer, SimWorker, UI modules, input (selection, marquee, orders, hotkeys) and save/load flows. */
+import SimWorkerCtor from '../engine/sim/SimWorker?worker&inline';
+import { setLanguage, t, tt } from '../i18n';
+import type { SettingsConfig, NewGameConfig } from '../types/config';
+import type { RouteMode } from '../types/entities';
+import type { Severity } from '../types/events';
+import type { CouncilContext } from '../types/diplomacy';
+import type { Command, SaveGame, WorkerMessage } from '../types/protocol';
+import { WORLD_SIZE } from '../types/world';
+import { SoundEngine } from '../engine/audio/SoundEngine';
+import type { SfxName } from '../engine/audio/SoundEngine';
+import { fromPacket, generateWorld } from '../engine/map/WorldGenerator';
+import type { GeoCore } from '../engine/map/WorldGenerator';
+import { ClientWorld } from '../engine/render/ClientWorld';
+import { MAP_MODES } from '../engine/render/TerrainShader';
+import { SceneManager } from '../engine/render/SceneManager';
+import type { PickHit } from '../engine/render/SceneManager';
+import { hashString } from '../engine/util/math';
+import { SaveManager } from '../persistence/SaveManager';
+import { ArmyFormationModal } from '../ui/ArmyFormationModal';
+import { DiplomacyGovernanceModal } from '../ui/DiplomacyGovernanceModal';
+import { div, button, span } from '../ui/dom';
+import type { GameApi, ModalName, Selection } from '../ui/GameApi';
+import { armyName } from '../ui/format';
+import { HudOverlay } from '../ui/HudOverlay';
+import { InfoBoxPanel } from '../ui/InfoBoxPanel';
+import { MainMenu } from '../ui/MainMenu';
+import { MapCounters } from '../ui/MapCounters';
+import { PauseMenu, SaveLoadPanel, SettingsPanel } from '../ui/PauseAndSettings';
+import { SandboxDrawer } from '../ui/SandboxDrawer';
+import { TimelapsePlayer } from '../ui/TimelapsePlayer';
+import { WarCouncilModal } from '../ui/WarCouncilModal';
+
+type State = 'menu' | 'loading' | 'playing';
+
+export interface GameHandle {
+  dispose(): void;
+}
+
+export function startGame(container: HTMLElement): GameHandle {
+  const g = new Game(container);
+  return { dispose: () => g.dispose() };
+}
+
+class Game {
+  private host = div('game-root');
+  private sceneHost = div('scene-host');
+  private ui = div('ui-root');
+  private saves = new SaveManager();
+  private sound = new SoundEngine();
+  private settings: SettingsConfig;
+  private worker: Worker | null = null;
+  private cw = new ClientWorld();
+  private scene: SceneManager;
+  private geo: GeoCore | null = null;
+  private menuGeo: GeoCore | null = null;
+  private state: State = 'menu';
+  private listeners = new Set<() => void>();
+  private sel: Selection = { kind: 'none', armies: [], province: -1, id: -1 };
+  private routeMode: RouteMode = 'fastest';
+  private pending = new Map<number, (s: SaveGame) => void>();
+  private reqId = 1;
+  private extras: SaveGame['client'] = null;
+  private victoryShown = false;
+  private wasPaused = false;
+  private acc = 0;
+  private lastHover = 0;
+  private lastClick = { x: -99, y: -99, t: 0, i: 0 };
+  private autosave = 0;
+  private disambig = div('disambig hidden');
+  private api: GameApi;
+  private menu: MainMenu;
+  private settingsPanel: SettingsPanel;
+  private saveLoad: SaveLoadPanel;
+  private pause: PauseMenu;
+  private hud: HudOverlay;
+  private info: InfoBoxPanel;
+  private counters: MapCounters;
+  private formation: ArmyFormationModal;
+  private council: WarCouncilModal;
+  private diplo: DiplomacyGovernanceModal;
+  private sandbox: SandboxDrawer;
+  private timelapse: TimelapsePlayer;
+  private cleanup: (() => void)[] = [];
+
+  constructor(container: HTMLElement) {
+    this.settings = this.saves.loadSettings();
+    setLanguage(this.settings.language);
+    container.append(this.host);
+    this.host.append(this.sceneHost, this.ui);
+    this.applyUiScale();
+    this.scene = new SceneManager(this.sceneHost, this.settings);
+    const self = this;
+    this.api = {
+      cw: this.cw,
+      scene: this.scene,
+      geo: () => self.geo!,
+      settings: () => self.settings,
+      send: (c) => self.send(c),
+      sel: this.sel,
+      get routeMode(): RouteMode {
+        return self.routeMode;
+      },
+      setRouteMode: (m) => {
+        self.routeMode = m;
+        self.notify();
+      },
+      selectArmies: (ids, add) => self.selectArmies(ids, add),
+      selectProvince: (id) => self.selectProvince(id),
+      selectEntity: (k, id) => self.selectEntity(k, id),
+      clearSelection: () => self.clearSelection(),
+      toast: (text, sev) => self.hud.toast(text, sev),
+      sfx: (n) => self.sfx(n),
+      openModal: (m, arg) => self.openModal(m, arg),
+      closeModal: () => self.closeModals(),
+      focusOn: (x, z, d) => self.scene.controller.moveTo(x, z, d),
+      subscribe: (fn) => {
+        self.listeners.add(fn);
+        return () => self.listeners.delete(fn);
+      },
+      openCouncil: (c, a, tgt) => self.send({ type: 'councilOpen', context: c as CouncilContext, armyId: a, targetId: tgt }),
+      setPaused: (p) => self.send({ type: 'setPaused', paused: p }),
+      openPause: () => self.openPause(),
+    } as GameApi;
+    this.saveLoad = new SaveLoadPanel(this.ui, this.saves, {
+      requestSave: (name) => this.saveNamed(name),
+      loadSave: (s) => this.loadSave(s),
+      exportCurrent: async () => this.saves.exportJson(await this.requestSave('export')),
+      get canSave(): boolean {
+        return self.state === 'playing';
+      },
+    });
+    this.settingsPanel = new SettingsPanel(this.ui, () => this.settings, (s) => this.applySettings(s));
+    this.pause = new PauseMenu(this.ui, {
+      resume: () => {
+        if (!this.wasPaused) this.send({ type: 'setPaused', paused: false });
+      },
+      openSave: () => this.saveLoad.open('save'),
+      openLoad: () => this.saveLoad.open('load'),
+      openSandbox: () => this.sandbox.toggle(true),
+      openSettings: () => this.settingsPanel.open(),
+      toMenu: () => this.exitToMenu(),
+      sandboxEnabled: () => this.cw.sandbox.enabled,
+    });
+    this.menu = new MainMenu(this.ui, {
+      newGame: (cfg) => this.newGame(cfg),
+      openLoad: () => this.saveLoad.open('load'),
+      openSettings: () => this.settingsPanel.open(),
+      continueGame: () => void this.continueGame(),
+      hasContinue: async () => (await this.saves.list()).length > 0,
+    });
+    this.hud = new HudOverlay(this.ui, this.api);
+    this.info = new InfoBoxPanel(this.ui, this.api);
+    this.counters = new MapCounters(this.ui, this.api);
+    this.counters.hidden = true;
+    this.formation = new ArmyFormationModal(this.ui, this.api);
+    this.council = new WarCouncilModal(this.ui, this.api);
+    this.diplo = new DiplomacyGovernanceModal(this.ui, this.api);
+    this.sandbox = new SandboxDrawer(this.ui, this.api);
+    this.timelapse = new TimelapsePlayer(this.ui, this.api);
+    this.ui.append(this.disambig);
+    this.scene.onFrame = (dt) => this.onFrame(dt);
+    this.scene.onTier = (tier) => this.hud.setTier(tier);
+    this.counters.onClickPick = (e) => this.handleClick(e);
+    this.bindInput();
+    this.applySettings(this.settings);
+    document.title = t('app.title');
+    setTimeout(() => this.loadMenuWorld(), 60);
+    this.autosave = window.setInterval(() => {
+      if (this.state === 'playing' && !this.cw.paused && !this.cw.victory) void this.saveNamed('Autosave', 'autosave-slot', true);
+    }, 150000);
+  }
+
+  /* ------------------------------------------------------------ lifecycle */
+  private loadMenuWorld(): void {
+    const geo = generateWorld({ seed: hashString('sovereign-menu-2'), provinceCount: 170, cityCount: 12, villagesPerCity: 2, realmCount: 5, light: true });
+    this.menuGeo = geo;
+    if (this.state === 'menu') {
+      this.geo = geo;
+      this.scene.loadGeometry(geo, true);
+    }
+  }
+
+  dispose(): void {
+    window.clearInterval(this.autosave);
+    this.cleanup.forEach((f) => f());
+    this.worker?.terminate();
+    this.scene.dispose();
+    this.sound.dispose();
+    this.host.remove();
+  }
+
+  private applyUiScale(): void {
+    this.host.style.setProperty('--ui-scale', String(this.settings.uiScale));
+  }
+
+  private applySettings(s: SettingsConfig): void {
+    this.settings = s;
+    this.saves.saveSettings(s);
+    setLanguage(s.language);
+    document.title = t('app.title');
+    this.applyUiScale();
+    this.scene.applySettings(s);
+    this.sound.setVolumes({ master: s.master, ambient: s.ambient, sfx: s.sfx, mute: s.mute });
+  }
+
+  private sfx(n: SfxName): void {
+    this.sound.play(n);
+  }
+
+  private send(c: Command): void {
+    this.worker?.postMessage(c);
+  }
+
+  private notify(): void {
+    this.listeners.forEach((f) => f());
+  }
+
+  /* ------------------------------------------------------------ worker */
+  private startWorker(): Worker {
+    this.worker?.terminate();
+    const w = new SimWorkerCtor();
+    w.onmessage = (e: MessageEvent<WorkerMessage>) => this.onWorker(e.data);
+    w.onerror = (e) => this.hud.toast(`Worker: ${e.message}`, 'bad');
+    this.worker = w;
+    return w;
+  }
+
+  private onWorker(m: WorkerMessage): void {
+    switch (m.type) {
+      case 'progress':
+        this.menu.setLoading(m.stage, m.pct);
+        break;
+      case 'geometry':
+        this.geo = fromPacket(m.packet);
+        this.cw.reset();
+        this.scene.loadGeometry(this.geo, false);
+        this.menu.setLoading('upload', 0.95);
+        break;
+      case 'delta': {
+        const events = this.cw.apply(m.packet);
+        this.scene.syncDynamicGeometry(m.packet.dynamicRoads, m.packet.dynamicBridges, m.packet.settlementChanges);
+        this.scene.syncWorld(this.cw);
+        if (m.packet.full) this.beginPlay();
+        else this.hud.pushEvents(events);
+        this.pruneSelection();
+        this.notify();
+        if (this.cw.victory && !this.victoryShown && this.state === 'playing') {
+          this.victoryShown = true;
+          setTimeout(() => this.timelapse.play(() => this.exitToMenu()), 1400);
+        }
+        break;
+      }
+      case 'saved': {
+        const r = this.pending.get(m.reqId);
+        this.pending.delete(m.reqId);
+        r?.(m.save);
+        break;
+      }
+      case 'council':
+        this.council.show(m.session);
+        break;
+      case 'error':
+        if (m.message === 'version' || m.message === 'checksum') this.hud.toast(t(m.message === 'version' ? 'save.badVersion' : 'save.checksum'), 'warn');
+        else console.error(m.message);
+        break;
+    }
+  }
+
+  private beginPlay(): void {
+    this.state = 'playing';
+    this.victoryShown = false;
+    this.menu.hide();
+    this.menu.setLoading(null);
+    this.hud.show();
+    this.info.show();
+    this.counters.hidden = false;
+    this.scene.menuMode = false;
+    const me = this.cw.player;
+    const geo = this.geo!;
+    if (this.extras) {
+      this.scene.fog.deserialize(this.extras.explored);
+      this.scene.controller.moveTo(this.extras.camX, this.extras.camZ, this.extras.camDist);
+      this.scene.controller.goal.yaw = this.extras.camYaw;
+      this.extras = null;
+    } else if (me) {
+      const cap = geo.provinces[me.capital]!;
+      this.scene.controller.moveTo(cap.x, cap.z, 300);
+    }
+    this.scene.controller.snap();
+    this.clearSelection();
+    this.sandbox.sync();
+    this.sandbox.render();
+    this.hud.setMode('terrain');
+    this.scene.setMapMode('terrain');
+    this.hud.toast(t('hud.pressSpace'), 'info');
+  }
+
+  private newGame(cfg: NewGameConfig): void {
+    this.sound.init();
+    this.state = 'loading';
+    this.extras = null;
+    this.menu.setLoading('start', 0);
+    this.startWorker().postMessage({ type: 'init', config: cfg } satisfies Command);
+  }
+
+  private loadSave(save: SaveGame): void {
+    this.sound.init();
+    this.state = 'loading';
+    this.extras = save.client;
+    this.pause.hide();
+    this.closeModals();
+    this.menu.show();
+    this.menu.setLoading('start', 0);
+    this.startWorker().postMessage({ type: 'load', save } satisfies Command);
+  }
+
+  private async continueGame(): Promise<void> {
+    const list = await this.saves.list();
+    const latest = list[0];
+    if (!latest) return;
+    const data = await this.saves.load(latest.id);
+    if (data) this.loadSave(data);
+  }
+
+  private exitToMenu(): void {
+    this.worker?.terminate();
+    this.worker = null;
+    this.cw.reset();
+    this.state = 'menu';
+    this.clearSelection();
+    this.scene.closeInterior();
+    this.closeModals();
+    this.hud.hide();
+    this.info.hide();
+    this.counters.hidden = true;
+    this.pause.hide();
+    this.scene.menuMode = true;
+    if (this.menuGeo) {
+      this.geo = this.menuGeo;
+      this.scene.loadGeometry(this.menuGeo, true);
+    }
+    this.menu.show();
+  }
+
+  /* ------------------------------------------------------------ saving */
+  private requestSave(name: string): Promise<SaveGame> {
+    return new Promise((resolve) => {
+      const id = this.reqId++;
+      this.pending.set(id, (s) => {
+        const f = this.scene.controller;
+        s.client = { explored: this.scene.fog.serialize(), camX: f.goal.x, camZ: f.goal.z, camDist: f.goal.dist, camYaw: f.goal.yaw };
+        resolve(s);
+      });
+      this.send({ type: 'save', name, reqId: id });
+    });
+  }
+
+  private async saveNamed(name: string, slotId?: string, silent = false): Promise<void> {
+    const save = await this.requestSave(name);
+    await this.saves.save(name, save, slotId);
+    if (!silent) this.hud.toast(t('save.saved'), 'good');
+  }
+
+  /* ------------------------------------------------------------ selection */
+  private mutateSel(kind: Selection['kind'], armies: number[], province: number, id: number): void {
+    this.sel.kind = kind;
+    this.sel.armies = armies;
+    this.sel.province = province;
+    this.sel.id = id;
+    this.scene.selectedArmies = new Set(armies);
+    this.scene.selectedProvince = province;
+    this.notify();
+    this.info.refresh();
+  }
+
+  private selectArmies(ids: number[], additive = false): void {
+    const list = additive && this.sel.kind === 'armies' ? [...new Set([...this.sel.armies, ...ids])] : ids;
+    const valid = list.filter((i) => this.cw.armies.has(i));
+    if (valid.length === 0) return this.clearSelection();
+    const mine = valid.filter((i) => this.cw.armies.get(i)!.owner === this.cw.playerRealm);
+    this.mutateSel('armies', mine.length ? mine : [valid[0]!], -1, -1);
+    this.sfx('click');
+  }
+  private selectProvince(id: number): void {
+    this.mutateSel('province', [], id, -1);
+    this.sfx('click');
+  }
+  private selectEntity(kind: 'siege' | 'battle' | 'courier', id: number): void {
+    this.mutateSel(kind, [], -1, id);
+    this.sfx('click');
+  }
+  private clearSelection(): void {
+    this.mutateSel('none', [], -1, -1);
+  }
+  private pruneSelection(): void {
+    if (this.sel.kind === 'armies' && this.sel.armies.some((i) => !this.cw.armies.has(i))) this.selectArmies(this.sel.armies.filter((i) => this.cw.armies.has(i)));
+    else if (this.sel.kind === 'battle' && !this.cw.battles.has(this.sel.id)) this.clearSelection();
+    else if (this.sel.kind === 'siege' && !this.cw.sieges.has(this.sel.id)) this.clearSelection();
+    else if (this.sel.kind === 'courier' && !this.cw.couriers.has(this.sel.id)) this.clearSelection();
+  }
+
+  /* ------------------------------------------------------------ modals */
+  private openModal(m: ModalName, arg?: number): void {
+    switch (m) {
+      case 'formation': this.formation.open(arg ?? this.sel.armies[0] ?? -1); break;
+      case 'diplomacy': this.diplo.open('diplomacy'); break;
+      case 'court': this.diplo.open('court'); break;
+      case 'edicts': this.diplo.open('edicts'); break;
+      case 'sandbox': this.sandbox.toggle(true); break;
+      case 'ledger': this.hud.openDrawer('ledger'); break;
+      case 'couriers': this.hud.openDrawer('couriers'); break;
+      case 'council': break;
+    }
+  }
+
+  private closeModals(): void {
+    this.formation.close();
+    this.council.close();
+    this.diplo.close();
+  }
+
+  private anyModalOpen(): boolean {
+    return this.diplo.isOpen || !this.formation.root.classList.contains('hidden') || !this.council.root.classList.contains('hidden');
+  }
+
+  private openPause(): void {
+    this.wasPaused = this.cw.paused;
+    if (!this.cw.paused) this.send({ type: 'setPaused', paused: true });
+    this.pause.show();
+  }
+
+  /* ------------------------------------------------------------ input */
+  private bindInput(): void {
+    const canvas = this.scene.renderer.domElement;
+    const on = <T extends Event>(el: EventTarget, type: string, fn: (e: T) => void): void => {
+      el.addEventListener(type, fn as EventListener);
+      this.cleanup.push(() => el.removeEventListener(type, fn as EventListener));
+    };
+    on<PointerEvent>(window, 'pointerdown', () => this.sound.init());
+    on<MouseEvent>(this.host, 'click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button');
+      if (btn) {
+        this.sfx('click');
+        btn.blur();
+      }
+      if (!(e.target as HTMLElement).closest('.disambig')) this.disambig.classList.add('hidden');
+    });
+    on<MouseEvent>(this.host, 'contextmenu', (e) => {
+      e.preventDefault();
+      if (this.state === 'playing' && !(e.target as HTMLElement).closest('.panel, .modal, .disambig')) this.handleOrder(e);
+    });
+    on<PointerEvent>(canvas, 'pointermove', (e) => {
+      if (this.state !== 'playing') return;
+      const now = performance.now();
+      if (now - this.lastHover < 90) return;
+      this.lastHover = now;
+      const p = this.scene.pickTerrain(e.clientX, e.clientY);
+      this.scene.hoverProvince = p ? this.scene.provinceAtPoint(p.x, p.z) : -1;
+      this.scene.controller.blocked = false;
+    });
+    on<KeyboardEvent>(window, 'keydown', (e) => this.onKey(e));
+    this.scene.controller.edgePan = this.settings.edgePan;
+    const blockEdge = (e: Event): void => {
+      this.scene.controller.blocked = !!(e.target as HTMLElement).closest?.('.panel, .modal, .counter, .stack, .badge, .plate, .pin');
+    };
+    on<PointerEvent>(this.ui, 'pointermove', blockEdge);
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (this.state !== 'playing') return;
+    if (this.timelapse.isOpen) return;
+    const code = e.code;
+    if (code === 'Escape') {
+      if (!this.disambig.classList.contains('hidden')) this.disambig.classList.add('hidden');
+      else if (this.settingsPanel.isOpen) this.settingsPanel.close();
+      else if (this.anyModalOpen()) this.closeModals();
+      else if (this.pause.isOpen) this.pause.toggle();
+      else this.openPause();
+      return;
+    }
+    if (this.pause.isOpen) return;
+    if (code === 'Space') {
+      e.preventDefault();
+      this.send({ type: 'setPaused', paused: !this.cw.paused });
+      return;
+    }
+    const digit = /^Digit([1-9])$/.exec(code);
+    if (digit) {
+      const n = Number(digit[1]);
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        if (this.sel.kind === 'armies') {
+          this.send({ type: 'corps', key: n, ids: this.sel.armies });
+          this.hud.toast(t('hud.groupAssigned', { n }), 'info');
+        }
+      } else if (e.shiftKey) {
+        const c = [...this.cw.corps.values()].find((x) => x.owner === this.cw.playerRealm && x.key === n);
+        if (c) this.selectArmies(c.armyIds);
+      } else if (n <= 5) this.send({ type: 'setSpeed', speed: n });
+      return;
+    }
+    if (code === 'KeyM') {
+      const i = MAP_MODES.indexOf(this.scene.getMapMode());
+      const next = MAP_MODES[(i + 1) % MAP_MODES.length]!;
+      this.scene.setMapMode(next);
+      this.hud.setMode(next);
+    } else if (code === 'Tab') {
+      e.preventDefault();
+      const mine = [...this.cw.armies.values()].filter((a) => a.owner === this.cw.playerRealm);
+      if (mine.length) {
+        const cur = mine.findIndex((a) => this.sel.armies[0] === a.id);
+        const a = mine[(cur + 1) % mine.length]!;
+        this.selectArmies([a.id]);
+        this.scene.controller.moveTo(a.x, a.z);
+      }
+    } else if (code === 'KeyH') {
+      const cap = this.cw.player ? this.geo?.provinces[this.cw.player.capital] : undefined;
+      if (cap) this.scene.controller.moveTo(cap.x, cap.z, 260);
+    } else if (code === 'KeyG') this.hud.openDrawer('ledger');
+    else if (code === 'KeyJ') this.hud.openDrawer('couriers');
+  }
+
+  private handleClick(e: PointerEvent): void {
+    if (this.state !== 'playing') return;
+    this.disambig.classList.add('hidden');
+    const hits = this.scene.pick(e.clientX, e.clientY);
+    const now = performance.now();
+    const same = Math.hypot(e.clientX - this.lastClick.x, e.clientY - this.lastClick.y) < 6 && now - this.lastClick.t < 1400;
+    this.lastClick = { x: e.clientX, y: e.clientY, t: now, i: same ? this.lastClick.i + 1 : 0 };
+    if (hits.length === 0) {
+      const p = this.scene.pickTerrain(e.clientX, e.clientY);
+      const id = p ? this.scene.provinceAtPoint(p.x, p.z) : -1;
+      if (id >= 0) this.selectProvince(id);
+      else if (!e.shiftKey) this.clearSelection();
+      return;
+    }
+    const hit = hits[same ? this.lastClick.i % hits.length : 0]!;
+    this.applyHit(hit, e.shiftKey);
+    if (hits.length > 1) this.showDisambig(hits, e.clientX, e.clientY);
+  }
+
+  private hitLabel(h: PickHit): string {
+    const cw = this.cw;
+    switch (h.type) {
+      case 'army': {
+        const a = cw.armies.get(h.id);
+        return a ? `⚔ ${armyName(a)}` : '?';
+      }
+      case 'courier': return `🐎 ${t('info.courier')} #${h.id}`;
+      case 'battle': return `💥 ${t('info.battleAt', { name: this.geo?.provinces[h.province]?.name ?? '' })}`;
+      case 'siege': return `🏰 ${t('info.siegeOf', { name: this.geo?.provinces[h.province]?.name ?? '' })}`;
+      case 'settlement': return `🏛 ${this.geo?.provinces[h.id]?.name ?? ''}`;
+      default: return `🏠 ${h.building ? tt(`city.${h.building}`) : ''}`;
+    }
+  }
+
+  private applyHit(h: PickHit, additive: boolean): void {
+    switch (h.type) {
+      case 'army': this.selectArmies([h.id], additive); break;
+      case 'courier': this.selectEntity('courier', h.id); break;
+      case 'battle': this.selectEntity('battle', h.id); break;
+      case 'siege': this.selectEntity('siege', h.id); break;
+      case 'settlement': this.selectProvince(h.id); break;
+      case 'building': if (h.building) this.info.openBuilding(h.building); break;
+    }
+  }
+
+  private showDisambig(hits: PickHit[], x: number, y: number): void {
+    const d = this.disambig;
+    d.replaceChildren(span('dis-title', t('hud.disambiguate')));
+    const r = this.host.getBoundingClientRect();
+    for (const h of hits.slice(0, 7)) d.append(button(this.hitLabel(h), () => {
+      this.applyHit(h, false);
+      d.classList.add('hidden');
+    }, 'btn small'));
+    d.style.left = `${Math.min(x - r.left + 12, r.width - 230)}px`;
+    d.style.top = `${Math.min(y - r.top + 12, r.height - 260)}px`;
+    d.classList.remove('hidden');
+  }
+
+  /** Right-click: order selected armies to ANY walkable coordinate (shift = queue waypoint). */
+  private handleOrder(e: MouseEvent): void {
+    const cw = this.cw;
+    const ids = this.sel.kind === 'armies' ? this.sel.armies.filter((i) => cw.armies.get(i)?.owner === cw.playerRealm) : [];
+    if (!ids.length) return;
+    const hits = this.scene.pick(e.clientX, e.clientY);
+    const wars = cw.diplomacy?.wars ?? [];
+    const hostile = (owner: number): boolean => owner < 0 || wars.some((w) => (w.attackers.includes(cw.playerRealm) && w.defenders.includes(owner)) || (w.defenders.includes(cw.playerRealm) && w.attackers.includes(owner)));
+    const army = hits.find((h) => h.type === 'army' && !ids.includes(h.id));
+    if (army) {
+      const a = cw.armies.get(army.id);
+      if (a) {
+        this.send({ type: 'move', ids, x: a.x, z: a.z, append: e.shiftKey, mode: this.routeMode });
+        this.sfx('hooves');
+        return;
+      }
+    }
+    const set = hits.find((h) => h.type === 'settlement');
+    if (set && this.geo) {
+      const g = this.geo.provinces[set.id]!;
+      const p = cw.provinces[set.id];
+      this.send({ type: 'move', ids, x: g.x, z: g.z, append: e.shiftKey, mode: this.routeMode });
+      if (p && p.owner !== cw.playerRealm && hostile(p.owner)) this.send({ type: 'order', ids, kind: 'besiege', province: set.id, entity: -1 });
+      this.sfx('hooves');
+      return;
+    }
+    const p = this.scene.pickTerrain(e.clientX, e.clientY);
+    if (p) {
+      this.send({ type: 'move', ids, x: Math.min(WORLD_SIZE, Math.max(0, p.x)), z: Math.min(WORLD_SIZE, Math.max(0, p.z)), append: e.shiftKey, mode: this.routeMode });
+      this.sfx('hooves');
+    }
+  }
+
+  /* ------------------------------------------------------------ frame */
+  private onFrame(dt: number): void {
+    if (this.state !== 'playing') return;
+    this.counters.update();
+    this.info.updatePins();
+    this.info.refresh();
+    this.hud.drawMinimap();
+    this.sound.update(dt);
+    this.sound.setWeather(this.scene.weather.rainAtFocus, this.scene.weather.snowAtFocus, this.scene.controller.dist);
+    this.acc += dt;
+    if (this.acc > 0.25) {
+      this.acc = 0;
+      this.hud.update();
+      this.sandbox.sync();
+    }
+  }
+}
+
+export type { Severity };

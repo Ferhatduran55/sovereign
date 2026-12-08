@@ -1,0 +1,486 @@
+/** EU4/AoH3-style HUD: dynasty & treasury bar, time/speed/map-mode cluster, minimap, alerts, ledger, courier tracker and event log drawers. */
+import { COURIER_PAYLOADS, ORDER_KINDS, UNIT_TYPES } from '../types/entities';
+import type { CourierPayload, CourierTask, OrderKind, RouteMode, UnitType } from '../types/entities';
+import type { EventLogEntry } from '../types/events';
+import { BUILDINGS, SEASONS, START_YEAR, WEATHER_GRID, WORLD_SIZE } from '../types/world';
+import type { BuildingId, Season } from '../types/world';
+import { formatDate, onLanguageChange, t, tt } from '../i18n';
+import { crestDataUrl } from '../engine/render/AssetFactory';
+import { armyTotal } from '../engine/combat/ArmyTemplate';
+import { buildingCost } from '../engine/sim/EconomySystem';
+import { MAP_MODES } from '../engine/render/TerrainShader';
+import type { MapMode } from '../engine/render/TerrainShader';
+import { fmtNum, clamp } from '../engine/util/math';
+import { bar, button, clear, div, el, field, hex, interactionGuard, select, span } from './dom';
+import type { GameApi } from './GameApi';
+import { PAYLOAD_ICON, SEASON_ICON, STANCE_ICON, TITLE_ICON, WEATHER_ICON, armyName, describeEvent, riskColor } from './format';
+
+type Drawer = 'ledger' | 'couriers' | 'log' | null;
+
+export class HudOverlay {
+  readonly root: HTMLElement;
+  private topLeft = div('hud-topleft panel');
+  private topRight = div('hud-topright');
+  private clusterBox = div('hud-cluster panel');
+  private drawerBox = div('drawer panel hidden');
+  private toasts = div('toasts');
+  private tierBox = div('tier-badge');
+  private mini = el('canvas', 'minimap');
+  private miniWrap = div('minimap-wrap panel');
+  private busy: () => boolean = () => false;
+  private drawer: Drawer = null;
+  private mode: MapMode = 'terrain';
+  private miniBase: ImageData | null = null;
+  private miniShade: Float32Array | null = null;
+  private miniOwnersVersion = -1;
+  private lastMini = 0;
+  private logRead = 0;
+  private sendForm = { kind: 'gold' as CourierPayload, from: -1, to: -1, gold: 100, armyId: -1, order: 'defend' as OrderKind, invest: '' as BuildingId | '', mode: 'fastest' as RouteMode };
+  private bundleForm = { to: -1, mode: 'fastest' as RouteMode, taskKind: 'recruit' as 'recruit' | 'raiseArmy' | 'collectTax' | 'holdCourt' | 'governor' | 'invest', unit: 'spear' as UnitType, count: 100, building: 'market' as BuildingId };
+  private bundleTasks: CourierTask[] = [];
+
+  constructor(parent: HTMLElement, private api: GameApi) {
+    this.root = div('hud hidden');
+    this.busy = interactionGuard(this.root);
+    this.mini.width = 220;
+    this.mini.height = 220;
+    this.miniWrap.append(this.mini);
+    this.topRight.append(this.clusterBox, this.miniWrap);
+    this.root.append(this.topLeft, this.topRight, this.drawerBox, this.toasts, this.tierBox);
+    parent.append(this.root);
+    const pick = (e: MouseEvent): void => {
+      const r = this.mini.getBoundingClientRect();
+      api.focusOn(((e.clientX - r.left) / r.width) * WORLD_SIZE, ((e.clientY - r.top) / r.height) * WORLD_SIZE);
+    };
+    let down = false;
+    this.mini.addEventListener('mousedown', (e) => {
+      down = true;
+      pick(e);
+    });
+    window.addEventListener('mouseup', () => (down = false));
+    this.mini.addEventListener('mousemove', (e) => {
+      if (down) pick(e);
+    });
+    onLanguageChange(() => {
+      this.update(true);
+      this.renderDrawer();
+    });
+  }
+
+  show(): void {
+    this.root.classList.remove('hidden');
+    this.update(true);
+  }
+  hide(): void {
+    this.root.classList.add('hidden');
+  }
+
+  setTier(tier: string): void {
+    this.tierBox.textContent = tt(`tier.${tier}`);
+  }
+
+  toast(text: string, sev: string = 'info'): void {
+    const e = div(`toast ${sev}`, text);
+    this.toasts.append(e);
+    setTimeout(() => e.classList.add('out'), 5200);
+    setTimeout(() => e.remove(), 5800);
+    while (this.toasts.children.length > 5) this.toasts.firstElementChild?.remove();
+  }
+
+  pushEvents(events: EventLogEntry[]): void {
+    const cw = this.api.cw;
+    const me = cw.playerRealm;
+    for (const e of events) {
+      const relevant = e.realm === me || e.other === me || (e.kind === 'victory' || e.kind === 'defeat' || e.kind === 'season');
+      if (!relevant) continue;
+      this.toast(describeEvent(e, (id) => this.api.geo().provinces[id]?.name ?? ''), e.severity);
+      if (e.severity === 'bad') this.api.sfx('alert');
+      else if (e.kind === 'battle') this.api.sfx('clash');
+      else if (e.kind === 'tax') this.api.sfx('coin');
+    }
+    if (this.drawer === 'log') this.renderDrawer();
+  }
+
+  setMode(m: MapMode): void {
+    this.mode = m;
+    this.update(true);
+  }
+
+  openDrawer(d: Drawer): void {
+    this.drawer = this.drawer === d ? null : d;
+    if (this.drawer === 'log') this.logRead = this.api.cw.events.length ? this.api.cw.events[this.api.cw.events.length - 1]!.id : 0;
+    this.renderDrawer();
+  }
+
+  /* ------------------------------------------------------------------ top bars */
+  update(force = false): void {
+    const cw = this.api.cw;
+    const realm = cw.player;
+    if (!realm || !cw.ready) return;
+    if (!force && this.busy()) return;
+    const geo = this.api.geo();
+    clear(this.topLeft);
+    const crest = el('img', 'crest');
+    crest.src = crestDataUrl(realm.banner ?? realm.color, realm.emblem, 72);
+    const portrait = div('portrait', span('crown', '♛'), span('initial', realm.ruler.name.slice(0, 1)));
+    portrait.style.setProperty('--c', hex(realm.color));
+    const stat = (icon: string, val: string, sub: string, tip: string): HTMLElement => {
+      const d = div('stat', span('icon', icon), span('val', val), sub ? span('sub', sub) : null);
+      d.title = tip;
+      return d;
+    };
+    const net = realm.income;
+    const head = div('dynasty', portrait, crest, div('names', div('kname', realm.name), div('rname', `${t('court.house', { name: realm.dynasty })} · ${realm.ruler.name} (${realm.ruler.age})`)));
+    const stats = div('stats',
+      stat('💰', fmtNum(realm.gold), `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')}`, t('hud.gold')),
+      stat('👥', fmtNum(realm.manpower), `+${fmtNum(realm.manpowerRate)}`, t('hud.manpower')),
+      stat('🌾', fmtNum(realm.supplies), '', t('hud.supplies')),
+      stat('⚖', `${Math.round(realm.stability)}`, '', t('hud.stability')),
+      stat('⭐', fmtNum(realm.score), `${Math.round(realm.prestige)}`, t('hud.prestige')),
+    );
+    // alerts
+    const unread = cw.events.filter((e) => e.id > this.logRead && (e.realm === cw.playerRealm || e.other === cw.playerRealm) && (e.kind === 'courier' || e.kind === 'report' || e.kind === 'battle' || e.kind === 'siegeEnd')).length;
+    let lowLoyal = -1;
+    let lowCount = 0;
+    let worst = 100;
+    for (const p of cw.provinces) if (p.owner === cw.playerRealm && p.loyalty < 38) {
+      lowCount++;
+      if (p.loyalty < worst) {
+        worst = p.loyalty;
+        lowLoyal = p.id;
+      }
+    }
+    const sieges = [...cw.sieges.values()].filter((s) => s.attacker === cw.playerRealm || cw.provinces[s.province]?.owner === cw.playerRealm);
+    const offers = (cw.diplomacy?.offers ?? []).filter((o) => o.to === cw.playerRealm);
+    const flags = div('flags');
+    const flag = (icon: string, n: number, tip: string, fn: () => void): void => {
+      if (n <= 0) return;
+      const b = button(`${icon} ${n}`, fn, 'flag', tip);
+      flags.append(b);
+    };
+    flag('📨', unread, t('hud.flagReports'), () => this.openDrawer('log'));
+    flag('⚠', lowCount, t('hud.flagLoyalty'), () => {
+      const g = geo.provinces[lowLoyal];
+      if (g) {
+        this.api.focusOn(g.x, g.z, 160);
+        this.api.selectProvince(lowLoyal);
+      }
+    });
+    flag('🏰', sieges.length, t('hud.flagSieges'), () => {
+      const s = sieges[0];
+      if (s) {
+        const g = geo.provinces[s.province]!;
+        this.api.focusOn(g.x, g.z, 150);
+        this.api.selectEntity('siege', s.id);
+      }
+    });
+    flag('✉', offers.length, t('hud.flagOffers'), () => this.api.openModal('diplomacy'));
+    const quick = div('quick',
+      button('🕊', () => this.api.openModal('diplomacy'), 'qbtn', t('hud.diplomacy')),
+      button('👑', () => this.api.openModal('court'), 'qbtn', t('hud.court')),
+      button('📜', () => this.api.openModal('edicts'), 'qbtn', t('hud.edicts')),
+      button('⚔', () => this.api.openModal('ledger'), 'qbtn', t('hud.ledger')),
+      button('⛺', () => {
+        const a = this.api.sel.armies[0] ?? [...cw.armies.values()].find((x) => x.owner === cw.playerRealm && (x.battle >= 0 || x.siege >= 0))?.id;
+        if (a === undefined) this.toast(t('hud.selectArmyFirst'), 'warn');
+        else this.api.openCouncil(cw.armies.get(a)?.siege !== undefined && (cw.armies.get(a)?.siege ?? -1) >= 0 ? 'siege' : cw.armies.get(a)?.battle !== undefined && (cw.armies.get(a)?.battle ?? -1) >= 0 ? 'battle' : 'campaign', a, -1);
+      }, 'qbtn', t('hud.kurultay')),
+      button('🐎', () => this.api.openModal('couriers'), 'qbtn', t('hud.couriers')),
+    );
+    this.topLeft.append(head, stats, flags, quick);
+    // time / map control cluster
+    const doy = Math.floor(cw.tick / 10) % 360;
+    const season: Season = SEASONS[Math.floor(doy / 90)]!;
+    const cam = this.api.scene.controller.focus;
+    const rw = cw.weather[clamp(Math.floor((cam.z / WORLD_SIZE) * WEATHER_GRID), 0, 3) * 4 + clamp(Math.floor((cam.x / WORLD_SIZE) * WEATHER_GRID), 0, 3)];
+    const night = this.api.scene.nightAmount;
+    const sunElev = Math.sin(this.api.scene.dayTime * Math.PI * 2);
+    const todIcon = night > 0.55 ? '🌙' : Math.abs(sunElev) < 0.28 ? '🌅' : '☀';
+    const todLabel = night > 0.55 ? t('daytime.night') : Math.abs(sunElev) < 0.28 ? t('daytime.dusk') : t('daytime.day');
+    const date = div('date', span('icon', SEASON_ICON[season]), span('d', formatDate(cw.day, START_YEAR)), span('icon', todIcon), span('sub', `${todLabel}${rw ? ` · ${WEATHER_ICON[rw.kind]} ${tt(`weather.${rw.kind}`)}` : ''}`));
+    const speed = div('speed');
+    speed.append(button(cw.paused ? '▶' : '⏸', () => this.api.setPaused(!cw.paused), `sbtn ${cw.paused ? 'active' : ''}`, t('hud.pause')));
+    for (let i = 1; i <= 5; i++) speed.append(button(`${i}x`, () => this.api.send({ type: 'setSpeed', speed: i }), `sbtn ${!cw.paused && cw.speed === i ? 'active' : ''} ${cw.speed === i ? 'cur' : ''}`));
+    const modes = div('modes');
+    for (const m of MAP_MODES) modes.append(button(tt(`mapmode.${m}`), () => {
+      this.api.scene.setMapMode(m);
+      this.setMode(m);
+    }, `mbtn ${this.mode === m ? 'active' : ''}`));
+    clear(this.clusterBox);
+    this.clusterBox.append(date, speed, modes);
+    void force;
+  }
+
+  /* ------------------------------------------------------------------ minimap */
+  drawMinimap(): void {
+    const geo = this.api.geo();
+    const cw = this.api.cw;
+    const now = performance.now();
+    if (now - this.lastMini < 500) return;
+    this.lastMini = now;
+    const ctx = this.mini.getContext('2d');
+    if (!ctx) return;
+    const N = 220;
+    if (!this.miniShade) {
+      this.miniShade = new Float32Array(N * N);
+      for (let j = 0; j < N; j++)
+        for (let i = 0; i < N; i++) {
+          const x = ((i + 0.5) / N) * WORLD_SIZE;
+          const z = ((j + 0.5) / N) * WORLD_SIZE;
+          const h = geo.hf.getHeight(x, z);
+          const hn = geo.hf.getHeight(x - 6, z - 6);
+          this.miniShade[j * N + i] = clamp(0.85 + (h - hn) * 0.07 + h * 0.003, 0.5, 1.3);
+        }
+    }
+    if (!this.miniBase || this.miniOwnersVersion !== cw.ownersVersion) {
+      this.miniOwnersVersion = cw.ownersVersion;
+      const img = ctx.createImageData(N, N);
+      const step = geo.raster.length ** 0.5 / N;
+      for (let j = 0; j < N; j++)
+        for (let i = 0; i < N; i++) {
+          const pid = geo.raster[Math.floor((j + 0.5) * step) * Math.floor(step * N) + Math.floor((i + 0.5) * step)]!;
+          const o = (j * N + i) * 4;
+          if (pid === 65535) {
+            img.data[o] = 28;
+            img.data[o + 1] = 62;
+            img.data[o + 2] = 92;
+          } else {
+            const p = cw.provinces[pid];
+            const c = p ? cw.realmColor(p.controller >= 0 ? p.owner : p.owner) : 0x777777;
+            const sh = this.miniShade[j * N + i]!;
+            img.data[o] = clamp(((c >> 16) & 255) * 0.8 * sh + 18, 0, 255);
+            img.data[o + 1] = clamp(((c >> 8) & 255) * 0.8 * sh + 18, 0, 255);
+            img.data[o + 2] = clamp((c & 255) * 0.8 * sh + 18, 0, 255);
+          }
+          img.data[o + 3] = 255;
+        }
+      this.miniBase = img;
+    }
+    ctx.putImageData(this.miniBase, 0, 0);
+    const k = N / WORLD_SIZE;
+    for (const a of cw.armies.values()) {
+      const mine = a.owner === cw.playerRealm;
+      if (!mine && !this.api.scene.isFriendlyRealm(a.owner) && cw.sandbox.fogOfWar && !this.api.scene.fog.isVisible(a.x, a.z)) continue;
+      ctx.fillStyle = mine ? '#ffffff' : this.api.scene.isFriendlyRealm(a.owner) ? '#7fe08a' : '#ff5a4a';
+      ctx.fillRect(a.x * k - 1.5, a.z * k - 1.5, 3, 3);
+    }
+    for (const b of cw.battles.values()) {
+      ctx.fillStyle = '#ff9a2a';
+      ctx.beginPath();
+      ctx.arc(b.x * k, b.z * k, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // camera footprint
+    const pts: { x: number; z: number }[] = [];
+    for (const [nx, ny] of [[-0.9, -0.9], [0.9, -0.9], [0.9, 0.9], [-0.9, 0.9]] as const) {
+      const p = this.api.scene.pickTerrainNdc(nx, ny);
+      if (p) pts.push(p);
+    }
+    if (pts.length === 4) {
+      ctx.strokeStyle = 'rgba(255,240,180,0.95)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x * k, p.z * k) : ctx.lineTo(p.x * k, p.z * k)));
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#d9b84a';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, N - 2, N - 2);
+  }
+
+  /* ------------------------------------------------------------------ drawers */
+  renderDrawer(): void {
+    clear(this.drawerBox);
+    if (!this.drawer) {
+      this.drawerBox.classList.add('hidden');
+      return;
+    }
+    this.drawerBox.classList.remove('hidden');
+    const title = this.drawer === 'ledger' ? t('hud.ledger') : this.drawer === 'couriers' ? t('couriers.title') : t('log.title');
+    this.drawerBox.append(div('drawer-head', el('h3', '', title), button('✕', () => this.openDrawer(this.drawer), 'qbtn')));
+    const body = div('drawer-body');
+    if (this.drawer === 'ledger') this.fillLedger(body);
+    else if (this.drawer === 'couriers') this.fillCouriers(body);
+    else this.fillLog(body);
+    this.drawerBox.append(body);
+  }
+
+  private fillLog(body: HTMLElement): void {
+    const cw = this.api.cw;
+    const list = [...cw.events].reverse().slice(0, 80);
+    if (!list.length) body.append(div('hint', t('log.empty')));
+    for (const e of list) {
+      const row = div(`log-row ${e.severity}`, span('when', formatDate(Math.floor(e.tick / 10), START_YEAR)), span('what', describeEvent(e, (id) => this.api.geo().provinces[id]?.name ?? '')));
+      if (e.province >= 0) {
+        row.classList.add('click');
+        row.addEventListener('click', () => {
+          const g = this.api.geo().provinces[e.province];
+          if (g) this.api.focusOn(g.x, g.z, 170);
+        });
+      }
+      body.append(row);
+    }
+  }
+
+  private fillLedger(body: HTMLElement): void {
+    const cw = this.api.cw;
+    const geo = this.api.geo();
+    const mine = [...cw.armies.values()].filter((a) => a.owner === cw.playerRealm).sort((a, b) => armyTotal(b) - armyTotal(a));
+    if (!mine.length) body.append(div('hint', t('ledger.empty')));
+    for (const a of mine) {
+      const row = div(`ledger-row ${this.api.sel.armies.includes(a.id) ? 'sel' : ''}`,
+        span('ic', TITLE_ICON[a.commander.title] ?? ''),
+        div('lr-main', div('lr-name', armyName(a)), div('lr-sub', `${STANCE_ICON[a.stance]} ${tt(`stance.${a.stance}`)} · ${geo.provinces[a.lastProvince]?.name ?? ''}`), bar(a.organization, 'org')),
+        span('lr-men', fmtNum(armyTotal(a))),
+      );
+      row.addEventListener('click', () => {
+        this.api.selectArmies([a.id]);
+        this.api.focusOn(a.x, a.z, 140);
+      });
+      row.append(button('⚙', () => this.api.openModal('formation', a.id), 'qbtn', t('formation.title')));
+      body.append(row);
+    }
+    const corps = [...cw.corps.values()].filter((c) => c.owner === cw.playerRealm);
+    body.append(el('h4', '', t('ledger.corps')));
+    if (!corps.length) body.append(div('hint', t('ledger.corpsHint')));
+    for (const c of corps) {
+      body.append(div('ledger-row', span('ic', `#${c.key}`), div('lr-main', div('lr-name', t('ledger.corpsName', { n: c.key })), div('lr-sub', t('ledger.armiesCount', { n: c.armyIds.length }))), button(t('ledger.select'), () => this.api.selectArmies(c.armyIds), 'btn small')));
+    }
+  }
+
+  private fillCouriers(body: HTMLElement): void {
+    const cw = this.api.cw;
+    const geo = this.api.geo();
+    const mine = [...cw.couriers.values()].filter((c) => c.owner === cw.playerRealm || c.tradePartner === cw.playerRealm);
+    if (!mine.length) body.append(div('hint', t('couriers.empty')));
+    for (const c of mine) {
+      const row = div('courier-row',
+        span('ic', c.type === 'caravan' ? '🐫' : PAYLOAD_ICON[c.payload]),
+        div('lr-main',
+          div('lr-name', `${tt(`payload.${c.trade ? 'trade' : c.payload}`)}${c.gold > 0 ? ` · ${fmtNum(c.gold)}💰` : ''}${c.manpower > 0 ? ` · ${fmtNum(c.manpower)}👥` : ''}`),
+          div('lr-sub', `${geo.provinces[c.origin]?.name ?? ''} → ${geo.provinces[c.dest]?.name ?? ''}`),
+          div('lr-sub', `${t('couriers.eta', { d: c.eta.toFixed(1) })} · ${tt(`route.${c.mode}`)} · ${c.reroutes ? t('couriers.rerouted', { n: c.reroutes }) : ''}`),
+        ),
+        span('risk', `${Math.round(c.risk * 100)}%`),
+      );
+      (row.querySelector('.risk') as HTMLElement).style.background = riskColor(c.risk);
+      row.addEventListener('click', () => {
+        this.api.focusOn(c.x, c.z, 140);
+        this.api.selectEntity('courier', c.id);
+      });
+      body.append(row);
+    }
+    // send form
+    const f = this.sendForm;
+    const owned = cw.provinces.filter((p) => p.owner === cw.playerRealm);
+    const provOpts = owned.map((p) => ({ value: String(p.id), label: geo.provinces[p.id]!.name }));
+    if (f.from < 0 || !owned.some((p) => p.id === f.from)) f.from = cw.player?.capital ?? owned[0]?.id ?? -1;
+    if (f.to < 0 || !owned.some((p) => p.id === f.to)) f.to = owned[0]?.id ?? -1;
+    const armies = [...cw.armies.values()].filter((a) => a.owner === cw.playerRealm);
+    body.append(el('h4', '', t('couriers.send')));
+    const goldIn = el('input', 'text');
+    goldIn.type = 'number';
+    goldIn.min = '0';
+    goldIn.value = String(f.gold);
+    goldIn.addEventListener('input', () => (f.gold = Number(goldIn.value)));
+    body.append(
+      field(t('couriers.payload'), select(COURIER_PAYLOADS.map((p) => ({ value: p, label: tt(`payload.${p}`) })), f.kind, (v) => {
+        f.kind = v;
+        this.renderDrawer();
+      })),
+      field(t('couriers.from'), select(provOpts, String(f.from), (v) => (f.from = Number(v)))),
+      field(t('couriers.to'), select(provOpts, String(f.to), (v) => (f.to = Number(v)))),
+    );
+    if (f.kind === 'gold' || f.kind === 'reinforce') body.append(field(f.kind === 'gold' ? t('couriers.gold') : t('couriers.men'), goldIn));
+    if (f.kind === 'gold') body.append(field(t('couriers.invest'), select([{ value: '', label: t('couriers.noInvest') }, ...BUILDINGS.map((b) => ({ value: b as string, label: `${tt(`building.${b}`)} (${buildingCost(cw.provinces[f.to]?.buildings[b] ?? 0)}💰)` }))], f.invest, (v) => (f.invest = v as BuildingId | ''))));
+    if (f.kind === 'order' || f.kind === 'reinforce') body.append(field(t('couriers.army'), select(armies.map((a) => ({ value: String(a.id), label: armyName(a) })), String(f.armyId), (v) => (f.armyId = Number(v)))));
+    if (f.kind === 'order') body.append(field(t('couriers.order'), select(ORDER_KINDS.filter((o) => o !== 'none').map((o) => ({ value: o, label: tt(`order.${o}`) })), f.order, (v) => (f.order = v))));
+    body.append(
+      field(t('couriers.route'), select([{ value: 'fastest', label: tt('route.fastest') }, { value: 'safest', label: tt('route.safest') }], f.mode, (v) => (f.mode = v as RouteMode))),
+      button(t('couriers.dispatch'), () => {
+        if (f.armyId < 0 && armies[0]) f.armyId = armies[0].id;
+        this.api.send({ type: 'courier', kind: f.kind, from: f.from, to: f.to, gold: f.kind === 'gold' ? f.gold : 0, manpower: f.kind === 'reinforce' ? f.gold : 0, armyId: f.armyId, mode: f.mode, invest: f.kind === 'order' ? f.order : f.invest });
+        this.api.sfx('horn');
+      }, 'btn primary'),
+    );
+
+    // Multi-order courier bundle
+    const bf = this.bundleForm;
+    if (bf.to < 0 || !owned.some((p) => p.id === bf.to)) bf.to = cw.player?.capital ?? owned[0]?.id ?? -1;
+    const hero = cw.player ? cw.armies.get(cw.player.heroArmyId) : undefined;
+    const originProv = hero && hero.lastProvince >= 0 ? hero.lastProvince : cw.player?.capital ?? f.from;
+    const taskLabel = (tk: CourierTask): string => {
+      switch (tk.kind) {
+        case 'collectTax': return t('task.collectTax');
+        case 'holdCourt': return t('task.holdCourt');
+        case 'governor': return t('task.governor');
+        case 'invest': return t('task.invest', { building: tt(`building.${tk.building}`) });
+        case 'recruit': return t('task.recruit', { count: tk.count, unit: tt(`unit.${tk.unit}`) });
+        case 'raiseArmy': return t('task.raiseArmy');
+        default: return tk.kind;
+      }
+    };
+    const taskList = div('task-list');
+    this.bundleTasks.forEach((tk, idx) => {
+      taskList.append(div('task-item', span('', `${idx + 1}. ${taskLabel(tk)}`), button('✕', () => {
+        this.bundleTasks.splice(idx, 1);
+        this.renderDrawer();
+      }, 'btn tiny')));
+    });
+    const bBox = div('', el('h4', '', t('couriers.bundle')),
+      field(t('couriers.to'), select(provOpts, String(bf.to), (v) => (bf.to = Number(v)))),
+      field(t('couriers.taskKind'), select([
+        { value: 'recruit', label: t('task.recruit', { count: 100, unit: '...' }) },
+        { value: 'raiseArmy', label: t('task.raiseArmy') },
+        { value: 'collectTax', label: t('task.collectTax') },
+        { value: 'holdCourt', label: t('task.holdCourt') },
+        { value: 'governor', label: t('task.governor') },
+        { value: 'invest', label: t('task.invest', { building: '...' }) },
+      ], bf.taskKind, (v) => {
+        bf.taskKind = v;
+        this.renderDrawer();
+      })),
+    );
+    if (bf.taskKind === 'recruit') {
+      const cntIn = el('input', 'text');
+      cntIn.type = 'number';
+      cntIn.min = '50';
+      cntIn.step = '50';
+      cntIn.value = String(bf.count);
+      cntIn.addEventListener('input', () => (bf.count = Math.max(50, Number(cntIn.value) || 100)));
+      bBox.append(
+        field(t('sandbox.unit'), select(UNIT_TYPES.map((u) => ({ value: u, label: tt(`unit.${u}`) })), bf.unit, (v) => (bf.unit = v))),
+        field(t('sandbox.count'), cntIn),
+      );
+    } else if (bf.taskKind === 'invest') {
+      bBox.append(field(t('couriers.invest'), select(BUILDINGS.map((b) => ({ value: b, label: tt(`building.${b}`) })), bf.building, (v) => (bf.building = v))));
+    }
+    bBox.append(
+      div('row tight',
+        button(`➕ ${t('couriers.addTask')}`, () => {
+          if (bf.taskKind === 'recruit') this.bundleTasks.push({ kind: 'recruit', unit: bf.unit, count: bf.count });
+          else if (bf.taskKind === 'invest') this.bundleTasks.push({ kind: 'invest', building: bf.building });
+          else if (bf.taskKind === 'raiseArmy') this.bundleTasks.push({ kind: 'raiseArmy' });
+          else if (bf.taskKind === 'collectTax') this.bundleTasks.push({ kind: 'collectTax' });
+          else if (bf.taskKind === 'holdCourt') this.bundleTasks.push({ kind: 'holdCourt' });
+          else this.bundleTasks.push({ kind: 'governor' });
+          this.renderDrawer();
+        }, 'btn small'),
+        button(t('couriers.clearTasks'), () => {
+          this.bundleTasks = [];
+          this.renderDrawer();
+        }, 'btn small'),
+      ),
+      taskList,
+      button(`🐎 ${t('couriers.sendBundle')} (${this.bundleTasks.length})`, () => {
+        if (this.bundleTasks.length === 0) return;
+        this.api.send({ type: 'courierBundle', from: originProv, to: bf.to, mode: bf.mode, tasks: [...this.bundleTasks] });
+        this.bundleTasks = [];
+        this.api.sfx('horn');
+        this.renderDrawer();
+      }, 'btn primary'),
+    );
+    body.append(bBox);
+  }
+}
