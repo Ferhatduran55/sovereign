@@ -189,7 +189,7 @@ export class SceneManager {
   private siegePicks = new Map<number, THREE.Mesh>();
   private batches = new Map<string, Batch>();
   private pickGroup = new THREE.Group();
-  private pickGeo = new THREE.SphereGeometry(1, 8, 6);
+  private pickGeo = this.assets.prop('pick');
   private pickMat = new THREE.MeshBasicMaterial({ visible: false });
   private raycaster = new THREE.Raycaster();
   private ownersApplied = -1;
@@ -204,13 +204,13 @@ export class SceneManager {
   private seasonSmooth = 0.5;
   private wetSmooth = 0;
   private dimSmooth = 0;
-  private fireGeo = new THREE.ConeGeometry(0.7, 1.6, 6);
+  private fireGeo = this.assets.prop('fire');
   private fireMat = new THREE.MeshBasicMaterial({ color: 0xff8a2a });
-  private raftGeo = new THREE.BoxGeometry(6.5, 0.55, 4.2);
+  private raftGeo = this.assets.prop('raft');
   private raftMat = new THREE.MeshStandardMaterial({ color: 0x6b4728, roughness: 0.9 });
-  private battleGeo = new THREE.TorusGeometry(1, 0.08, 6, 28);
+  private battleGeo = this.assets.prop('battleRing');
   private battleMat = new THREE.MeshBasicMaterial({ color: 0xff4030, transparent: true, opacity: 0.8 });
-  private swordGeo = new THREE.BoxGeometry(0.3, 0.3, 5);
+  private swordGeo = this.assets.prop('sword');
   private swordMat = new THREE.MeshBasicMaterial({ color: 0xe8e8f0 });
   private torchMax = 4500;
   private torchPos = new Float32Array(4500 * 3);
@@ -387,7 +387,7 @@ export class SceneManager {
     this.scene.add(this.roadMesh);
     // bridges
     for (const b of geo.bridges) {
-      const m = new THREE.Mesh(this.assets.bridge(b.kind, b.length), this.assets.material);
+      const m = new THREE.Mesh(this.assets.bridge(b.kind), this.assets.material);
       const ends = Math.min(getTerrainHeight(b.x - Math.cos(b.angle) * b.length * 0.5, b.z - Math.sin(b.angle) * b.length * 0.5), getTerrainHeight(b.x + Math.cos(b.angle) * b.length * 0.5, b.z + Math.sin(b.angle) * b.length * 0.5));
       const ws = hf.getWaterSurface(b.x, b.z);
       m.position.set(b.x, Math.max(Number.isNaN(ws) ? -9 : ws, ends) + 0.6, b.z);
@@ -519,7 +519,7 @@ export class SceneManager {
       for (let i = this.dynBridgeCount; i < bridges.length; i++) {
         const b = bridges[i]!;
         this.geo.bridges.push(b);
-        const m = new THREE.Mesh(this.assets.bridge(b.kind, b.length), this.assets.material);
+        const m = new THREE.Mesh(this.assets.bridge(b.kind), this.assets.material);
         const ends = Math.min(getTerrainHeight(b.x - Math.cos(b.angle) * b.length * 0.5, b.z - Math.sin(b.angle) * b.length * 0.5), getTerrainHeight(b.x + Math.cos(b.angle) * b.length * 0.5, b.z + Math.sin(b.angle) * b.length * 0.5));
         const ws = this.geo.hf.getWaterSurface(b.x, b.z);
         m.position.set(b.x, Math.max(Number.isNaN(ws) ? -9 : ws, ends) + 0.6, b.z);

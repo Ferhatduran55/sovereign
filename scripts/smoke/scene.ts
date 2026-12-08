@@ -1,0 +1,83 @@
+/**
+ * Scene smoke: does the render layer actually build a world out of the repo assets?
+ *
+ * `boot.ts` proves the shell mounts, but it runs on the main menu — the settlement/unit/tree/bridge
+ * meshes and the map lettering are only touched once a world exists. That gap is exactly where the
+ * asset refactor could break silently (a missing kit throws inside the first `sync()`, and the user
+ * gets a blank 3D view). This loads the scene module through Vite, decodes a few kits, builds a label
+ * mesh and asserts the glyph atlas is sane.
+ *
+ * Run: npx tsx scripts/smoke/scene.ts
+ */
+import { installDom, rootEl } from './dom';
+
+installDom({ mode: 'ok' });
+const root = rootEl();
+
+const { createServer } = await import('vite');
+const server = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false } });
+const watchdog = setTimeout(() => {
+  console.log('FAIL: scene smoke timed out');
+  process.exit(1);
+}, 45000);
+watchdog.unref?.();
+
+let failures = 0;
+const check = (label: string, ok: boolean, detail = ''): void => {
+  console.log(`  ${ok ? '✓' : '✗'} ${label}${detail && !ok ? ` — ${detail}` : ''}`);
+  if (!ok) failures++;
+};
+
+try {
+  const assets = (await server.ssrLoadModule('/src/render/assets/AssetFactory.ts')) as typeof import('../../src/render/assets/AssetFactory');
+  const font = (await server.ssrLoadModule('/src/render/assets/font.ts')) as typeof import('../../src/render/assets/font');
+  const tmb = (await server.ssrLoadModule('/src/render/scene/TerrainMeshBuilder.ts')) as typeof import('../../src/render/scene/TerrainMeshBuilder');
+
+  // 1. kits decode into real geometry
+  const city = assets.kit('settlement.feudal.city');
+  const pos = city.getAttribute('position');
+  check('a settlement kit decodes to geometry', pos.count > 1000, `${pos.count} verts`);
+  check('decoded geometry has normals and colours', !!city.getAttribute('normal') && !!city.getAttribute('color'));
+  const stone = city.getAttribute('position').getY(0);
+  check('coordinates are in world units (not raw int16)', Math.abs(stone) < 50, `y=${stone}`);
+  const missing = (() => {
+    try {
+      assets.kit('settlement.does.not.exist');
+      return false;
+    } catch (e) {
+      return String((e as Error).message).includes('missing asset');
+    }
+  })();
+  check('a missing asset throws with a fixable message', missing);
+
+  // 2. the factory is a loader: the same bone is shared, not rebuilt
+  check('kits are cached (same geometry instance)', assets.kit('unit.feudal.spear.body') === assets.kit('unit.feudal.spear.body'));
+
+  // 3. heraldry is markup, not a canvas
+  const design = { primary: 0xc0392b, secondary: 0x2e6fd1, emblemColor: 0xf3e7c4, pattern: 'cross' as const, emblem: 4, border: 'plain' as const };
+  const url = assets.crestDataUrl(design, 4, 64);
+  check('crest is an svg data url', url.startsWith('data:image/svg+xml'));
+
+  // 4. the map lettering comes from the committed glyph atlas
+  const atlas = font.glyphAtlas();
+  check('glyph atlas decodes', atlas.width > 0 && atlas.height > 0 && atlas.alpha.length === atlas.width * atlas.height);
+  check('all printable ascii has a glyph', atlas.glyphs.length === 95);
+  check('glyphs carry advances', atlas.glyphs.every((g) => g.adv > 0));
+  const hf = (await server.ssrLoadModule('/src/engine/map/TerrainHeightfield.ts')) as typeof import('../../src/engine/map/TerrainHeightfield');
+  void hf;
+  const points = Array.from({ length: 40 }, (_, i) => ({ x: i * 8, z: Math.sin(i * 0.2) * 40 }));
+  const hfLike = {
+    getHeight: () => 10,
+  } as unknown as Parameters<typeof tmb.buildLabelMesh>[3];
+  const label = tmb.buildLabelMesh({ realm: 0, points, thickness: 24 } as unknown as Parameters<typeof tmb.buildLabelMesh>[0], 'Kingdom of Test', { r: 1, g: 1, b: 1 } as never, hfLike);
+  check('label mesh is built from glyph quads', !!label && (label.mesh.geometry.getAttribute('position')?.count ?? 0) > 40);
+  check('label mesh references the atlas texture', !!label && !!label.material.map && (label.material.map as unknown as { isDataTexture?: boolean }).isDataTexture === true);
+} catch (e) {
+  check('scene module loads', false, (e as Error).message);
+}
+
+void root;
+clearTimeout(watchdog);
+await server.close().catch(() => undefined);
+console.log(failures === 0 ? 'PASS: scene smoke' : `FAIL: ${failures} check(s) failed`);
+process.exit(failures === 0 ? 0 : 1);

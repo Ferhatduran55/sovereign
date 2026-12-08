@@ -63,7 +63,8 @@ desert: { …, roster: { …, elephant: 80 } }
 ```
 > İkisi aynı commit'te. Eksik çeviri `npm run arch`'ın i18n kontrolünde yakalanır.
 
-### 3.5 Görsel — `src/render/assets/` (birim figürü/banner) — sadece görsel katman.
+### 3.5 Görsel — `src/render/assets/kits.ts` (birim figürü), `heraldry.ts` (banner/arma) — sadece görsel katman.
+Model **kodda kurulmaz**: kit anahtarını `kits.ts`'e asset olarak ekle (bkz. §5).
 
 ### 3.6 Doğrula
 ```bash
@@ -105,10 +106,24 @@ Kurallar:
 
 ## 5. Asset / görsel varlık kuralları
 
-- **Dış dosya yok:** tüm görseller prosedürel (`AssetFactory`, canvas, shader). Yeni bir asset
-  eklerken bu ilkeyi koru — tek dosya bundle hedefi (şu an ~3.1 MB) bozulmasın.
-- Renk paleti tek yerde: `data/emblems.ts` + `render/assets/palette.ts`.
-- Büyük prosedürel üretim (terrain mesh, crest) **tembel** olmalı: menüde tam dünya üretilmez.
+> Kaynak karar: **ADR-0006** — "Asset Factory içerisinden üretim olmayacak". Modeller, yazı ve arma
+> repoda **dosya** olarak durur; katmanın kodu onları **import** eder, runtime'da kurmaz.
+
+| Asset türü | Nerede | Nasıl kullanılır |
+|---|---|---|
+| Yerleşim / birlik / köprü / ağaç / şehir içi / prop | `src/render/assets/kits.ts` (nicemlenmiş veri) | `assets.settlement(...)`, `assets.unit(...)`, `assets.prop(...)` → `kit(key)` |
+| Harita yazısı (glif atlası) | `src/render/assets/font.ts` | `buildLabelMesh` glif dörtgenleri kurar |
+| Bayrak kumaşı | `src/render/assets/banner.png` | materyal sahip rengini/amblemı uygular |
+| Bayrak/arma tasarımı | `src/render/assets/heraldry.ts` (SVG) | `crestDataUrl(...)`, `assets.banner(...)` |
+| Arazi/deniz/ yol mesh'i | `TerrainMeshBuilder` (veri → geometri) | harita verisinden türetilir, model değil |
+
+- **Yeni model eklemek:** `kits.ts`'e anahtar + `assetprobe` sayımını güncelle. Eksik anahtar
+  `missing asset "…"` hatası verir — sessiz yedek **yok**.
+- **Canvas / `toDataURL` / `CanvasTexture` yasak** (arka plan gökyüzü gradyanı ve HUD DOM'u hariç):
+  `npm run arch` bunu `assets-no-canvas` olarak yakalar.
+- Sahne kodunda `new THREE.XGeometry` yok: tek parça objeler `prop.*` olarak asset.
+- Renk paleti tek yerde: `render/assets/kits.ts` → `KIT_PALETTES` (kültür başına).
+- Üretici script commit edilmez; kalan bir üretici runtime üretimin başka adıdır.
 
 ---
 

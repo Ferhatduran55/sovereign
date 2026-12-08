@@ -22,7 +22,9 @@
     "selectionprobe": "tsx scripts/selectionprobe.ts",
     "uistateprobe": "tsx scripts/uistateprobe.ts",
     "hudprobe": "tsx scripts/hudprobe.ts",
-    "siegeholdprobe": "tsx scripts/siegeholdprobe.ts"
+    "siegeholdprobe": "tsx scripts/siegeholdprobe.ts",
+    "assetprobe": "tsx scripts/assetprobe.ts",
+    "scene-smoke": "tsx scripts/smoke/scene.ts"
   },
   "dependencies": {
     "clsx": "2.1.1",

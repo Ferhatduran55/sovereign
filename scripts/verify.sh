@@ -65,6 +65,9 @@ boot_all() {
 }
 run "bootcheck (DOM boot: WebGL ok/missing/blocked/stalled)" boot_all
 TAIL_LINES=14 run "frameloop (rAF containment)" run_ts scripts/smoke/frameloop.ts
+# the menu alone does not touch the world: kits, lettering and heraldry are only built once a game
+# starts, which is exactly where a broken asset import would hide
+TAIL_LINES=8 run "scene smoke (repo assets decode + label)" run_ts scripts/smoke/scene.ts
 
 # 5. determinism -------------------------------------------------------------
 run "determinism (same seed → same world)" npx tsx scripts/determinism.ts 5 123456
@@ -81,6 +84,7 @@ if [ "$FAST" -eq 0 ]; then
   TAIL_LINES=4 run "selectionprobe (click rules)" run_ts scripts/selectionprobe.ts
   TAIL_LINES=4 run "uistateprobe (ui store)" run_ts scripts/uistateprobe.ts
   TAIL_LINES=3 run "hudprobe (hud update accounting)" run_ts scripts/hudprobe.ts
+  TAIL_LINES=6 run "assetprobe (no runtime generation)" run_ts scripts/assetprobe.ts
 fi
 
 echo ""
