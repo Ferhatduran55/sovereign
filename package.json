@@ -9,7 +9,12 @@
     "preview": "vite preview",
     "simcheck": "tsx scripts/simcheck.ts",
     "simprobe": "tsx scripts/siegeprobe.ts",
-    "victoryprobe": "tsx scripts/victoryprobe.ts"
+    "victoryprobe": "tsx scripts/victoryprobe.ts",
+    "typecheck": "tsc --noEmit",
+    "arch": "bash scripts/architecture-check.sh",
+    "determinism": "tsx scripts/determinism.ts",
+    "reloadprobe": "tsx scripts/reloadprobe.ts",
+    "verify": "bash scripts/verify.sh"
   },
   "dependencies": {
     "clsx": "2.1.1",
