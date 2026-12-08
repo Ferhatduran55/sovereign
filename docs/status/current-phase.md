@@ -3,8 +3,8 @@
 > Bu dosya **yaşayan** kayıttır: her faz/adım sonunda güncellenir. Yeni bir oturum/ajan önce burayı
 > okur, sonra `AGENTS.md` ve ilgili skill dosyasına geçer.
 
-**Son güncelleme:** 2025-12-08
-**Aktif faz:** Faz 2 — kısmen tamam (2.1–2.4) → **Faz 3.1'e geçildi**, kalan 2.5–2.9 sonra
+**Son güncelleme:** 2026-12-08
+**Aktif faz:** Faz 3 — 3.1–3.9 **tamam** · Faz 2 — 2.1–2.4 + 2.9 tamam, 2.5–2.8 (app/ui/worker ayrımı) sırada
 **Branch:** `arena/d7b76e83-sovereign`
 
 ---
@@ -15,8 +15,8 @@
 |---|---|---|---|
 | 0 | AGENTS.md, skills, ADR, verify/determinism/arch, baseline | ✅ **Tamam** | `verify` PASS |
 | 1 | Veri & denge çıkarımı (registry, `data/`, `content/balance/`) | ✅ **Tamam** | hash `7e6ce0bb…` aynı |
-| 2 | Dizin/katman refactor'ü (shared 2.1–2.2, render 2.4 ✅) | 🟡 Kısmi (2.5–2.9 sırada) | hash aynı + arch PASS |
-| 3 | 5 oynanış hamlesi + P1 | 🔄 **Başladı** (3.1) | KPI hedefleri |
+| 2 | Dizin/katman refactor'ü (shared, render, bridge, shim silme) | 🟡 2.1–2.4 + 2.9 ✅ · 2.5–2.8 sırada | hash aynı + arch PASS |
+| 3 | 5 oynanış hamlesi + P1 | ✅ **3.1–3.9 tamam** | `verify` 8/8 + benchmark 0003–0009 |
 
 ## Faz 0 çıktıları
 
@@ -113,3 +113,28 @@ Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
 | 3.5 Divan + HUD diff | ✅ | AI divanı açıyor (vergi/bina/asker), asker arzı manpower'a bağlandı (59.5k→23.1k), HUD 4 Hz tam rebuild → diff patch |
 | 3.6/3.7 Barış toparlanması | ✅ | barışta yıkım/huzursuzluk düşer, refah ve manpower döner |
 | 3.8/3.9 Tempo | ✅ | ateşkes 1080→360 gün, manpower dolumu %4.5→%7; muharebe 6→115, manpower 4-8%→%60-90 |
+
+
+---
+
+## Faz 3 özeti (tamamlandı)
+
+| Adım | Ne yapıldı | Ölçülebilir sonuç |
+|---|---|---|
+| 3.1 | AI ordu talebi savaşa/kasaya bağlandı, takviye mevcut alaya | 44 → 74 ordu, 3.4k → 29.8k asker |
+| — | `Pathfinder` bileşen indeksi (yan bulgu) | 30 yıllık sim **184 s → 8.3 s** |
+| 3.2 | Agresifliğe bağlı savaş kapısı, barış eşikleri | 60 yılda el değişimi 0 → 46, savaş sürekli |
+| 3.3 | Kuşatma döngüsü: emir tamamlama, yarıçap, grace, isyancı bastırma, yerel tehdit | 30 yılda el değişimi 0 → 58, tamamlanan kuşatma 0 → 15 |
+| 3.4 | Taht = bağımsız özgür şehir, sovereignty liderlik şartı | throne y5 (bedava) → y59.7 · sovereignty y19 → y40.7 |
+| 3.5 | Divan otomasyonu + asker arzı manpower'a bağlandı + HUD diff | asker 59.5k → 23.1k, HUD 4 Hz tam rebuild → patch |
+| 3.6/3.7 | Barış toparlanması (yıkım/huzursuzluk/refah/manpower) | isyancı 8 → 2, unrest 18.3 → 4.8 |
+| 3.8/3.9 | Ateşkes 1080 → 360 gün, manpower dolumu %4.5 → %7 | muharebe 6 → 115, manpower %4-8 → %60-90 |
+| 2.9 | Faz-1 shim'leri silindi, `shared/types` → `data/` yasağı | determinizm bit-bit aynı (`696f872e…`) |
+
+### Bilinen açık noktalar
+
+- `conquest` 150 yılda tamamlanmıyor (en büyük alem ~%53). İstenirse `peaceMaxBorderClaims`
+  veya barış eşikleri agresifleştirilerek kısaltılır — şu an bilinçli denge kararı.
+- Faz 2.5–2.8: `ui/state` store, `app/` (Game bölme) ve worker/bridge ayrımı yapılmadı;
+  bunlar davranış değiştirmediği için Faz 3'ten sonraya bırakıldı.
+- `peaceRecoveryDays` anahtarı tanımlı ama henüz kullanılmıyor (raporlama için ayrıldı).
