@@ -168,3 +168,25 @@ Zorunlu kurallar (arch check uygular):
 
 Yeni mekanik eklerken: sistem dosyası aç → `advance.ts`'e kaydet → denge değerini
 `content/balance/*`'a koy → `verify` çalıştır.
+
+---
+
+## 7. Hata sınırları: render katmanı fırlatabilir
+
+`engine/` deterministiktir ve fırlatmaz; **`render/` fırlatabilir** — çünkü GPU, sürücü ve
+tarayıcı sizin kontrolünüzde değil. Kural:
+
+| Durum | Doğru davranış |
+|---|---|
+| WebGL bağlamı kurulamıyor | `RenderInitError` fırlat → `startGame()` `FatalScreen` basar |
+| Kare içinde hata | `FrameLoop` yakalar, ilk hatayı raporlar, 3 ardışıktan sonra durur |
+| Bağlam ölmüşken `dispose()` | `attempt()` ile her adım ayrı yutulur, yıkım tamamlanır |
+| React StrictMode çift mount | `App` effect'i `useRef` ile korunur, `dispose()` idempotent |
+
+**Yasak:** `try { } catch { }` ile sessizce yutmak (oyuncu donmuş ekran görür), ya da yakalamadan
+bırakmak (React ağacı çöker, boş ekran). Her iki uç da bu projede gerçekten yaşandı — bkz.
+`docs/benchmarks/0013-boot-failure-graceful.md`.
+
+Yeni bir render bağımlılığı eklerken: `Game` ctor'unda kurulan her şeyin `dispose()`'da karşılığı
+olmalı, ve yıkım sırası **bağımlılık sırasının tersi** olmalı (önce döngü, sonra sahne, en son
+renderer).

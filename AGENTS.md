@@ -96,16 +96,35 @@ Tek tek çalıştırmak istersen:
 | `npm run arch` | katman/import denetimi | ihlal yok |
 | `npm run determinism` | aynı seed 2× → aynı hash | **PASS** |
 | `npm run simcheck -- 30 123456 normal 5` | 30 yıllık denge koşumu | KPI regresyonu yok |
-| `npm run simprobe -- 15` | kuşatma/sahiplik churn | referans tabloyla karşılaştır |
+| `npm run simprobe -- 15` | kuşatma/sahiplik churn (`scripts/siegeprobe.ts`) | referans tabloyla karşılaştır |
 | `npm run victoryprobe` | zafer süreleri | referansla karşılaştır |
 | `npm run armyprobe` | ordu/garrison matematiği | referansla karşılaştır |
 | `npm run migrateprobe` | kayıt migrasyonu (v3 → v4) | idempotent + eski kayıt yükseltilir |
 | `npm run hotkeyprobe` | klavye sözleşmesi (saf çözücü) | 19 kontrol PASS |
+| `npm run bootcheck` | DOM'da açılış: WebGL `ok/null/throw/stall` | 4 mod PASS (boş ekran yok) |
+| `npm run frameloop` | rAF istisna sarma + kendini durdurma | 11 kontrol PASS |
+
+> **Kapı asla yalancı yeşil vermez.** Her adım gerçek çıkış kodunu döndürmeli: `bash -c "… | tail"`
+> `pipefail`'i kaybeder ve olmayan bir dosyayı bile "✓" gösterir (bir zamanlar `simprobe` böyleydi).
+> Yeni adım eklerken `scripts/verify.sh` içindeki `run_ts`'i kullan.
 
 Benchmark tabanı: [`docs/benchmarks/0001-phase0-baseline.md`](docs/benchmarks/0001-phase0-baseline.md).
 Her faz sonunda yeni kayıt eklenir; KPI'lar **kötüleşiyorsa gerekçe yazılır**.
 
 ---
+
+### 5.1 "Test ettim" ne demek?
+
+`tsc` + `build` + kafasız simülasyon harness'leri **render/DOM yolunu çalıştırmaz**. Bu yüzden
+"yeşil" demek "tarayıcıda açılıyor" demek değildir. Bir kullanıcıya "test ettim" demeden önce:
+
+1. `npm run bootcheck` — kabuk gerçekten DOM'da kuruluyor mu, WebGL yokken okunabilir ekran
+   veriyor mu?
+2. `npm run frameloop` — kare döngüsü hata durumunda kendini durduruyor mu?
+3. Davranış değiştiyse 30 yıllık KPI tablosu + determinizm hash'i aynı mı?
+
+Kural: **yakalanmayan istisna = boş ekran = kabul edilemez.** Bir motor/GPU çağrısı fırlatabiliyorsa
+ya yakalanır ya da çağıran katman `RenderInitError` gibi tipli bir hata alır.
 
 ## 6. Veri ekleme akışı (özet)
 

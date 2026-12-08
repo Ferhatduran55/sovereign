@@ -133,6 +133,7 @@ Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
 | 2.8 | Kurultay oturumları `world.councils`'e taşındı, `WORLD_VERSION 3 → 4` + `migrateSave()` | eski kayıtlar reddedilmiyor, yükseltiliyor; `verify` 9 adım |
 | 2.7 | Tek kanonik adım `engine/sim/advance.ts`; worker + 6 harness aynı kodu kullanıyor | sistem sırası 6 yerden 1 yere indi, `run1 == run2` |
 | 2.6 | `app/hotkeys.ts`: klavye çözücüsü saf fonksiyon, `Game` yalnız niyeti uygular | `hotkeyprobe` 19 kontrol, `verify` 10 adım |
+| 2.10 | Açılış dayanıklılığı: tipli `RenderInitError`, `FatalScreen` (TR/EN), `FrameLoop`, yıkımda `attempt()` | WebGL yoksa boş ekran yerine okunabilir ekran; `verify` 12 adım (4 boot modu + 11 `FrameLoop` kontrolü) |
 
 ### Bilinen açık noktalar
 
@@ -141,3 +142,8 @@ Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
 - Faz 2.5–2.8: `ui/state` store, `app/` (Game bölme) ve worker/bridge ayrımı yapılmadı;
   bunlar davranış değiştirmediği için Faz 3'ten sonraya bırakıldı.
 - `peaceRecoveryDays` anahtarı tanımlı ama henüz kullanılmıyor (raporlama için ayrıldı).
+- `bootcheck` gerçek GPU çalıştırmıyor: shader derleme yolu sahte GL'de atlanıyor. Donanımda
+  derleme hatası olursa artık boş ekran değil "3B görünüm yanıt vermiyor" uyarısı görünür.
+- Eski kapı `bash -c "… | tail"` kullandığı için `pipefail` kaybediyordu; **var olmayan**
+  `scripts/simprobe.ts` uzun süre "✓" göründü. Artık `run_ts` gerçek çıkış kodunu döndürüyor
+  (doğru dosya: `scripts/siegeprobe.ts`).
