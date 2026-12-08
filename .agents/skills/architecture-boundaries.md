@@ -133,3 +133,38 @@ export const exampleSystem: SystemDef = {
 
 `systemRegistry` çağrı sırasını **açıkça** tutar (ADR-0004). `SimWorker.daily()` bu listeden
 iterasyon yapar; böylece "yeni mekanik eklemek = mevcut dosyayı düzenlemek" döngüsü kırılır.
+
+
+---
+
+## Faz 2 sonrası güncel katman haritası (2026-12-08)
+
+```
+src/
+  shared/        saf: tipler, PRNG (util/math), isimler, i18n, save/migrate
+  data/          statik tanımlar + registry (units, cultures, buildings, edicts, doctrines)
+  engine/
+    content/balance/   yalnız denge sabitleri (ai, siege, economy, supply, difficulty, victory)
+    sim/               sistemler + advance.ts (TEK kanonik adım) + WorldState + SimWorker
+    combat/            ordu/muharebe/kuşatma/kurultay
+    map/               dünya üretimi, pathfinding, arazi
+    bridge/            ClientWorld (worker paketlerinin istemci kopyası)
+  render/        scene, assets, camera, audio (Three.js, DOM'a yazmaz)
+  ui/            sunum: HUD (diff patch), modaller, paneller
+  app/           hotkeys (saf çözücü) — Game'in DOM/worker kablolaması
+  game/          Game orkestratörü (React dışı, App.tsx sadece mount eder)
+```
+
+Zorunlu kurallar (arch check uygular):
+
+| Kural | Neden |
+|---|---|
+| `shared/` → `engine/`, `ui/`, `render/` import edemez | tip katmanı alttadır |
+| `shared/` içinde `document`/`window`/`react` yok | i18n dahil saf kalmalı (DOM yazımı `app/`'te) |
+| `shared/types/` → `data/` import edemez | tipler şekli, `data` tanımı sahiplenir (2.9'da shim'ler silindi) |
+| `engine/` → `ui/`, `render/`, `game/`, `app/` import edemez | motor DOM'suz ve React'siz |
+| `engine/**` içinde `Math.random` yok | determinizm |
+| Sistem sırası yalnız `engine/sim/advance.ts` | 6 kopya döngü 2.7'de tek yere indi |
+
+Yeni mekanik eklerken: sistem dosyası aç → `advance.ts`'e kaydet → denge değerini
+`content/balance/*`'a koy → `verify` çalıştır.

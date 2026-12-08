@@ -63,8 +63,15 @@ içine ekle.
 ## 4. Kod standartları
 
 - TypeScript `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch` — hepsi açık.
-- **Sistem dosyası ≤ ~400 satır.** Yeni mekanik = yeni sistem dosyası + `systemRegistry`'e kayıt.
-  Mevcut bir sistemi şişirmek yerine ayrı dosya aç.
+- **Sistem dosyası ≤ ~400 satır.** Yeni mekanik = yeni sistem dosyası + `advance.ts` içindeki
+  gün/tick sırasına kayıt (tek kayıt noktası, ADR-0004). Mevcut bir sistemi şişirmek yerine ayrı
+  dosya aç.
+- **Sistem sırası tek yerde**: `engine/sim/advance.ts`. Harness'lerde veya worker'da kendi
+  `daily()`/`step()` döngünü yazma — `advanceTick()` / `advanceDays()` kullan.
+- **Klavye girdisi** `app/hotkeys.ts` içinde saf fonksiyon olarak çözülür; `Game` yalnızca niyeti
+  uygular. Yeni kısayol = çözücüye bir case + `hotkeyprobe`'a bir kontrol.
+- **Kayıt şeması değişirse** `WORLD_VERSION`'ı artır ve `shared/save/migrate.ts`'e adım ekle;
+  eski kayıt reddedilmez, yükseltilir.
 - Fonksiyon ≤ ~80 satır; iç içe 3'ten fazla seviye yok.
 - Sihirli sayı yok: denge değeri `engine/content/balance/*`'a, oyun tanımı `data/*`'a.
 - İsimlendirme: sistemler fiil grubu (`dailyEconomy`, `tickSieges`), kurallar saf fonksiyon
@@ -92,6 +99,8 @@ Tek tek çalıştırmak istersen:
 | `npm run simprobe -- 15` | kuşatma/sahiplik churn | referans tabloyla karşılaştır |
 | `npm run victoryprobe` | zafer süreleri | referansla karşılaştır |
 | `npm run armyprobe` | ordu/garrison matematiği | referansla karşılaştır |
+| `npm run migrateprobe` | kayıt migrasyonu (v3 → v4) | idempotent + eski kayıt yükseltilir |
+| `npm run hotkeyprobe` | klavye sözleşmesi (saf çözücü) | 19 kontrol PASS |
 
 Benchmark tabanı: [`docs/benchmarks/0001-phase0-baseline.md`](docs/benchmarks/0001-phase0-baseline.md).
 Her faz sonunda yeni kayıt eklenir; KPI'lar **kötüleşiyorsa gerekçe yazılır**.
