@@ -103,6 +103,9 @@ Tek tek çalıştırmak istersen:
 | `npm run hotkeyprobe` | klavye sözleşmesi (saf çözücü) | 19 kontrol PASS |
 | `npm run bootcheck` | DOM'da açılış: WebGL `ok/null/throw/stall` | 4 mod PASS (boş ekran yok) |
 | `npm run frameloop` | rAF istisna sarma + kendini durdurma | 11 kontrol PASS |
+| `npm run selectionprobe` | tıklama/seçim kuralları (`app/input/selection.ts`) | 23 kontrol PASS |
+| `npm run uistateprobe` | UI store sözleşmesi (bildirim/seçici/sızıntı) | 25 kontrol PASS |
+| `npm run hudprobe` | HUD güncelleme sayımı (tick → panel rebuild?) | 12 kontrol PASS |
 
 > **Kapı asla yalancı yeşil vermez.** Her adım gerçek çıkış kodunu döndürmeli: `bash -c "… | tail"`
 > `pipefail`'i kaybeder ve olmayan bir dosyayı bile "✓" gösterir (bir zamanlar `simprobe` böyleydi).

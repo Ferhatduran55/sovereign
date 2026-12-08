@@ -77,6 +77,9 @@ if [ "$FAST" -eq 0 ]; then
   run "armyprobe (sizes/siege math)" run_ts scripts/armyprobe.ts
   run "migrateprobe (save upgrades)" run_ts scripts/migrateprobe.ts
   run "hotkeyprobe (input contract)" run_ts scripts/hotkeyprobe.ts
+  TAIL_LINES=4 run "selectionprobe (click rules)" run_ts scripts/selectionprobe.ts
+  TAIL_LINES=4 run "uistateprobe (ui store)" run_ts scripts/uistateprobe.ts
+  TAIL_LINES=3 run "hudprobe (hud update accounting)" run_ts scripts/hudprobe.ts
 fi
 
 echo ""

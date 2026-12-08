@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { startGame } from './game/Game';
-import type { GameHandle } from './game/Game';
+import { startGame } from './app/Game';
+import type { GameHandle } from './app/Game';
 
 /**
  * Thin React host: owns the container element and the lifetime of the Sovereign game shell.

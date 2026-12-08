@@ -5,7 +5,7 @@
 
 **Son güncelleme:** 2026-12-08
 **Aktif faz:** Faz 3 — 3.1–3.9 **tamam** · Faz 2 — 2.1–2.4 + 2.9 tamam, 2.5–2.8 (app/ui/worker ayrımı) sırada
-**Branch:** `arena/d7b76e83-sovereign`
+**Branch:** `arena/34ccb604-sovereign`
 
 ---
 
@@ -15,7 +15,7 @@
 |---|---|---|---|
 | 0 | AGENTS.md, skills, ADR, verify/determinism/arch, baseline | ✅ **Tamam** | `verify` PASS |
 | 1 | Veri & denge çıkarımı (registry, `data/`, `content/balance/`) | ✅ **Tamam** | hash `7e6ce0bb…` aynı |
-| 2 | Dizin/katman refactor'ü (shared, render, bridge, shim silme) | 🟡 2.1–2.4 + 2.9 ✅ · 2.5–2.8 sırada | hash aynı + arch PASS |
+| 2 | Dizin/katman refactor'ü (shared, render, bridge, shim silme) | 🟡 2.1–2.6 + 2.9 + 2.10 ✅ · 2.7–2.8 sırada | hash/arch PASS |
 | 3 | 5 oynanış hamlesi + P1 | ✅ **3.1–3.9 tamam** | `verify` 8/8 + benchmark 0003–0009 |
 
 ## Faz 0 çıktıları
@@ -52,12 +52,12 @@ npm run determinism   # yalnız determinizm (varsayılan 5 yıl / 123456)
 | # | Risk | Durum | Planlanan çözüm |
 |---|---|---|---|
 | R1 | `WarCouncil.sessions` ve `CombatResolver.startOrg` modül seviyesinde `Map` | **Açık** — reloadprobe bu seed'de yakalamadı; kurultay oturumu açıkken kayıt/yükleme bozuk | Faz 2.8 (state'e taşı + hedefli test) |
-| R2 | `types/protocol.ts` → `engine/sim/WorldState` ters bağımlılığı | **Açık** — arch'ta allowlist'li, ADR-0002 | Faz 2.1 |
-| R3 | `ClientWorld` yanlış katmanda (`engine/render/`, sıfır three.js) | Açık | Faz 2.3 |
-| R4 | HUD 4 Hz tam DOM rebuild | Açık (ölçülmedi, algısal) | Faz 2.5 + 3.9 (ADR-0001) |
+| R2 | `types/protocol.ts` → `engine/sim/WorldState` ters bağımlılığı | **Kapandı (2.1)** | — |
+| R3 | `ClientWorld` yanlış katmanda (`engine/render/`, sıfır three.js) | **Kapandı (2.3)** | — |
+| R4 | HUD 4 Hz tam DOM rebuild | **Kapandı (2.5)** — saat/mod/drawer seçici abonelikte; 60 tick → 0 panel rebuild | `hudprobe` sayıyor |
 | R5 | `engine/util/NameGenerator.rollName()` sim içinde `Math.random` kullanıyor | **Kabul edildi** (yalnız UI zar atma; sim çağırmıyor) | ADR-0005 allowlist |
 | R6 | `WORLD_VERSION` katı — her state değişikliği eski kayıtları öldürür | Açık | Faz 1/2'de her state değişikliğinde `migrate()` + versiyon artışı |
-| R7 | Denge sabitleri hâlâ sistem dosyalarında (12 konum) | Açık | Faz 1 |
+| R7 | Denge sabitleri hâlâ sistem dosyalarında (12 konum) | **Kapandı (Faz 1)** | — |
 
 ## Faz 1 çıktıları
 
@@ -94,8 +94,8 @@ bağımlılığını keser ve `arch` allowlist'i silinebilir.
 | 2.2 `util` + `i18n` → `shared` | ✅ | `shared/util/{math,names}.ts`, `shared/i18n/`; i18n DOM'suz (document.lang app katmanında) |
 | 2.3 `ClientWorld` → `engine/bridge/` | ✅ | yanlış katman düzeltildi |
 | 2.4 `render/` katmanı | ✅ | `render/{scene,assets,camera,audio}`; `engine/render` kaldırıldı |
-| 2.5 `ui/state` store + HUD diff | ⬜ | Faz 3.5 (Divan paneli) ile birlikte yapılacak |
-| 2.6 `app/` (Game bölme, input) | ⬜ | sırada |
+| 2.5 `ui/state` store + HUD diff | ✅ | `ui/state/{store,uiState}.ts`; HUD saati/mod/drawer seçici abonelikte (`hudprobe`) |
+| 2.6 `app/` (Game bölme, input) | ✅ | `game/`+`persistence/` → `app/`; seçim kuralları `app/input/selection.ts` |
 | 2.7 `SimWorker` → workerEntry + bridge | ⬜ | sırada |
 | 2.8 modül state → WorldState | ⬜ | sırada (R1) |
 | 2.9 shim temizliği | ⬜ | 2.6–2.8 sonrası |
@@ -133,15 +133,20 @@ Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
 | 2.8 | Kurultay oturumları `world.councils`'e taşındı, `WORLD_VERSION 3 → 4` + `migrateSave()` | eski kayıtlar reddedilmiyor, yükseltiliyor; `verify` 9 adım |
 | 2.7 | Tek kanonik adım `engine/sim/advance.ts`; worker + 6 harness aynı kodu kullanıyor | sistem sırası 6 yerden 1 yere indi, `run1 == run2` |
 | 2.6 | `app/hotkeys.ts`: klavye çözücüsü saf fonksiyon, `Game` yalnız niyeti uygular | `hotkeyprobe` 19 kontrol, `verify` 10 adım |
+| 2.6b | `game/` → `app/`, `persistence/` → `app/`, seçim kuralları `app/input/selection.ts` | 2 gerçek seçim bug'ı düzeldi; `selectionprobe` 23 kontrol |
+| 2.5 | `ui/state/{store,uiState}.ts`; HUD saati/mod/drawer seçici abonelikte | 60 tick → 0 panel yeniden kurulumu (`hudprobe`) |
+| 2.10b | Zorluk çarpanları gerçekten uygulanıyor; `peaceRecoveryDays` + `lastWarTick` (save v4→v5) | unrest 4.8 → 2.3, isyancı 7 → 3, `verify` 15 adım |
 | 2.10 | Açılış dayanıklılığı: tipli `RenderInitError`, `FatalScreen` (TR/EN), `FrameLoop`, yıkımda `attempt()` | WebGL yoksa boş ekran yerine okunabilir ekran; `verify` 12 adım (4 boot modu + 11 `FrameLoop` kontrolü) |
 
 ### Bilinen açık noktalar
 
 - `conquest` 150 yılda tamamlanmıyor (en büyük alem ~%53). İstenirse `peaceMaxBorderClaims`
   veya barış eşikleri agresifleştirilerek kısaltılır — şu an bilinçli denge kararı.
-- Faz 2.5–2.8: `ui/state` store, `app/` (Game bölme) ve worker/bridge ayrımı yapılmadı;
-  bunlar davranış değiştirmediği için Faz 3'ten sonraya bırakıldı.
-- `peaceRecoveryDays` anahtarı tanımlı ama henüz kullanılmıyor (raporlama için ayrıldı).
+- Faz 2.7–2.8 kaldı: `SimWorker` bölünmesi (`workerEntry` + `bridge/*` + `systemRegistry`) ve
+  `WarCouncil.sessions` / `CombatResolver.startOrg` modül state'inin `WorldState`'e taşınması.
+  İkisi de çağrı sırası/determinizm açısından en riskli adımlar; sırayla ve tek commit'te yapılmalı.
+- `InfoBoxPanel.refresh()` hâlâ 0.5 sn'de bir imza karşılaştırıyor (Faz 2.5b devamı).
+- `playerGraceDays` ve `aiWarArmyBonus` tanımlı ama kullanılmıyor — AI ordu talebi işine ait.
 - `bootcheck` gerçek GPU çalıştırmıyor: shader derleme yolu sahte GL'de atlanıyor. Donanımda
   derleme hatası olursa artık boş ekran değil "3B görünüm yanıt vermiyor" uyarısı görünür.
 - Eski kapı `bash -c "… | tail"` kullandığı için `pipefail` kaybediyordu; **var olmayan**

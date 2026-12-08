@@ -67,6 +67,41 @@ export class HudOverlay {
       this.update(true);
       this.renderDrawer();
     });
+    // Phase 2.5: the time/speed cluster and the drawer used to be rewritten from `patch()` on every
+    // 4 Hz tick because `update()` only knew "something changed". These two slices are independent of
+    // the ledger/army data, so binding them to the store takes them off the hot path entirely.
+    api.ui.select((st) => st.speed, () => this.patchCluster());
+    api.ui.select((st) => st.day, () => this.patchCluster());
+    api.ui.select((st) => st.paused, () => this.patchCluster());
+    api.ui.select((st) => st.drawer, (d) => this.renderDrawer(d));
+    api.ui.select((st) => st.mapMode, (m) => {
+      if (m !== this.mode) {
+        this.mode = m;
+        this.patchCluster();
+      }
+    });
+  }
+
+  /**
+   * Update only the date / pause glyph / mode buttons. Everything here is idempotent: text and
+   * classes are written only when they differ, so a 4 Hz call costs nothing when nothing moved.
+   */
+  private patchCluster(): void {
+    const st = this.api.ui.get();
+    const cw = this.api.cw;
+    const set = (node: Element | null | undefined, value: string): void => {
+      if (node && node.textContent !== value) node.textContent = value;
+    };
+    const doy = Math.floor(cw.tick / 10) % 360;
+    const season: Season = SEASONS[Math.floor(doy / 90)]!;
+    set(this.nodes.date?.querySelector('.d'), formatDate(st.day, START_YEAR));
+    set(this.nodes.date?.querySelector('.icon'), SEASON_ICON[season]);
+    const pauseBtn = this.nodes.speed?.firstElementChild as HTMLButtonElement | null;
+    if (pauseBtn) {
+      set(pauseBtn, st.paused ? '▶' : '⏸');
+      pauseBtn.classList.toggle('active', st.paused);
+    }
+    if (this.nodes.modes) [...this.nodes.modes.children].forEach((b, i) => b.classList.toggle('active', MAP_MODES[i] === st.mapMode));
   }
 
   show(): void {
@@ -104,14 +139,19 @@ export class HudOverlay {
   }
 
   setMode(m: MapMode): void {
-    this.mode = m;
-    this.update(true);
+    // store first: the UI reads its mode from there, so the button row and the scene never disagree
+    if (this.api.ui.get().mapMode !== m) this.api.ui.set({ mapMode: m });
+    else {
+      this.mode = m;
+      this.update(true);
+    }
   }
 
   openDrawer(d: Drawer): void {
-    this.drawer = this.drawer === d ? null : d;
-    if (this.drawer === 'log') this.logRead = this.api.cw.events.length ? this.api.cw.events[this.api.cw.events.length - 1]!.id : 0;
-    this.renderDrawer();
+    const next = this.api.ui.get().drawer === d ? null : d;
+    // the log badge is "unread since I last opened it", so mark it read before the store notifies
+    if (next === 'log') this.logRead = this.api.cw.events.length ? this.api.cw.events[this.api.cw.events.length - 1]!.id : 0;
+    this.api.ui.set({ drawer: next });
   }
 
   /* ------------------------------------------------------------------ top bars */
@@ -259,20 +299,10 @@ export class HudOverlay {
     set(stability, `${Math.round(realm.stability)}`);
     set(score, fmtNum(realm.score));
     set(score?.parentElement?.querySelector('.sub') as HTMLElement | null, `${Math.round(realm.prestige)}`);
-    // time cluster: date/weather/speed classes change slowly and are cheap to compare
-    const doy = Math.floor(cw.tick / 10) % 360;
-    const season: Season = SEASONS[Math.floor(doy / 90)]!;
-    const d = this.nodes.date?.querySelector('.d');
-    if (d) set(d as HTMLElement, formatDate(cw.day, START_YEAR));
-    const icon = this.nodes.date?.querySelector('.icon') as HTMLElement | null;
-    if (icon) set(icon, SEASON_ICON[season]);
-    const pauseBtn = this.nodes.speed?.firstElementChild as HTMLButtonElement | null;
-    if (pauseBtn) {
-      set(pauseBtn, cw.paused ? '▶' : '⏸');
-      pauseBtn.classList.toggle('active', cw.paused);
-    }
-    const modeBtns = this.nodes.modes ? [...this.nodes.modes.children] : [];
-    modeBtns.forEach((b, i) => b.classList.toggle('active', MAP_MODES[i] === this.mode));
+    // The time/speed/mode cluster is NOT patched here any more: those values live in `api.ui`
+    // (phase 2.5) and `patchCluster()` is driven by store selectors, so a tick that only moves gold
+    // no longer touches the clock. `cw` stays referenced for the flag counts below.
+    void cw;
     // flag counts change often (unread reports, sieges, offers) — but so cheaply that recomputing
     // them beats rebuilding four buttons
     const flags = this.nodes.flags;
@@ -383,7 +413,12 @@ export class HudOverlay {
   }
 
   /* ------------------------------------------------------------------ drawers */
-  renderDrawer(): void {
+  /**
+   * The open drawer is store state (`ui.drawer`); this method only reflects it. Callers that want to
+   * change it use `openDrawer()`, which sets the store, which calls back here — one direction only.
+   */
+  renderDrawer(drawer: Drawer = this.api.ui.get().drawer): void {
+    this.drawer = drawer;
     clear(this.drawerBox);
     if (!this.drawer) {
       this.drawerBox.classList.add('hidden');

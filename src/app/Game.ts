@@ -12,12 +12,15 @@ import type { SfxName } from '../render/audio/SoundEngine';
 import { fromPacket, generateWorld } from '../engine/map/WorldGenerator';
 import type { GeoCore } from '../engine/map/WorldGenerator';
 import { ClientWorld } from '../engine/bridge/ClientWorld';
-import { resolveHotkey } from '../app/hotkeys';
-import type { HotkeyResult } from '../app/hotkeys';
+import { createUiStore } from '../ui/state/uiState';
+import { NO_SELECTION, ownArmyIds, pruneSelection, resolveArmySelection, resolveEntitySelection, resolveProvinceSelection } from './input/selection';
+import type { SelectionWorld } from './input/selection';
+import { resolveHotkey } from './hotkeys';
+import type { HotkeyResult } from './hotkeys';
 import { RenderInitError, SceneManager } from '../render/scene/SceneManager';
 import type { PickHit } from '../render/scene/SceneManager';
 import { hashString } from '../shared/util/math';
-import { SaveManager } from '../persistence/SaveManager';
+import { SaveManager } from './SaveManager';
 import { ArmyFormationModal } from '../ui/ArmyFormationModal';
 import { DiplomacyGovernanceModal } from '../ui/DiplomacyGovernanceModal';
 import { div, button, span } from '../ui/dom';
@@ -88,6 +91,7 @@ class Game {
   private autosave = 0;
   private disambig = div('disambig hidden');
   private api!: GameApi;
+  private uiState = createUiStore();
   private menu!: MainMenu;
   private settingsPanel!: SettingsPanel;
   private saveLoad!: SaveLoadPanel;
@@ -153,6 +157,7 @@ class Game {
       openCouncil: (c, a, tgt) => self.send({ type: 'councilOpen', context: c as CouncilContext, armyId: a, targetId: tgt }),
       setPaused: (p) => self.send({ type: 'setPaused', paused: p }),
       openPause: () => self.openPause(),
+      ui: this.uiState,
     } as GameApi;
     this.saveLoad = new SaveLoadPanel(this.ui, this.saves, {
       requestSave: (name) => this.saveNamed(name),
@@ -263,8 +268,38 @@ class Game {
     this.worker?.postMessage(c);
   }
 
+  /**
+   * The one place that pushes state to the UI (Phase 2.5).
+   *
+   * `listeners` is the legacy coarse channel (`api.subscribe`) kept for panels that genuinely redraw
+   * on any change; `uiState` is the selective channel that the HUD and the panels migrate to. Both are
+   * fed from here so there is exactly one definition of "the world changed".
+   */
   private notify(): void {
+    this.syncUiState();
     this.listeners.forEach((f) => f());
+  }
+
+  /** Mirror the few presentation values the UI needs; the store no-ops when nothing changed. */
+  private syncUiState(): void {
+    const prev = this.uiState.get();
+    const selection = this.sel;
+    const sameSel =
+      prev.selection.kind === selection.kind &&
+      prev.selection.id === selection.id &&
+      prev.selection.province === selection.province &&
+      prev.selection.armies.length === selection.armies.length &&
+      prev.selection.armies.every((id, i) => id === selection.armies[i]);
+    this.uiState.set({
+      phase: this.state,
+      realm: this.cw.playerRealm,
+      // reuse the previous object when the selection did not change, so its subscribers stay quiet
+      selection: sameSel ? prev.selection : { kind: selection.kind, armies: [...selection.armies], province: selection.province, id: selection.id },
+      paused: this.cw.paused,
+      speed: this.cw.speed,
+      day: this.cw.day,
+      revision: prev.revision + 1,
+    });
   }
 
   /* ------------------------------------------------------------ worker */
@@ -414,41 +449,44 @@ class Game {
   }
 
   /* ------------------------------------------------------------ selection */
-  private mutateSel(kind: Selection['kind'], armies: number[], province: number, id: number): void {
-    this.sel.kind = kind;
-    this.sel.armies = armies;
-    this.sel.province = province;
-    this.sel.id = id;
-    this.scene.selectedArmies = new Set(armies);
-    this.scene.selectedProvince = province;
+  /** Apply a rule result (see app/input/selection.ts) to the mirror, the scene and the UI. */
+  private applySelection(next: Selection): void {
+    if (next === this.sel) return;
+    this.sel.kind = next.kind;
+    this.sel.armies = [...next.armies];
+    this.sel.province = next.province;
+    this.sel.id = next.id;
+    this.scene.selectedArmies = new Set(next.armies);
+    this.scene.selectedProvince = next.province;
+    // Publish an immutable snapshot: `api.ui.select(s => s.selection)` compares by identity, so
+    // mutating the array in place would hide the change from every panel.
     this.notify();
     this.info.refresh();
   }
 
+  /** What the selection rules may read: existence + ownership, nothing else. */
+  private selectionWorld(): SelectionWorld {
+    return { playerRealm: this.cw.playerRealm, armies: this.cw.armies, battles: this.cw.battles, sieges: this.cw.sieges, couriers: this.cw.couriers };
+  }
+
   private selectArmies(ids: number[], additive = false): void {
-    const list = additive && this.sel.kind === 'armies' ? [...new Set([...this.sel.armies, ...ids])] : ids;
-    const valid = list.filter((i) => this.cw.armies.has(i));
-    if (valid.length === 0) return this.clearSelection();
-    const mine = valid.filter((i) => this.cw.armies.get(i)!.owner === this.cw.playerRealm);
-    this.mutateSel('armies', mine.length ? mine : [valid[0]!], -1, -1);
-    this.sfx('click');
+    const next = resolveArmySelection(this.selectionWorld(), this.sel, ids, additive);
+    this.applySelection(next);
+    if (next.kind !== 'none') this.sfx('click');
   }
   private selectProvince(id: number): void {
-    this.mutateSel('province', [], id, -1);
+    this.applySelection(resolveProvinceSelection(id));
     this.sfx('click');
   }
   private selectEntity(kind: 'siege' | 'battle' | 'courier', id: number): void {
-    this.mutateSel(kind, [], -1, id);
+    this.applySelection(resolveEntitySelection(kind, id));
     this.sfx('click');
   }
   private clearSelection(): void {
-    this.mutateSel('none', [], -1, -1);
+    this.applySelection(NO_SELECTION);
   }
   private pruneSelection(): void {
-    if (this.sel.kind === 'armies' && this.sel.armies.some((i) => !this.cw.armies.has(i))) this.selectArmies(this.sel.armies.filter((i) => this.cw.armies.has(i)));
-    else if (this.sel.kind === 'battle' && !this.cw.battles.has(this.sel.id)) this.clearSelection();
-    else if (this.sel.kind === 'siege' && !this.cw.sieges.has(this.sel.id)) this.clearSelection();
-    else if (this.sel.kind === 'courier' && !this.cw.couriers.has(this.sel.id)) this.clearSelection();
+    this.applySelection(pruneSelection(this.selectionWorld(), this.sel));
   }
 
   /* ------------------------------------------------------------ modals */
@@ -539,7 +577,11 @@ class Game {
       case 'selectCorps': this.selectArmies(a.armyIds); break;
       case 'cycleArmy': this.selectArmies([a.armyId]); this.scene.controller.moveTo(a.x, a.z); break;
       case 'focusCapital': this.scene.controller.moveTo(a.x, a.z, 260); break;
-      case 'mapMode': this.scene.setMapMode(a.mode); this.hud.setMode(a.mode); break;
+      case 'mapMode':
+        this.scene.setMapMode(a.mode);
+        this.hud.setMode(a.mode);
+        this.uiState.set({ mapMode: a.mode });
+        break;
       // the HUD only has log/ledger/couriers drawers; the rest open modals
       case 'drawer':
         if (a.drawer === 'log' || a.drawer === 'ledger' || a.drawer === 'couriers') this.hud.openDrawer(a.drawer);
@@ -631,7 +673,7 @@ class Game {
   /** Right-click: order selected armies to ANY walkable coordinate (shift = queue waypoint). */
   private handleOrder(e: MouseEvent): void {
     const cw = this.cw;
-    const ids = this.sel.kind === 'armies' ? this.sel.armies.filter((i) => cw.armies.get(i)?.owner === cw.playerRealm) : [];
+    const ids = ownArmyIds(this.selectionWorld(), this.sel);
     if (!ids.length) return;
     const hits = this.scene.pick(e.clientX, e.clientY);
     const wars = cw.diplomacy?.wars ?? [];

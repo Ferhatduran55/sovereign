@@ -9,6 +9,7 @@ import { UNIT_BY_ID as UNIT_STATS } from '../../data/units';
 import { atWar, emit } from './WorldState';
 import type { SimContext } from './WorldState';
 import { ECONOMY_BALANCE as E } from '../content/balance/economy';
+import { DIFFICULTY_PROFILES } from '../content/balance/difficulty';
 
 export const buildingCost = (level: number): number => Math.round(E.buildingCostBase * Math.pow(level + 1, E.buildingCostExponent));
 
@@ -98,8 +99,15 @@ export function tryInvest(ctx: SimContext, realmId: number, provId: number, b: B
 
 export function recalcRealms(ctx: SimContext): void {
   const w = ctx.world;
+  // Difficulty is read once per pass, not per province; the identity row (normal) keeps balance.
+  const diff = DIFFICULTY_PROFILES[w.config.difficulty] ?? DIFFICULTY_PROFILES.normal;
   for (const r of w.realms) {
     const fx = aggregateEdicts(r.edicts);
+    // The player is realm 0 by construction (WorldState.create); the AI rows get the AI multipliers.
+    const isPlayer = r.id === 0;
+    const incomeMul = isPlayer ? 1 : diff.aiIncomeMul;
+    const manpowerMul = isPlayer ? 1 : diff.aiManpowerMul;
+    const upkeepMul = isPlayer ? diff.playerUpkeepMul : 1;
     let mp = 0;
     let n = 0;
     let proj = 0;
@@ -108,13 +116,13 @@ export function recalcRealms(ctx: SimContext): void {
       n++;
       if (p.controller === r.id) {
         mp += p.population * E.manpowerPerPop;
-        proj += projectedYield(ctx, p, E.taxFractionAuto);
+        proj += projectedYield(ctx, p, E.taxFractionAuto) * incomeMul;
       }
     }
     r.provinceCount = n;
-    r.manpowerMax = Math.round(mp * CULTURE_PROFILE[r.culture].manpowerMul * (1 + fx.manpowerMul) * w.sandbox.manpowerMul);
+    r.manpowerMax = Math.round(mp * CULTURE_PROFILE[r.culture].manpowerMul * (1 + fx.manpowerMul) * w.sandbox.manpowerMul * manpowerMul);
     r.manpowerRate = Math.round(r.manpowerMax * E.manpowerReplenishRate);
-    r.income = Math.round(proj - upkeepOf(ctx, r.id));
+    r.income = Math.round(proj - upkeepOf(ctx, r.id) * upkeepMul);
     if (r.manpower > r.manpowerMax) r.manpower = r.manpowerMax;
   }
 }
@@ -128,14 +136,21 @@ export function dailyEconomy(ctx: SimContext): void {
     const realm = w.realms[p.owner];
     const fx = realm ? aggregateEdicts(realm.edicts) : null;
     const occupied = p.controller !== p.owner;
-    const peace = realm && !w.diplomacy.wars.some((wr) => wr.attackers.includes(p.owner) || wr.defenders.includes(p.owner));
+    const atWarNow = !!realm && w.diplomacy.wars.some((wr) => wr.attackers.includes(p.owner) || wr.defenders.includes(p.owner));
+    const peace = realm && !atWarNow;
     const regen =
       ((E.regenBase + g.fertility * E.regenPerFertility + E.regenPerDevelopment * p.development + E.regenPerIrrigation * p.buildings.irrigation + E.regenPerRoads * p.buildings.roads + E.regenPerTrade * p.tradeFlow) * clamp((cap - p.prosperity) / cap, 0, 1) * (peace ? E.regenPeaceMul : E.regenWarMul) * (occupied || p.siegeId >= 0 ? E.regenOccupiedMul : 1)) / E.regenDivideDays +
       (fx ? fx.prosperityRegen : 0);
     p.prosperity = clamp(p.prosperity + regen - p.devastation * 0.01, 0, cap);
     p.taxHeat = Math.max(0, p.taxHeat - E.heatDailyDecay);
-    // peacetime heals faster than war damages (Phase 3.6)
-    const recovering = !!realm && !w.diplomacy.wars.some((wr) => wr.attackers.includes(realm.id) || wr.defenders.includes(realm.id));
+    // Peacetime heals faster than war damages (Phase 3.6) — but only for a bounded window after the
+    // war ended, which is what `peaceRecoveryDays` was always meant to mean. Before this the bonus
+    // was permanent: a duchy that had been at war in year 3 still healed at the post-war rate in
+    // year 60, so the intended "recover, then stand on your own" curve never happened.
+    const atWarRealm = !!realm && w.diplomacy.wars.some((wr) => wr.attackers.includes(realm.id) || wr.defenders.includes(realm.id));
+    const sinceWar = realm ? w.tick - (realm.lastWarTick ?? -1) : Number.MAX_SAFE_INTEGER;
+    // `lastWarTick` is -1 for a realm that never fought: that is not a recovery period.
+    const recovering = !!realm && !atWarRealm && (realm.lastWarTick ?? -1) >= 0 && sinceWar <= E.peaceRecoveryDays;
     p.devastation = Math.max(0, p.devastation - (recovering ? E.peaceDevastationDecay : E.devastationDailyDecay));
     if (recovering) {
       p.unrest = Math.max(0, p.unrest - E.peaceUnrestDecay);

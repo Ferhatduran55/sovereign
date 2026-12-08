@@ -67,7 +67,7 @@ const watchdog = setTimeout(() => {
 }, 45000);
 watchdog.unref?.();
 
-const mod = (await server.ssrLoadModule('/src/game/Game.ts')) as { startGame: (el: HTMLElement) => { dispose(): void } };
+const mod = (await server.ssrLoadModule('/src/app/Game.ts')) as { startGame: (el: HTMLElement) => { dispose(): void } };
 
 const root = rootEl();
 let handle: { dispose(): void } | null = null;

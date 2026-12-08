@@ -3,7 +3,7 @@ import { QUALITY_PRESETS } from '../shared/types/config';
 import type { QualityPreset, SettingsConfig } from '../shared/types/config';
 import type { SaveGame } from '../shared/types/protocol';
 import { getLanguage, onLanguageChange, t, tt } from '../shared/i18n';
-import type { SaveManager } from '../persistence/SaveManager';
+import type { SaveStore } from '../shared/types/save';
 import { button, checkbox, clear, div, el, field, select, slider, span, textInput } from './dom';
 
 type Tab = 'graphics' | 'audio' | 'interface';
@@ -109,7 +109,7 @@ export class SaveLoadPanel {
   private mode: 'save' | 'load' = 'load';
   private nameInput = '';
 
-  constructor(parent: HTMLElement, private saves: SaveManager, private h: SaveLoadHandlers) {
+  constructor(parent: HTMLElement, private saves: SaveStore, private h: SaveLoadHandlers) {
     this.root = div('overlay hidden');
     this.body = div('modal saveload-modal');
     this.root.append(this.body);

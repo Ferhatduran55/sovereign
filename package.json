@@ -18,7 +18,10 @@
     "hotkeyprobe": "tsx scripts/hotkeyprobe.ts",
     "verify": "bash scripts/verify.sh",
     "bootcheck": "bash -c \"for m in ok null throw stall; do npx tsx scripts/smoke/boot.ts $m || exit 1; done\"",
-    "frameloop": "tsx scripts/smoke/frameloop.ts"
+    "frameloop": "tsx scripts/smoke/frameloop.ts",
+    "selectionprobe": "tsx scripts/selectionprobe.ts",
+    "uistateprobe": "tsx scripts/uistateprobe.ts",
+    "hudprobe": "tsx scripts/hudprobe.ts"
   },
   "dependencies": {
     "clsx": "2.1.1",
