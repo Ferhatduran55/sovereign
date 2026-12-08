@@ -132,6 +132,7 @@ Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
 | 2.9 | Faz-1 shim'leri silindi, `shared/types` → `data/` yasağı | determinizm bit-bit aynı (`696f872e…`) |
 | 2.8 | Kurultay oturumları `world.councils`'e taşındı, `WORLD_VERSION 3 → 4` + `migrateSave()` | eski kayıtlar reddedilmiyor, yükseltiliyor; `verify` 9 adım |
 | 2.7 | Tek kanonik adım `engine/sim/advance.ts`; worker + 6 harness aynı kodu kullanıyor | sistem sırası 6 yerden 1 yere indi, `run1 == run2` |
+| 2.6 | `app/hotkeys.ts`: klavye çözücüsü saf fonksiyon, `Game` yalnız niyeti uygular | `hotkeyprobe` 19 kontrol, `verify` 10 adım |
 
 ### Bilinen açık noktalar
 

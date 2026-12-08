@@ -15,6 +15,7 @@
     "determinism": "tsx scripts/determinism.ts",
     "reloadprobe": "tsx scripts/reloadprobe.ts",
     "migrateprobe": "tsx scripts/migrateprobe.ts",
+    "hotkeyprobe": "tsx scripts/hotkeyprobe.ts",
     "verify": "bash scripts/verify.sh"
   },
   "dependencies": {

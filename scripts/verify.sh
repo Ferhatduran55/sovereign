@@ -49,6 +49,7 @@ if [ "$FAST" -eq 0 ]; then
   run "victoryprobe (win conditions)" bash -c "npx tsx scripts/victoryprobe.ts"
   run "armyprobe (sizes/siege math)" bash -c "npx tsx scripts/armyprobe.ts | tail -6"
   run "migrateprobe (save upgrades)" bash -c "npx tsx scripts/migrateprobe.ts | tail -3"
+  run "hotkeyprobe (input contract)" bash -c "npx tsx scripts/hotkeyprobe.ts | tail -2"
 fi
 
 echo ""
