@@ -14,7 +14,7 @@ import type { GeoCore } from '../engine/map/WorldGenerator';
 import { ClientWorld } from '../engine/bridge/ClientWorld';
 import { resolveHotkey } from '../app/hotkeys';
 import type { HotkeyResult } from '../app/hotkeys';
-import { SceneManager } from '../render/scene/SceneManager';
+import { RenderInitError, SceneManager } from '../render/scene/SceneManager';
 import type { PickHit } from '../render/scene/SceneManager';
 import { hashString } from '../shared/util/math';
 import { SaveManager } from '../persistence/SaveManager';
@@ -28,6 +28,7 @@ import { InfoBoxPanel } from '../ui/InfoBoxPanel';
 import { MainMenu } from '../ui/MainMenu';
 import { MapCounters } from '../ui/MapCounters';
 import { PauseMenu, SaveLoadPanel, SettingsPanel } from '../ui/PauseAndSettings';
+import { isWebglFailure, renderFatalScreen } from '../ui/FatalScreen';
 import { SandboxDrawer } from '../ui/SandboxDrawer';
 import { TimelapsePlayer } from '../ui/TimelapsePlayer';
 import { WarCouncilModal } from '../ui/WarCouncilModal';
@@ -38,9 +39,24 @@ export interface GameHandle {
   dispose(): void;
 }
 
+/**
+ * Boot the game shell into `container`.
+ *
+ * This function never throws for the "this device cannot run the game" class of failures. It used to:
+ * `new Game()` raised `Error creating WebGL context`, React unmounted an empty tree, and the player
+ * saw a single flat colour with no text at all. Anything that fails here is now reported on screen.
+ */
 export function startGame(container: HTMLElement): GameHandle {
-  const g = new Game(container);
-  return { dispose: () => g.dispose() };
+  try {
+    const g = new Game(container);
+    return { dispose: () => g.dispose() };
+  } catch (e) {
+    container.textContent = '';
+    const webgl = e instanceof RenderInitError || isWebglFailure(e);
+    renderFatalScreen(container, { kind: webgl ? 'webgl' : 'generic', detail: (e as Error)?.message ?? String(e) });
+    console.error('[boot] game failed to start:', e);
+    return { dispose: () => container.replaceChildren() };
+  }
 }
 
 class Game {
@@ -49,10 +65,12 @@ class Game {
   private ui = div('ui-root');
   private saves = new SaveManager();
   private sound = new SoundEngine();
-  private settings: SettingsConfig;
+  private settings!: SettingsConfig;
   private worker: Worker | null = null;
   private cw = new ClientWorld();
-  private scene: SceneManager;
+  private scene!: SceneManager;
+  private disposed = false;
+  private frameFailureShown = false;
   private geo: GeoCore | null = null;
   private menuGeo: GeoCore | null = null;
   private state: State = 'menu';
@@ -69,27 +87,40 @@ class Game {
   private lastClick = { x: -99, y: -99, t: 0, i: 0 };
   private autosave = 0;
   private disambig = div('disambig hidden');
-  private api: GameApi;
-  private menu: MainMenu;
-  private settingsPanel: SettingsPanel;
-  private saveLoad: SaveLoadPanel;
-  private pause: PauseMenu;
-  private hud: HudOverlay;
-  private info: InfoBoxPanel;
-  private counters: MapCounters;
-  private formation: ArmyFormationModal;
-  private council: WarCouncilModal;
-  private diplo: DiplomacyGovernanceModal;
-  private sandbox: SandboxDrawer;
-  private timelapse: TimelapsePlayer;
+  private api!: GameApi;
+  private menu!: MainMenu;
+  private settingsPanel!: SettingsPanel;
+  private saveLoad!: SaveLoadPanel;
+  private pause!: PauseMenu;
+  private hud!: HudOverlay;
+  private info!: InfoBoxPanel;
+  private counters!: MapCounters;
+  private formation!: ArmyFormationModal;
+  private council!: WarCouncilModal;
+  private diplo!: DiplomacyGovernanceModal;
+  private sandbox!: SandboxDrawer;
+  private timelapse!: TimelapsePlayer;
   private cleanup: (() => void)[] = [];
 
   constructor(container: HTMLElement) {
+    try {
+      this.boot(container);
+    } catch (e) {
+      // A half-built shell is worse than no shell: it leaves a canvas, a render loop and an audio
+      // context behind while the player sees nothing. Tear down whatever was created, then rethrow.
+      this.dispose();
+      throw e;
+    }
+  }
+
+  private boot(container: HTMLElement): void {
     this.settings = this.saves.loadSettings();
     setLanguage(this.settings.language);
     container.append(this.host);
     this.host.append(this.sceneHost, this.ui);
     this.applyUiScale();
+    // A machine without WebGL must not end up as a blank page: the constructor throws a typed
+    // RenderInitError, the host turns it into a readable message, and nothing else boots.
     this.scene = new SceneManager(this.sceneHost, this.settings);
     const self = this;
     this.api = {
@@ -162,6 +193,18 @@ class Game {
     this.ui.append(this.disambig);
     this.scene.onFrame = (dt) => this.onFrame(dt);
     this.scene.onTier = (tier) => this.hud.setTier(tier);
+    // Rendering is the layer that can break at runtime on a machine that started fine (driver reset,
+    // GPU process crash, context loss). Report it once, on screen, instead of freezing silently.
+    this.scene.onFrameError = (e) => {
+      if (!this.frameFailureShown) {
+        this.frameFailureShown = true;
+        const box = div('scene-error');
+        box.append(span('', t('render.stalled')));
+        this.ui.append(box);
+        window.setTimeout(() => box.remove(), 9000);
+      }
+      console.error('[render]', e);
+    };
     this.counters.onClickPick = (e) => this.handleClick(e);
     this.bindInput();
     this.applySettings(this.settings);
@@ -182,11 +225,16 @@ class Game {
     }
   }
 
+  /** Idempotent: safe to call after a failed boot and twice (React StrictMode mounts twice). */
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     window.clearInterval(this.autosave);
     this.cleanup.forEach((f) => f());
+    this.cleanup = [];
     this.worker?.terminate();
-    this.scene.dispose();
+    this.worker = null;
+    if (this.scene) this.scene.dispose();
     this.sound.dispose();
     this.host.remove();
   }
