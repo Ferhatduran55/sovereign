@@ -42,6 +42,8 @@ export class Pathfinder {
   private parent: Int32Array;
   private stamp = 0;
   private heap = new MinHeap();
+  /** union-find over walkable nav nodes per traversal key — lets findPath reject unreachable goals in O(1) */
+  private compCache = new Map<string, { v: number; comp: Int32Array }>();
 
   constructor(hf: TerrainHeightfield) {
     const N = this.n;
@@ -232,6 +234,47 @@ export class Pathfinder {
     return (sum / (steps + 1)) * len * NAV_CELL;
   }
 
+  /**
+   * Connected components of walkable nodes for a cost grid.
+   * The terrain blocks whole valleys off in practice, so an A* that explores a continent and then
+   * gives up costs ~18 ms; a component check rejects those goals in O(1) without changing results.
+   */
+  private components(key: string, costs: Float32Array): Int32Array {
+    const hit = this.compCache.get(key);
+    if (hit && hit.v === this.version) return hit.comp;
+    const N = this.n;
+    const len = N * N;
+    const comp = hit ? hit.comp : new Int32Array(len);
+    comp.fill(-1);
+    const stack = new Int32Array(len);
+    let next = 0;
+    for (let start = 0; start < len; start++) {
+      if (comp[start] !== -1 || costs[start]! >= BLOCK) continue;
+      const id = next++;
+      let sp = 0;
+      stack[sp++] = start;
+      comp[start] = id;
+      while (sp > 0) {
+        const cur = stack[--sp]!;
+        const ci = cur % N;
+        const cj = (cur / N) | 0;
+        for (let k = 0; k < 8; k++) {
+          const ni = ci + DX[k]!;
+          const nj = cj + DY[k]!;
+          if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue;
+          const nk = nj * N + ni;
+          if (comp[nk] !== -1 || costs[nk]! >= BLOCK) continue;
+          // diagonal moves need both orthogonal neighbours open, exactly like findPath
+          if (DX[k] !== 0 && DY[k] !== 0 && (costs[cj * N + ni]! >= BLOCK || costs[nj * N + ci]! >= BLOCK)) continue;
+          comp[nk] = id;
+          stack[sp++] = nk;
+        }
+      }
+    }
+    this.compCache.set(key, { v: this.version, comp });
+    return comp;
+  }
+
   findPath(from: Vec2, to: Vec2, o: PathOptions = {}): Vec2[] | null {
     const season = o.season ?? 'summer';
     const costs = this.costs(season, !!o.buildRoad);
@@ -239,6 +282,8 @@ export class Pathfinder {
     const s = this.nearestWalkable(from.x, from.z, costs);
     const e = this.nearestWalkable(to.x, to.z, costs);
     if (s < 0 || e < 0) return null;
+    const comp = this.components(`${season}|${o.buildRoad ? 1 : 0}`, costs);
+    if (comp[s] !== comp[e]) return null;
     const N = this.n;
     const anyAngle = o.anyAngle !== false;
     this.stamp++;
