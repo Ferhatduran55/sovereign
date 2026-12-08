@@ -6,6 +6,13 @@ export const HF_CELL = WORLD_SIZE / (HF_N - 1);
 export const NAV_N = 161;
 export const NAV_CELL = WORLD_SIZE / (NAV_N - 1);
 export const SEA_LEVEL = 0;
+/**
+ * Army movement limits. One source of truth: the pathfinder blocks a step above these and the world
+ * generator refuses to put a seat above them, because a province seat inside a peak is a province no
+ * army can ever stand in. `MAX_FORD_*` is the slope a river bank must stay under to be a usable ford.
+ */
+export const MARCH_MAX_SLOPE = 1.05;
+export const MARCH_MAX_HEIGHT = 70;
 export const RASTER_N = 1024;
 export const TICKS_PER_DAY = 10;
 export const DAYS_PER_MONTH = 30;
