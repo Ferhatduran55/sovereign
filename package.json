@@ -16,7 +16,9 @@
     "reloadprobe": "tsx scripts/reloadprobe.ts",
     "migrateprobe": "tsx scripts/migrateprobe.ts",
     "hotkeyprobe": "tsx scripts/hotkeyprobe.ts",
-    "verify": "bash scripts/verify.sh"
+    "verify": "bash scripts/verify.sh",
+    "bootcheck": "bash -c \"for m in ok null throw stall; do npx tsx scripts/smoke/boot.ts $m || exit 1; done\"",
+    "frameloop": "tsx scripts/smoke/frameloop.ts"
   },
   "dependencies": {
     "clsx": "2.1.1",
@@ -34,10 +36,11 @@
     "@types/react-dom": "19.2.3",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "5.1.1",
+    "jsdom": "^25.0.1",
     "tailwindcss": "4.1.17",
+    "tsx": "^4.23.15",
     "typescript": "5.9.3",
     "vite": "7.3.7",
-    "vite-plugin-singlefile": "2.3.0",
-    "tsx": "^4.23.15"
+    "vite-plugin-singlefile": "2.3.0"
   }
 }

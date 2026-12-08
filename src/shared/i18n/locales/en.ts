@@ -2,6 +2,17 @@
 export const en = {
   'app.title': 'Project Sovereign',
   'app.tagline': 'Grand strategy & real-time tactics',
+  'fatal.webgl.title': 'The map cannot be drawn on this device',
+  'fatal.webgl.body':
+    'Project Sovereign needs WebGL to render the map, and the browser could not create a WebGL context. Hardware acceleration is usually turned off, or the graphics driver blocklisted the browser.',
+  'fatal.webgl.hint':
+    'Enable hardware acceleration in the browser settings (or update the graphics driver), then reload this page. Firefox and Chrome on the same machine can differ, so trying the other browser also helps.',
+  'fatal.webgl.retry': 'Reload the page',
+  'fatal.webgl.details': 'Technical detail',
+  'fatal.generic.title': 'The game could not start',
+  'fatal.generic.body': 'Something went wrong while the game was starting up, so nothing was drawn. Reloading usually fixes it.',
+  'fatal.generic.retry': 'Reload the page',
+  'render.stalled': 'The 3D view stopped responding — if the map is frozen, reload the page.',
   'common.back': 'Back',
   'common.close': 'Close',
   'loading.title': 'Forging the realm…',

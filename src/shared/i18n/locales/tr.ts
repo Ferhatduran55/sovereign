@@ -4,6 +4,17 @@ import type { TKey } from './en';
 export const tr: Record<TKey, string> = {
   'app.title': 'Proje Egemen',
   'app.tagline': 'Büyük strateji ve gerçek zamanlı taktik',
+  'fatal.webgl.title': 'Harita bu cihazda çizilemiyor',
+  'fatal.webgl.body':
+    'Project Sovereign haritayı çizmek için WebGL kullanıyor, ancak tarayıcı bir WebGL bağlamı oluşturamadı. Bunun nedeni genellikle donanım hızlandırmanın kapalı olması ya da ekran kartı sürücüsünün tarayıcıyı engellemesidir.',
+  'fatal.webgl.hint':
+    'Tarayıcı ayarlarından donanım hızlandırmayı açın (veya ekran kartı sürücünüzü güncelleyin) ve sayfayı yenileyin. Aynı makinede Firefox ile Chrome farklı davranabilir, diğer tarayıcıyı denemek de işe yarar.',
+  'fatal.webgl.retry': 'Sayfayı yenile',
+  'fatal.webgl.details': 'Teknik ayrıntı',
+  'fatal.generic.title': 'Oyun başlatılamadı',
+  'fatal.generic.body': 'Oyun açılırken bir hata oluştu ve hiçbir şey çizilemedi. Sayfayı yenilemek sorunu genellikle çözer.',
+  'fatal.generic.retry': 'Sayfayı yenile',
+  'render.stalled': '3B görünüm yanıt vermiyor — harita donduysa sayfayı yenileyin.',
   'common.back': 'Geri',
   'common.close': 'Kapat',
   'loading.title': 'Hanedanlık dövülüyor…',

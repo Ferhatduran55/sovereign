@@ -25,6 +25,9 @@ import { FogGrid, createTerrainMaterial, makeDataTexture } from './TerrainShader
 import type { MapMode, TerrainTextures } from './TerrainShader';
 import { buildDataTexture, buildHullGeometry, buildLabelMesh, buildRiverGeometry, buildRoadGeometry, buildSeaGeometry, buildTerrainGeometry, createHullMaterial, createRoadMaterial, scatterTrees } from './TerrainMeshBuilder';
 import type { LabelMeshResult } from './TerrainMeshBuilder';
+import { attempt } from '../../shared/util/resilience';
+import { FrameLoop } from './FrameLoop';
+import { RenderInitError } from './RenderInitError';
 import { WaterAndWeather } from './WaterAndWeather';
 
 export interface PickHit {
@@ -105,6 +108,9 @@ const tmpN = { x: 0, y: 1, z: 0 };
 const tmpC = new THREE.Color();
 const CAP = 2200;
 
+// re-exported so existing imports from this module keep working
+export { RenderInitError } from './RenderInitError';
+
 function layoutFor(a: Army): Fig[] {
   const total = armyTotal(a);
   const F = clamp(Math.round(5 + Math.sqrt(total) * 0.38), 6, 30);
@@ -153,7 +159,7 @@ export class SceneManager {
 
   private container: HTMLElement;
   private settings: SettingsConfig;
-  private raf = 0;
+  private loop: FrameLoop;
   private lastT = 0;
   private time = 0;
   private resizeObs: ResizeObserver;
@@ -216,6 +222,9 @@ export class SceneManager {
   private nightLight = new THREE.PointLight(0xffa44a, 0, 140, 1.4);
   private dynRoadCount = 0;
   private dynBridgeCount = 0;
+  /** Invoked at most twice per failure (first error, then "loop stopped"). */
+  onFrameError?: (e: unknown) => void;
+  private disposed = false;
   dayTime = 0.32;
   nightAmount = 0;
   focusCity = -1;
@@ -223,7 +232,14 @@ export class SceneManager {
   constructor(container: HTMLElement, settings: SettingsConfig) {
     this.container = container;
     this.settings = settings;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // The renderer is the one place where this layer can fail for reasons the player cannot fix
+    // in-game (no WebGL: disabled hardware acceleration, blocklisted driver, remote desktop, …).
+    // Throw a typed error so the host can show a readable screen instead of a blank canvas.
+    try {
+      this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch (e) {
+      throw new RenderInitError('webgl', e);
+    }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.className = 'game-canvas';
     this.renderer.domElement.style.touchAction = 'none';
@@ -307,7 +323,14 @@ export class SceneManager {
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
     this.resize();
-    this.raf = requestAnimationFrame((t) => this.frame(t));
+    this.loop = new FrameLoop({
+      step: (nowMs) => this.step(nowMs),
+      onError: (e) => {
+        console.error('[render]', e);
+        this.onFrameError?.(e);
+      },
+    });
+    this.loop.start();
   }
 
   /* ------------------------------------------------------------ settings & sizing */
@@ -315,7 +338,7 @@ export class SceneManager {
     this.settings = s;
     this.renderer.setPixelRatio(clamp(s.pixelRatio * Math.min(window.devicePixelRatio, 2), 0.5, 2.5));
     this.renderer.shadowMap.enabled = s.shadows;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.sun.castShadow = s.shadows;
     this.minFrame = s.fpsCap > 0 ? 1000 / s.fpsCap - 1 : 0;
     this.controller.sensitivity = s.camSensitivity;
@@ -531,11 +554,14 @@ export class SceneManager {
   }
 
   private disposeWorld(): void {
+    // Every dispose() call here reaches the GPU driver. When the context is already dead — which is
+    // exactly when teardown matters most (a lost device, a driver reset) — those calls throw and the
+    // rest of the teardown is skipped, leaking the scene, the worker and the DOM. Swallow per item.
     const rm = (o: THREE.Object3D | null): void => {
       if (!o) return;
       this.scene.remove(o);
       const m = o as THREE.Mesh;
-      if (m.geometry && !this.assetGeo(m.geometry)) m.geometry.dispose();
+      if (m.geometry && !this.assetGeo(m.geometry)) attempt(() => m.geometry.dispose());
     };
     rm(this.terrainMesh);
     rm(this.roadMesh);
@@ -981,8 +1007,9 @@ export class SceneManager {
   }
 
   /* ------------------------------------------------------------ frame */
-  private frame(nowMs: number): void {
-    this.raf = requestAnimationFrame((t) => this.frame(t));
+  /** One animation step, driven by `FrameLoop` (which contains exceptions and rate limiting). */
+  private step(nowMs: number): void {
+    if (this.disposed) return;
     if (this.minFrame > 0 && nowMs - this.lastRender < this.minFrame) return;
     this.lastRender = nowMs;
     const dt = Math.min(0.1, (nowMs - this.lastT) / 1000 || 0.016);
@@ -1401,19 +1428,22 @@ export class SceneManager {
   }
 
   /* ------------------------------------------------------------ cleanup */
+  /** Idempotent and safe to call after a GPU failure: no step may prevent the next one. */
   dispose(): void {
-    cancelAnimationFrame(this.raf);
-    this.resizeObs.disconnect();
-    this.controller.dispose();
-    this.disposeWorld();
-    this.treeMat.dispose();
-    this.raftGeo.dispose();
-    this.raftMat.dispose();
-    this.torchGeo.dispose();
-    this.torchMat.dispose();
-    this.weather.dispose();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
+    if (this.disposed) return;
+    this.disposed = true;
+    attempt(() => this.loop?.stop());
+    attempt(() => this.resizeObs.disconnect());
+    attempt(() => this.controller.dispose());
+    attempt(() => this.disposeWorld());
+    attempt(() => this.treeMat.dispose());
+    attempt(() => this.raftGeo.dispose());
+    attempt(() => this.raftMat.dispose());
+    attempt(() => this.torchGeo.dispose());
+    attempt(() => this.torchMat.dispose());
+    attempt(() => this.weather.dispose());
+    attempt(() => this.renderer.dispose());
+    attempt(() => this.renderer.domElement.remove());
   }
 }
 
