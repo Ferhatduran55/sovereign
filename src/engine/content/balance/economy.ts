@@ -165,7 +165,9 @@ export const ECONOMY_BALANCE: EconomyBalance = {
   popDevastationLoss: 0.4,
   popMin: 50,
   manpowerPerPop: 0.03,
-  manpowerReplenishRate: 0.045,
+  // Phase 3.8: 4.5%/month could not refill a realm that fights two wars in a row (manpower sat at
+  // 4-8% of max for years). 7% still takes ~14 months to refill from zero.
+  manpowerReplenishRate: 0.07,
   bankruptStabilityLoss: 4,
   bankruptMoraleLoss: 0.05,
   bankruptGoldFloor: -600,

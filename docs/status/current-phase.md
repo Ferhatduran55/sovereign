@@ -111,4 +111,5 @@ Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
 | 3.3 Kuşatma döngüsü | ✅ | 30 yılda ownerChanges 0→58, tamamlanan kuşatma 0→15; isyancı bastırma eklendi |
 | 3.4 Zafer koşulları | ✅ | throne y5 bedava → y15.5 (özgür şehir + 15 yıl), sovereignty y19 → y32.7 (liderlik şartı), conquest ölçülebilir |
 | 3.5 Divan + HUD diff | ✅ | AI divanı açıyor (vergi/bina/asker), asker arzı manpower'a bağlandı (59.5k→23.1k), HUD 4 Hz tam rebuild → diff patch |
-| 3.6/3.7 Barış toparlanması | ✅ | barışta yıkım/huzursuzluk düşer, refah ve manpower döner; isyancı 8→2, unrest 3.0 |
+| 3.6/3.7 Barış toparlanması | ✅ | barışta yıkım/huzursuzluk düşer, refah ve manpower döner |
+| 3.8/3.9 Tempo | ✅ | ateşkes 1080→360 gün, manpower dolumu %4.5→%7; muharebe 6→115, manpower 4-8%→%60-90 |

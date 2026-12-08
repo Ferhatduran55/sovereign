@@ -107,11 +107,13 @@ export interface AiBalance {
   /** think interval range in ticks */
   readonly thinkTicksMin: number;
   readonly thinkTicksMax: number;
+  /** truce length after peace (days) — a short truce keeps the world moving (Phase 3.8) */
+  readonly truceDays: number;
 }
 
 export const AI_BALANCE: AiBalance = {
-  warGraceDays: 60,
-  warChanceBase: 0.1,
+  warGraceDays: 45,
+  warChanceBase: 0.14,
   warChancePerAggression: 0.14,
   playerGraceDays: 150,
   attackRatioDefault: 1,
@@ -159,6 +161,7 @@ export const AI_BALANCE: AiBalance = {
   investMinGold: 350,
   investChance: 0.4,
   offerChance: 0.12,
+  truceDays: 360,
   thinkTicksMin: 40,
   thinkTicksMax: 90,
 };
