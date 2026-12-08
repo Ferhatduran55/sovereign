@@ -42,6 +42,10 @@ if [ -d src/shared ]; then
   [ -n "$hits" ] && viol "shared-direction" "src/shared (must not import engine/ui/render)" "$hits"
   hits=$(grep -rn "\bdocument\.\|\bwindow\.\|from 'react'" src/shared --include=*.ts 2>/dev/null || true)
   [ -n "$hits" ] && viol "shared-purity" "src/shared" "$hits"
+  # the type layer must not depend on the content layer (that dependency is what the Phase 2.9
+  # shims existed for): types describe shapes, data owns the definitions
+  hits=$(grep -rn "from '\.\./\.\./data/\|from '@data/" src/shared/types --include=*.ts 2>/dev/null || true)
+  [ -n "$hits" ] && viol "shared-types-content" "src/shared/types (must not import src/data)" "$hits"
 fi
 
 # ---------------------------------------------------------------- data layer

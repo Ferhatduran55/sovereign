@@ -1,7 +1,8 @@
 /** Bottom-left contextual inspection card (Province / City / Army / Siege / Battle / Courier) + RoK-style city interior actions. */
 import { UNIT_TYPES } from '../shared/types/entities';
 import type { Army, OrderKind } from '../shared/types/entities';
-import { BUILDINGS, MAX_BUILDING_LEVEL } from '../shared/types/world';
+import { MAX_BUILDING_LEVEL } from '../shared/types/world';
+import { BUILDING_IDS as BUILDINGS } from '../data/buildings';
 import type { BuildingId } from '../shared/types/world';
 import { onLanguageChange, t, tt } from '../shared/i18n';
 import { crestDataUrl } from '../render/assets/AssetFactory';

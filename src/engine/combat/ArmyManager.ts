@@ -1,6 +1,6 @@
 /** Multi-army management: orders, free-form movement, corps, merge/split, Bannerlord-style assembly & autonomous stances. */
 import type { Army, ArmyOrder, BattleLine, OrderKind, PresetId, RouteMode, Stance, UnitType } from '../../shared/types/entities';
-import { aggregateEdicts } from '../../shared/types/diplomacy';
+import { aggregateEdicts } from '../../data/edicts';
 import { TICKS_PER_DAY } from '../../shared/types/world';
 import type { Vec2 } from '../../shared/types/world';
 import { clamp } from '../../shared/util/math';

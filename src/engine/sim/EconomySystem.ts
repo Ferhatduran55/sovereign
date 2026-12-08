@@ -1,9 +1,11 @@
 /** Cumulative tax pool economy: prosperity pools, diminishing returns, regeneration and multi-actor investments. */
-import { aggregateEdicts } from '../../shared/types/diplomacy';
-import { BUILDINGS, MAX_BUILDING_LEVEL } from '../../shared/types/world';
+import { aggregateEdicts } from '../../data/edicts';
+import { MAX_BUILDING_LEVEL } from '../../shared/types/world';
+import { BUILDING_IDS as BUILDINGS } from '../../data/buildings';
 import type { BuildingId, ProvinceState } from '../../shared/types/world';
 import { clamp } from '../../shared/util/math';
-import { CULTURE_PROFILE, UNIT_STATS } from '../combat/ArmyTemplate';
+import { CULTURE_BY_ID as CULTURE_PROFILE } from '../../data/cultures';
+import { UNIT_BY_ID as UNIT_STATS } from '../../data/units';
 import { atWar, emit } from './WorldState';
 import type { SimContext } from './WorldState';
 import { ECONOMY_BALANCE as E } from '../content/balance/economy';

@@ -4,27 +4,14 @@ import type { CultureId } from '../../shared/types/world';
 
 import { CULTURE_BY_ID } from '../../data/cultures';
 import { UNIT_BY_ID } from '../../data/units';
-import type { UnitDef } from '../../data/units';
-import type { CultureDef } from '../../data/cultures';
 
-/**
- * @deprecated Use `UnitDef` from `data/units.ts`. Kept as a shim until Phase 2.9 (ADR-0003).
- */
-export type UnitStats = UnitDef;
-/** @deprecated Use `CultureDef` from `data/cultures.ts`. Shim until Phase 2.9. */
-export type CultureProfile = CultureDef;
-
-/** @deprecated Import from `data/units.ts` (`UNIT_BY_ID`). Shim until Phase 2.9. */
-export const UNIT_STATS: Record<UnitType, UnitDef> = UNIT_BY_ID;
-/** @deprecated Import from `data/cultures.ts` (`CULTURE_BY_ID`). Shim until Phase 2.9. */
-export const CULTURE_PROFILE: Record<CultureId, CultureDef> = CULTURE_BY_ID;
 
 export function emptyOrder(): ArmyOrder {
   return { kind: 'none', province: -1, entity: -1, ax: 0, az: 0 };
 }
 
 export function recruitCost(type: UnitType, count: number): { gold: number; manpower: number } {
-  return { gold: Math.ceil((UNIT_STATS[type].cost * count) / 100), manpower: count };
+  return { gold: Math.ceil((UNIT_BY_ID[type].cost * count) / 100), manpower: count };
 }
 
 export function armyTotal(a: Pick<Army, 'slots'>): number {
@@ -35,7 +22,7 @@ export function armyTotal(a: Pick<Army, 'slots'>): number {
 
 export function armyPower(a: Pick<Army, 'slots'>): number {
   let n = 0;
-  for (const s of a.slots) n += s.count * ((UNIT_STATS[s.type].attack + UNIT_STATS[s.type].defense) / 2) * (1 + s.xp * 0.3);
+  for (const s of a.slots) n += s.count * ((UNIT_BY_ID[s.type].attack + UNIT_BY_ID[s.type].defense) / 2) * (1 + s.xp * 0.3);
   return n;
 }
 
@@ -44,15 +31,15 @@ export function armyRecon(a: Pick<Army, 'slots'>): number {
   let n = 0;
   for (const s of a.slots) {
     n += s.count;
-    r += s.count * UNIT_STATS[s.type].recon * (s.line === 'vanguard' ? 2 : 1);
+    r += s.count * UNIT_BY_ID[s.type].recon * (s.line === 'vanguard' ? 2 : 1);
   }
   return n > 0 ? Math.min(1.5, r / n) : 0;
 }
 
 export function armySpeed(a: Pick<Army, 'slots'>, culture: CultureId): number {
   let slow = 9;
-  for (const s of a.slots) if (s.count > 0) slow = Math.min(slow, UNIT_STATS[s.type].speed);
-  return (slow === 9 ? 1 : slow) * CULTURE_PROFILE[culture].speedMul;
+  for (const s of a.slots) if (s.count > 0) slow = Math.min(slow, UNIT_BY_ID[s.type].speed);
+  return (slow === 9 ? 1 : slow) * CULTURE_BY_ID[culture].speedMul;
 }
 
 export function dominantUnit(a: Pick<Army, 'slots'>): UnitType {
@@ -91,7 +78,7 @@ export function applyPreset(slots: UnitSlot[], preset: PresetId): void {
         s.line = t === 'siege' || t === 'archer' ? 'rear' : t === 'spear' ? (flip++ % 2 ? 'left' : 'right') : t === 'cavalry' || t === 'horseArcher' ? 'vanguard' : 'center';
         break;
       default:
-        s.line = UNIT_STATS[t].line === 'left' ? (flip++ % 2 ? 'left' : 'right') : UNIT_STATS[t].line;
+        s.line = UNIT_BY_ID[t].line === 'left' ? (flip++ % 2 ? 'left' : 'right') : UNIT_BY_ID[t].line;
     }
   }
 }
@@ -99,7 +86,7 @@ export function applyPreset(slots: UnitSlot[], preset: PresetId): void {
 /** One-click auto-balance: ~40% center, flanks >= 18% each, rear for ranged. */
 export function autoBalance(slots: UnitSlot[]): void {
   applyPreset(slots, 'balanced');
-  const front = slots.filter((s) => s.line !== 'rear' && s.line !== 'vanguard' && !UNIT_STATS[s.type].siege);
+  const front = slots.filter((s) => s.line !== 'rear' && s.line !== 'vanguard' && !UNIT_BY_ID[s.type].siege);
   const total = Math.max(1, front.reduce((a, s) => a + s.count, 0));
   const sum = (line: BattleLine): number => slots.filter((s) => s.line === line).reduce((a, s) => a + s.count, 0);
   for (let guard = 0; guard < 12; guard++) {
@@ -116,13 +103,13 @@ export function autoBalance(slots: UnitSlot[]): void {
 }
 
 export function makeSlots(culture: CultureId, scale: number, nextId: () => number, only?: UnitType[]): UnitSlot[] {
-  const prof = CULTURE_PROFILE[culture];
+  const prof = CULTURE_BY_ID[culture];
   const out: UnitSlot[] = [];
   (Object.keys(prof.roster) as UnitType[]).forEach((type) => {
     if (only && !only.includes(type)) return;
     const n = Math.round(prof.roster[type] * scale);
     if (n <= 0) return;
-    out.push({ id: nextId(), type, count: n, maxCount: n, line: UNIT_STATS[type].line, xp: 0.1 });
+    out.push({ id: nextId(), type, count: n, maxCount: n, line: UNIT_BY_ID[type].line, xp: 0.1 });
   });
   applyPreset(out, 'balanced');
   return out;

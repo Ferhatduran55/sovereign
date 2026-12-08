@@ -1,5 +1,5 @@
 /** War Council (Kurultay): contextual doctrines with live modifiers, uncertainty ranges and risk rolls. */
-import { DOCTRINES_BY_CONTEXT } from '../../shared/types/diplomacy';
+import { DOCTRINES_BY_CONTEXT } from '../../data/doctrines';
 import type { CouncilContext, CouncilModifier, CouncilOption, CouncilSession, DoctrineId } from '../../shared/types/diplomacy';
 import { clamp } from '../../shared/util/math';
 import { regionIndex } from '../sim/SupplySystem';

@@ -1,7 +1,7 @@
 /** AI kingdoms: war declarations, campaign planning, assembly, recruitment, investment, edicts and diplomacy. */
 import type { Army } from '../../shared/types/entities';
 import type { PeaceTerms } from '../../shared/types/diplomacy';
-import { BUILDINGS } from '../../shared/types/world';
+import { BUILDING_IDS as BUILDINGS } from '../../data/buildings';
 import type { BuildingId, Realm } from '../../shared/types/world';
 import { raiseArmy, recruitUnits, setOrder, summonArmies, orderMove } from '../combat/ArmyManager';
 import { armyPower, armyTotal } from '../combat/ArmyTemplate';

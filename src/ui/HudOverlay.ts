@@ -2,7 +2,8 @@
 import { COURIER_PAYLOADS, ORDER_KINDS, UNIT_TYPES } from '../shared/types/entities';
 import type { CourierPayload, CourierTask, OrderKind, RouteMode, UnitType } from '../shared/types/entities';
 import type { EventLogEntry } from '../shared/types/events';
-import { BUILDINGS, SEASONS, START_YEAR, WEATHER_GRID, WORLD_SIZE } from '../shared/types/world';
+import { SEASONS, START_YEAR, WEATHER_GRID, WORLD_SIZE } from '../shared/types/world';
+import { BUILDING_IDS as BUILDINGS } from '../data/buildings';
 import type { BuildingId, Realm, Season } from '../shared/types/world';
 import { formatDate, onLanguageChange, t, tt } from '../shared/i18n';
 import { crestDataUrl } from '../render/assets/AssetFactory';
