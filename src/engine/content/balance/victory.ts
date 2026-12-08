@@ -33,7 +33,7 @@ export const VICTORY_BALANCE: VictoryBalance = {
   throneHoldYears: 15,
   sovereigntyScoreShare: 0.6,
   sovereigntyYearLimit: 150,
-  sovereigntyChaserShare: 0.6,
+  sovereigntyChaserShare: 0.7,
   scoreProvinceBase: 10,
   scorePerCity: 40,
   scorePerCastle: 15,

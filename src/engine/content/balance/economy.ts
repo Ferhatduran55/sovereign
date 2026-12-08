@@ -62,6 +62,18 @@ export interface EconomyBalance {
   /** daily decay */
   readonly heatDailyDecay: number;
   readonly devastationDailyDecay: number;
+  /**
+   * Post-war recovery (Phase 3.6). Long wars left unrest and devastation that decayed slower than
+   * they were created, so the world drifted into a permanently ruined state (prosperity 55 -> 37
+   * over 30 years). Peace now heals faster and standing armies stop draining manpower.
+   */
+  readonly peaceDevastationDecay: number;
+  readonly peaceUnrestDecay: number;
+  readonly peaceProsperityBonus: number;
+  /** manpower regains this share of its max per day while at peace */
+  readonly peaceManpowerRegen: number;
+  /** how long after a war ends the realm still counts as "recovering" (days) */
+  readonly peaceRecoveryDays: number;
   readonly tradeFlowDailyDecay: number;
   /** population daily drift towards cap */
   readonly popDrift: number;
@@ -143,6 +155,11 @@ export const ECONOMY_BALANCE: EconomyBalance = {
   regenOccupiedMul: 0.25,
   heatDailyDecay: 1.2,
   devastationDailyDecay: 0.15,
+  peaceDevastationDecay: 0.2,
+  peaceUnrestDecay: 0.35,
+  peaceProsperityBonus: 0.15,
+  peaceManpowerRegen: 0.004,
+  peaceRecoveryDays: 365,
   tradeFlowDailyDecay: 0.99,
   popDrift: 0.0015,
   popDevastationLoss: 0.4,

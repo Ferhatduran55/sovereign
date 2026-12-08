@@ -132,7 +132,13 @@ export function dailyEconomy(ctx: SimContext): void {
       (fx ? fx.prosperityRegen : 0);
     p.prosperity = clamp(p.prosperity + regen - p.devastation * 0.01, 0, cap);
     p.taxHeat = Math.max(0, p.taxHeat - E.heatDailyDecay);
-    p.devastation = Math.max(0, p.devastation - E.devastationDailyDecay);
+    // peacetime heals faster than war damages (Phase 3.6)
+    const recovering = !!realm && !w.diplomacy.wars.some((wr) => wr.attackers.includes(realm.id) || wr.defenders.includes(realm.id));
+    p.devastation = Math.max(0, p.devastation - (recovering ? E.peaceDevastationDecay : E.devastationDailyDecay));
+    if (recovering) {
+      p.unrest = Math.max(0, p.unrest - E.peaceUnrestDecay);
+      p.prosperity = clamp(p.prosperity + E.peaceProsperityBonus, 0, cap);
+    }
     p.tradeFlow = Math.max(0, p.tradeFlow * E.tradeFlowDailyDecay);
     const pc = popCap(ctx, p);
     p.population = Math.max(E.popMin, Math.round(p.population + (pc - p.population) * E.popDrift - p.devastation * E.popDevastationLoss));
