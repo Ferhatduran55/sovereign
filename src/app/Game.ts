@@ -12,8 +12,10 @@ import type { SfxName } from '../render/audio/SoundEngine';
 import { fromPacket, generateWorld } from '../engine/map/WorldGenerator';
 import type { GeoCore } from '../engine/map/WorldGenerator';
 import { ClientWorld } from '../engine/bridge/ClientWorld';
-import { resolveHotkey } from '../app/hotkeys';
-import type { HotkeyResult } from '../app/hotkeys';
+import { NO_SELECTION, ownArmyIds, pruneSelection, resolveArmySelection, resolveEntitySelection, resolveProvinceSelection } from './input/selection';
+import type { SelectionWorld } from './input/selection';
+import { resolveHotkey } from './hotkeys';
+import type { HotkeyResult } from './hotkeys';
 import { RenderInitError, SceneManager } from '../render/scene/SceneManager';
 import type { PickHit } from '../render/scene/SceneManager';
 import { hashString } from '../shared/util/math';
@@ -414,41 +416,42 @@ class Game {
   }
 
   /* ------------------------------------------------------------ selection */
-  private mutateSel(kind: Selection['kind'], armies: number[], province: number, id: number): void {
-    this.sel.kind = kind;
-    this.sel.armies = armies;
-    this.sel.province = province;
-    this.sel.id = id;
-    this.scene.selectedArmies = new Set(armies);
-    this.scene.selectedProvince = province;
+  /** Apply a rule result (see app/input/selection.ts) to the mirror, the scene and the UI. */
+  private applySelection(next: Selection): void {
+    if (next === this.sel) return;
+    this.sel.kind = next.kind;
+    this.sel.armies = [...next.armies];
+    this.sel.province = next.province;
+    this.sel.id = next.id;
+    this.scene.selectedArmies = new Set(next.armies);
+    this.scene.selectedProvince = next.province;
     this.notify();
     this.info.refresh();
   }
 
+  /** What the selection rules may read: existence + ownership, nothing else. */
+  private selectionWorld(): SelectionWorld {
+    return { playerRealm: this.cw.playerRealm, armies: this.cw.armies, battles: this.cw.battles, sieges: this.cw.sieges, couriers: this.cw.couriers };
+  }
+
   private selectArmies(ids: number[], additive = false): void {
-    const list = additive && this.sel.kind === 'armies' ? [...new Set([...this.sel.armies, ...ids])] : ids;
-    const valid = list.filter((i) => this.cw.armies.has(i));
-    if (valid.length === 0) return this.clearSelection();
-    const mine = valid.filter((i) => this.cw.armies.get(i)!.owner === this.cw.playerRealm);
-    this.mutateSel('armies', mine.length ? mine : [valid[0]!], -1, -1);
-    this.sfx('click');
+    const next = resolveArmySelection(this.selectionWorld(), this.sel, ids, additive);
+    this.applySelection(next);
+    if (next.kind !== 'none') this.sfx('click');
   }
   private selectProvince(id: number): void {
-    this.mutateSel('province', [], id, -1);
+    this.applySelection(resolveProvinceSelection(id));
     this.sfx('click');
   }
   private selectEntity(kind: 'siege' | 'battle' | 'courier', id: number): void {
-    this.mutateSel(kind, [], -1, id);
+    this.applySelection(resolveEntitySelection(kind, id));
     this.sfx('click');
   }
   private clearSelection(): void {
-    this.mutateSel('none', [], -1, -1);
+    this.applySelection(NO_SELECTION);
   }
   private pruneSelection(): void {
-    if (this.sel.kind === 'armies' && this.sel.armies.some((i) => !this.cw.armies.has(i))) this.selectArmies(this.sel.armies.filter((i) => this.cw.armies.has(i)));
-    else if (this.sel.kind === 'battle' && !this.cw.battles.has(this.sel.id)) this.clearSelection();
-    else if (this.sel.kind === 'siege' && !this.cw.sieges.has(this.sel.id)) this.clearSelection();
-    else if (this.sel.kind === 'courier' && !this.cw.couriers.has(this.sel.id)) this.clearSelection();
+    this.applySelection(pruneSelection(this.selectionWorld(), this.sel));
   }
 
   /* ------------------------------------------------------------ modals */
@@ -631,7 +634,7 @@ class Game {
   /** Right-click: order selected armies to ANY walkable coordinate (shift = queue waypoint). */
   private handleOrder(e: MouseEvent): void {
     const cw = this.cw;
-    const ids = this.sel.kind === 'armies' ? this.sel.armies.filter((i) => cw.armies.get(i)?.owner === cw.playerRealm) : [];
+    const ids = ownArmyIds(this.selectionWorld(), this.sel);
     if (!ids.length) return;
     const hits = this.scene.pick(e.clientX, e.clientY);
     const wars = cw.diplomacy?.wars ?? [];
