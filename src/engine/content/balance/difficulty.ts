@@ -1,9 +1,14 @@
 /**
  * Difficulty profiles (balance). Before Phase 1 difficulty was a single AI treasury multiplier
  * (`DIFF_AI`), which is why easy/normal/brutal produced identical province maps —
- * see docs/oyun-iyilestirme-analizi.md P0-6. Phase 3.1 extends these profiles into AI economy and
- * aggression; Phase 1 only preserves the existing behaviour (all fields except `aiGoldStart`
- * and `aiAggression` are 1.0 = no-op).
+ * see docs/oyun-iyilestirme-analizi.md P0-6.
+ *
+ * Phase 2.10 finishes what Phase 1 started: `aiIncomeMul`, `aiManpowerMul` and `playerUpkeepMul`
+ * were declared but never read, so easy and brutal differed only in the AI's starting treasury.
+ * `aiWarArmyBonus` is still pending (it belongs to the AI army-demand work).
+ *
+ * Multipliers are applied where the value is produced (income projection, manpower ceiling, upkeep),
+ * never as a post-hoc adjustment, so a save keeps a consistent economy across difficulties.
  */
 import type { Difficulty } from '../../../shared/types/config';
 
@@ -25,8 +30,9 @@ export interface DifficultyProfile {
 }
 
 export const DIFFICULTY_PROFILES: Record<Difficulty, DifficultyProfile> = {
-  easy: { aiGoldStart: 0.8, aiAggression: 1, aiIncomeMul: 1, aiManpowerMul: 1, playerUpkeepMul: 1, playerGraceDays: 0, aiWarArmyBonus: 0 },
-  normal: { aiGoldStart: 1, aiAggression: 1, aiIncomeMul: 1, aiManpowerMul: 1, playerUpkeepMul: 1, playerGraceDays: 0, aiWarArmyBonus: 0 },
-  hard: { aiGoldStart: 1.2, aiAggression: 1, aiIncomeMul: 1, aiManpowerMul: 1, playerUpkeepMul: 1, playerGraceDays: 0, aiWarArmyBonus: 0 },
-  brutal: { aiGoldStart: 1.5, aiAggression: 1, aiIncomeMul: 1, aiManpowerMul: 1, playerUpkeepMul: 1, playerGraceDays: 0, aiWarArmyBonus: 0 },
+  // normal is the identity row: every number here is the balance baseline
+  easy: { aiGoldStart: 0.8, aiAggression: 0.75, aiIncomeMul: 0.85, aiManpowerMul: 0.85, playerUpkeepMul: 0.9, playerGraceDays: 240, aiWarArmyBonus: 0 },
+  normal: { aiGoldStart: 1, aiAggression: 1, aiIncomeMul: 1, aiManpowerMul: 1, playerUpkeepMul: 1, playerGraceDays: 150, aiWarArmyBonus: 0 },
+  hard: { aiGoldStart: 1.2, aiAggression: 1.2, aiIncomeMul: 1.15, aiManpowerMul: 1.15, playerUpkeepMul: 1.1, playerGraceDays: 90, aiWarArmyBonus: 1 },
+  brutal: { aiGoldStart: 1.5, aiAggression: 1.45, aiIncomeMul: 1.3, aiManpowerMul: 1.3, playerUpkeepMul: 1.2, playerGraceDays: 45, aiWarArmyBonus: 2 },
 };

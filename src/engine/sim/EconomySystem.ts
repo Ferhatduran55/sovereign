@@ -9,6 +9,7 @@ import { UNIT_BY_ID as UNIT_STATS } from '../../data/units';
 import { atWar, emit } from './WorldState';
 import type { SimContext } from './WorldState';
 import { ECONOMY_BALANCE as E } from '../content/balance/economy';
+import { DIFFICULTY_PROFILES } from '../content/balance/difficulty';
 
 export const buildingCost = (level: number): number => Math.round(E.buildingCostBase * Math.pow(level + 1, E.buildingCostExponent));
 
@@ -98,8 +99,15 @@ export function tryInvest(ctx: SimContext, realmId: number, provId: number, b: B
 
 export function recalcRealms(ctx: SimContext): void {
   const w = ctx.world;
+  // Difficulty is read once per pass, not per province; the identity row (normal) keeps balance.
+  const diff = DIFFICULTY_PROFILES[w.config.difficulty] ?? DIFFICULTY_PROFILES.normal;
   for (const r of w.realms) {
     const fx = aggregateEdicts(r.edicts);
+    // The player is realm 0 by construction (WorldState.create); the AI rows get the AI multipliers.
+    const isPlayer = r.id === 0;
+    const incomeMul = isPlayer ? 1 : diff.aiIncomeMul;
+    const manpowerMul = isPlayer ? 1 : diff.aiManpowerMul;
+    const upkeepMul = isPlayer ? diff.playerUpkeepMul : 1;
     let mp = 0;
     let n = 0;
     let proj = 0;
@@ -108,13 +116,13 @@ export function recalcRealms(ctx: SimContext): void {
       n++;
       if (p.controller === r.id) {
         mp += p.population * E.manpowerPerPop;
-        proj += projectedYield(ctx, p, E.taxFractionAuto);
+        proj += projectedYield(ctx, p, E.taxFractionAuto) * incomeMul;
       }
     }
     r.provinceCount = n;
-    r.manpowerMax = Math.round(mp * CULTURE_PROFILE[r.culture].manpowerMul * (1 + fx.manpowerMul) * w.sandbox.manpowerMul);
+    r.manpowerMax = Math.round(mp * CULTURE_PROFILE[r.culture].manpowerMul * (1 + fx.manpowerMul) * w.sandbox.manpowerMul * manpowerMul);
     r.manpowerRate = Math.round(r.manpowerMax * E.manpowerReplenishRate);
-    r.income = Math.round(proj - upkeepOf(ctx, r.id));
+    r.income = Math.round(proj - upkeepOf(ctx, r.id) * upkeepMul);
     if (r.manpower > r.manpowerMax) r.manpower = r.manpowerMax;
   }
 }
