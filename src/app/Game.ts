@@ -12,6 +12,7 @@ import type { SfxName } from '../render/audio/SoundEngine';
 import { fromPacket, generateWorld } from '../engine/map/WorldGenerator';
 import type { GeoCore } from '../engine/map/WorldGenerator';
 import { ClientWorld } from '../engine/bridge/ClientWorld';
+import { createUiStore } from '../ui/state/uiState';
 import { NO_SELECTION, ownArmyIds, pruneSelection, resolveArmySelection, resolveEntitySelection, resolveProvinceSelection } from './input/selection';
 import type { SelectionWorld } from './input/selection';
 import { resolveHotkey } from './hotkeys';
@@ -90,6 +91,7 @@ class Game {
   private autosave = 0;
   private disambig = div('disambig hidden');
   private api!: GameApi;
+  private uiState = createUiStore();
   private menu!: MainMenu;
   private settingsPanel!: SettingsPanel;
   private saveLoad!: SaveLoadPanel;
@@ -155,6 +157,7 @@ class Game {
       openCouncil: (c, a, tgt) => self.send({ type: 'councilOpen', context: c as CouncilContext, armyId: a, targetId: tgt }),
       setPaused: (p) => self.send({ type: 'setPaused', paused: p }),
       openPause: () => self.openPause(),
+      ui: this.uiState,
     } as GameApi;
     this.saveLoad = new SaveLoadPanel(this.ui, this.saves, {
       requestSave: (name) => this.saveNamed(name),
@@ -265,8 +268,29 @@ class Game {
     this.worker?.postMessage(c);
   }
 
+  /**
+   * The one place that pushes state to the UI (Phase 2.5).
+   *
+   * `listeners` is the legacy coarse channel (`api.subscribe`) kept for panels that genuinely redraw
+   * on any change; `uiState` is the selective channel that the HUD and the panels migrate to. Both are
+   * fed from here so there is exactly one definition of "the world changed".
+   */
   private notify(): void {
+    this.syncUiState();
     this.listeners.forEach((f) => f());
+  }
+
+  /** Mirror the few presentation values the UI needs; the store no-ops when nothing changed. */
+  private syncUiState(): void {
+    this.uiState.set({
+      phase: this.state,
+      realm: this.cw.playerRealm,
+      selection: this.sel,
+      paused: this.cw.paused,
+      speed: this.cw.speed,
+      day: this.cw.day,
+      revision: this.uiState.get().revision + 1,
+    });
   }
 
   /* ------------------------------------------------------------ worker */

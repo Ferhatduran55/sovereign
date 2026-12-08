@@ -8,6 +8,8 @@ import type { GeoCore } from '../engine/map/WorldGenerator';
 import type { ClientWorld } from '../engine/bridge/ClientWorld';
 import type { SceneManager } from '../render/scene/SceneManager';
 import type { SfxName } from '../render/audio/SoundEngine';
+import type { ReadonlyStore } from './state/store';
+import type { UiState } from './state/uiState';
 
 export type SelKind = 'none' | 'province' | 'armies' | 'siege' | 'battle' | 'courier';
 export interface Selection {
@@ -37,6 +39,11 @@ export interface GameApi {
   closeModal(): void;
   focusOn(x: number, z: number, dist?: number): void;
   subscribe(fn: () => void): () => void;
+  /**
+   * Presentation state (Phase 2.5). Panels that used to re-render on every `subscribe` tick now
+   * watch only the slice they draw, via `api.ui.select(...)`.
+   */
+  ui: ReadonlyStore<UiState>;
   openCouncil(context: CouncilContext, armyId: number, targetId: number): void;
   setPaused(p: boolean): void;
   openPause(): void;
