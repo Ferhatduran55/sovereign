@@ -1,0 +1,133 @@
+# AGENTS.md — Project Sovereign
+
+Bu dosya, bu repoda çalışan **her** geliştirici ve AI ajanı için bağlayıcı sözleşmedir.
+Kod yazmadan önce oku; commit atmadan önce §5'i çalıştır.
+
+> Kısa hüküm: **simülasyon deterministik ve katman sınırları kutsaldır.** İkisinden biri
+> bozulursa oyun sessizce farklılaşır ve save/benchmark altyapısı işe yaramaz hale gelir.
+
+---
+
+## 1. Ne bu proje
+
+Tarayıcıda çalışan 3D grand strategy. `three.js` + TypeScript, Vite ile tek dosya bundle.
+Simülasyon **Web Worker'da** 10 TPS (tick/sn) çalışır, oyun durumunun tek sahibidir; ana thread
+yalnızca delta paketlerini uygular ve çizer.
+
+```
+worker (deterministik sim)  ──delta packets──▶  ClientWorld (mirror)  ──▶  render / ui
+        ▲                                                            │
+        └──────────────────── Command ◀──────────────────────────────┘
+```
+
+---
+
+## 2. Katman sınırları (ihlal = build fail)
+
+| Katman | Sorumluluk | İzinli bağımlılıklar | **Yasak** |
+|---|---|---|---|
+| `src/shared/` | tipler, saf util, RNG, i18n | (hiçbiri) | DOM, React, `engine/` |
+| `src/data/` | oyun tanımları (birim, bina, kültür, edict, doctrine) | `shared/` | DOM, React, `engine/`, hesaplama |
+| `src/engine/content/` | denge/ayar sabitleri (`balance/*`, `presets/*`) | `shared/`, `data/` | DOM, React |
+| `src/engine/` | deterministik sim, kurallar, worker girişi | `shared/`, `data/`, `content/` | **React, DOM, `window`, `document`, `ui/`, `app/`, `render/`** |
+| `src/render/` | sahne, terrain, kamera, ses, asset | `shared/`, `data/`, `engine/` (read-only) | `ui/`, `app/` |
+| `src/ui/` | sunum (HUD, paneller, modaller, `GameApi`) | `shared/`, `data/`, `engine/` (read-only) | `render/` (sahneyi mutasyona uğratmak yasak; yalnız `GameApi` üzerinden) |
+| `src/app/` | kompozisyon kökü: Game orkestrasyonu, input, persistence, React kabuğu | her şey | — |
+
+`npm run arch` bu tabloyu otomatik denetler. Kural eklemek istiyorsan `scripts/architecture-check.sh`
+içine ekle.
+
+---
+
+## 3. Determinizm garantileri (simülasyon için)
+
+**Yasak (engine/ altında):**
+- `Math.random()` — istisnasız. RNG yalnızca `SimContext.rng` (`Rng` sınıfı) üzerinden.
+- `Date.now()`, `new Date()`, `performance.now()` — sim zamanı `world.tick`'tir. (İstisna:
+  `SimWorker` kayıt metadata'sındaki `savedAt` — simülasyon sonucunu etkilemez.)
+- `crypto.*`, `localStorage`, `fetch`, `WebSocket` — sim I/O yapmaz.
+- Map/Set iterasyon sırasına dayanan oyun kararı (JS'te insertion-order deterministik olsa da
+  `structuredClone`/JSON geçişinde sıra kayabilir). Sıralı dizi kullan.
+- **Modül seviyesinde mutable state** (`let`, `new Map` top-level). Tüm mutate edilebilir sim
+  durumu `WorldState` içinde olmalı; aksi halde kayıt → yükleme sonrası davranış değişir.
+  *(Bilinen istisnalar Faz 2.8'de düzeltilecek: `WarCouncil.sessions`, `CombatResolver.startOrg`.)*
+
+**Kurallar:**
+- Yeni sim durumu eklediysen `WORLD_VERSION`'ı artır ve `sim/save/migrate.ts`'e geçiş yaz.
+- `npm run determinism` her commit'te geçmeli. Geçmiyorsa **hiçbir şeyi commit etme.**
+- Sistem çağrı sırası (`SimWorker.daily()` / `step()`) sözleşmedir; sırayı değiştirmek dengeyi
+  değiştirir. Sıra değişecekse ADR yaz + benchmark karşılaştırması ekle.
+
+---
+
+## 4. Kod standartları
+
+- TypeScript `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch` — hepsi açık.
+- **Sistem dosyası ≤ ~400 satır.** Yeni mekanik = yeni sistem dosyası + `systemRegistry`'e kayıt.
+  Mevcut bir sistemi şişirmek yerine ayrı dosya aç.
+- Fonksiyon ≤ ~80 satır; iç içe 3'ten fazla seviye yok.
+- Sihirli sayı yok: denge değeri `engine/content/balance/*`'a, oyun tanımı `data/*`'a.
+- İsimlendirme: sistemler fiil grubu (`dailyEconomy`, `tickSieges`), kurallar saf fonksiyon
+  (`warScore`, `provinceCap`), tipler `PascalCase`.
+- UI metni asla gömülü değil: `t('anahtar')`; **TR ve EN aynı commit'te** güncellenir.
+- Yorumlar "ne" değil "neden" anlatır; dosya başında tek satırlık amaç yorumu zorunlu.
+
+---
+
+## 5. Zorunlu doğrulama (her commit sonrası)
+
+```bash
+npm run verify        # tek kapı: tsc → build → arch → determinism → benchmarks
+```
+
+Tek tek çalıştırmak istersen:
+
+| Komut | Ne yapar | Geçme koşulu |
+|---|---|---|
+| `npm run typecheck` | `tsc --noEmit` | 0 hata |
+| `npm run build` | Vite tek dosya bundle | başarılı; boyut kaydedilir |
+| `npm run arch` | katman/import denetimi | ihlal yok |
+| `npm run determinism` | aynı seed 2× → aynı hash | **PASS** |
+| `npm run simcheck -- 30 123456 normal 5` | 30 yıllık denge koşumu | KPI regresyonu yok |
+| `npm run simprobe -- 15` | kuşatma/sahiplik churn | referans tabloyla karşılaştır |
+| `npm run victoryprobe` | zafer süreleri | referansla karşılaştır |
+| `npm run armyprobe` | ordu/garrison matematiği | referansla karşılaştır |
+
+Benchmark tabanı: [`docs/benchmarks/0001-phase0-baseline.md`](docs/benchmarks/0001-phase0-baseline.md).
+Her faz sonunda yeni kayıt eklenir; KPI'lar **kötüleşiyorsa gerekçe yazılır**.
+
+---
+
+## 6. Veri ekleme akışı (özet)
+
+1. Tanım ekle → `src/data/<alan>.ts` (birim/bina/kültür/edict/doctrine/emblem).
+2. Denge değeri ekle → `src/engine/content/balance/<alan>.ts`.
+3. `validateDefinitions()` (açılışta) geçtiğini doğrula: eksik id / çift id / bilinmeyen referans
+   oyunu başlatmaz.
+4. i18n anahtarını **hem `en.ts` hem `tr.ts`**'e ekle.
+5. `npm run verify`.
+
+Detay: [`.agents/skills/data-driven-assets.md`](.agents/skills/data-driven-assets.md).
+
+---
+
+## 7. Commit / PR disiplini
+
+- **Atomic commit:** tek mantıksal değişiklik. `git mv` (taşıma) ve içerik değişikliği **asla**
+  aynı commit'te olmaz — `git log --follow` ve `git revert` çalışsın.
+- Commit mesajı: `type(scope): fiil ile başlayan özet` (ör. `refactor(shared): move protocol types`).
+- Refactor commit'lerinde **davranış değişmez**; davranış değişikliği ayrı `feat`/`fix` commit'i.
+- Faz geçişinde `docs/status/current-phase.md` güncellenir.
+- Mimari karar → `docs/adr/NNNN-*.md`; karar olmadan yapı değiştirilmez.
+
+---
+
+## 8. Hızlı bağlam (yeni gelen ajan için)
+
+- Oyun akışı: `src/app/Game.ts` → `SimWorker` → `engine/bridge` (delta) → `ClientWorld` → `render`/`ui`.
+- Denge işi yapacaksan: [`.agents/skills/balance-and-simulation.md`](.agents/skills/balance-and-simulation.md).
+- Yapı/taşıma işi yapacaksan: [`.agents/skills/architecture-boundaries.md`](.agents/skills/architecture-boundaries.md).
+- Aktif faz: [`docs/status/current-phase.md`](docs/status/current-phase.md).
+- Bilinen açık sorunlar: aynı dosya — "Açık riskler" bölümü.
+- Oynanış iyileştirme backlog'u: [`docs/oyun-iyilestirme-analizi.md`](docs/oyun-iyilestirme-analizi.md).
+- Refactor planı: [`docs/plans/0001-architecture-orchestration.md`](docs/plans/0001-architecture-orchestration.md).
