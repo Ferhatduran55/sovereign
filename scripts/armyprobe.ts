@@ -33,4 +33,9 @@ for (const pid of [world.realms[0].capital]) {
     console.log(`  capital siege, power=${power}: ${rate.toFixed(2)}%/day -> ${Math.round(100 / rate)} days (baseDays=${baseDays.toFixed(0)})`);
   }
 }
-console.log('AI auto-peace triggers: warscore<-22 | exhaustion>62 | war age>4800 ticks (=480 days) | ws>35');
+// read from balance so the probe never lies after a tuning change
+const { AI_BALANCE: AI } = await import('../src/engine/content/balance/ai');
+console.log(
+  `AI auto-peace triggers: warscore<${AI.peaceWarscoreLow} | exhaustion>${AI.peaceExhaustion} | ` +
+    `war age>${AI.peaceMaxWarTicks} ticks (=${AI.peaceMaxWarTicks / 10} days) | ws>${AI.peaceWarscoreHigh}`,
+);

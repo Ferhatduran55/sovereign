@@ -131,6 +131,9 @@ function think(ctx: SimContext, r: Realm): void {
   // war declaration
   if (enemies.length === 0 && day > AI.warGraceDays && ctx.rng.chance(AI.warChanceBase + r.ai.aggression * AI.warChancePerAggression)) {
     const my = realmStrength(w, r.id);
+    // aggressive rulers accept a worse force ratio; merchants only strike the weak
+    const base = r.ai.personality === 'defensive' ? AI.attackRatioDefensive : AI.attackRatioDefault;
+    const gate = r.ai.personality === 'merchant' ? AI.merchantAttackRatio : base + r.ai.aggression * AI.aggressionRatioBonus;
     let best = -1;
     let bs = 1e9;
     for (const o of neighborRealms(ctx, r)) {
@@ -139,12 +142,12 @@ function think(ctx: SimContext, r: Realm): void {
       if (o === w.playerRealm && day < AI.playerGraceDays) continue;
       const ratio = realmStrength(w, o) / Math.max(1, my);
       const score = ratio - (getRel(w, r.id, o) < AI.rivalryRelation ? AI.rivalryBonus : 0) - r.ai.aggression * AI.aggressionTargetWeight;
-      if (ratio < (r.ai.personality === 'defensive' ? AI.attackRatioDefensive : AI.attackRatioDefault) && score < bs) {
+      if (ratio < gate && score < bs) {
         bs = score;
         best = o;
       }
     }
-    if (best >= 0 && r.ai.personality !== 'merchant') declareWar(ctx, r.id, best);
+    if (best >= 0) declareWar(ctx, r.id, best);
   }
   peaceLogic(ctx, r);
   manageArmies(ctx, r, enemies);

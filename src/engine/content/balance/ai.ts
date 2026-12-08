@@ -11,14 +11,21 @@ export interface AiBalance {
   readonly warChancePerAggression: number;
   /** AI ignores the human player for this many days (grace period) */
   readonly playerGraceDays: number;
-  /** target-strength ratio required before attacking (per personality) */
+  /**
+   * Target-strength ratio required before attacking (per personality).
+   * Phase 3.2: an aggressive ruler accepts a worse ratio (`aggressionRatioBonus`), so a world of
+   * evenly matched realms still goes to war instead of freezing into permanent peace.
+   */
   readonly attackRatioDefault: number;
   readonly attackRatioDefensive: number;
+  readonly aggressionRatioBonus: number;
+  /** merchant realms only strike when the target is this much weaker */
+  readonly merchantAttackRatio: number;
   /** peace: accept when warscore below this (from their perspective) … */
   readonly peaceWarscoreLow: number;
   /** … or when exhaustion passes this */
   readonly peaceExhaustion: number;
-  /** … or when the war is older than this many ticks (480 days) */
+  /** … or when the war is older than this many ticks (Phase 3.2: 720 days, was 480) */
   readonly peaceMaxWarTicks: number;
   /** … or when winning by more than this */
   readonly peaceWarscoreHigh: number;
@@ -72,10 +79,12 @@ export const AI_BALANCE: AiBalance = {
   playerGraceDays: 150,
   attackRatioDefault: 1,
   attackRatioDefensive: 0.6,
-  peaceWarscoreLow: -22,
-  peaceExhaustion: 62,
-  peaceMaxWarTicks: 4800,
-  peaceWarscoreHigh: 35,
+  aggressionRatioBonus: 0.75,
+  merchantAttackRatio: 0.6,
+  peaceWarscoreLow: -35,
+  peaceExhaustion: 72,
+  peaceMaxWarTicks: 7200,
+  peaceWarscoreHigh: 45,
   peaceBudgetPerScore: 0.9,
   peaceTributeFraction: 0.25,
   rivalryRelation: -20,
