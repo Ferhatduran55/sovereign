@@ -3,7 +3,7 @@ import { EDICT_DEFS, EDICT_PILLARS, aggregateEdicts } from '../shared/types/dipl
 import type { DiplomacyAction, EdictEffects, PeaceTerms } from '../shared/types/diplomacy';
 import type { Character, DivanFocus } from '../shared/types/world';
 import { onLanguageChange, t, tt } from '../shared/i18n';
-import { crestDataUrl } from '../engine/render/AssetFactory';
+import { crestDataUrl } from '../render/assets/AssetFactory';
 import { armyTotal } from '../engine/combat/ArmyTemplate';
 import { fmtNum } from '../shared/util/math';
 import { bar, button, checkbox, clear, div, el, field, interactionGuard, select, slider, span } from './dom';

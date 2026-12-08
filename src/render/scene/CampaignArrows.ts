@@ -1,7 +1,7 @@
 /** Dynamic curved topographic march arrows, courier route lines and siege rings draped over the terrain. */
 import * as THREE from 'three';
 import type { Vec2 } from '../../shared/types/world';
-import { getTerrainHeight } from '../map/TerrainHeightfield';
+import { getTerrainHeight } from '../../engine/map/TerrainHeightfield';
 import { clamp } from '../../shared/util/math';
 
 export interface ArrowEntry {

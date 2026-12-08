@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { WORLD_SIZE } from '../../shared/types/world';
 import type { BridgeSite, RiverPath, RoadPath, Vec2 } from '../../shared/types/world';
-import type { TerrainHeightfield } from '../map/TerrainHeightfield';
-import type { HullLoop, RealmLabel } from '../map/BorderDissolver';
+import type { TerrainHeightfield } from '../../engine/map/TerrainHeightfield';
+import type { HullLoop, RealmLabel } from '../../engine/map/BorderDissolver';
 import { Rng, clamp, smoothstep } from '../../shared/util/math';
 import { makeDataTexture } from './TerrainShader';
 

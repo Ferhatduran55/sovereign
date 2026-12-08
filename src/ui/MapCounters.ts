@@ -1,5 +1,5 @@
 /** EU4/HOI4 floating map counters: pooled HTML plates, vertical stack docking with Lock/Unlock, courier/battle/siege badges, settlement plates and marquee selection. */
-import { crestDataUrl } from '../engine/render/AssetFactory';
+import { crestDataUrl } from '../render/assets/AssetFactory';
 import { armyTotal, dominantUnit } from '../engine/combat/ArmyTemplate';
 import { getTerrainHeight } from '../engine/map/TerrainHeightfield';
 import { fmtNum } from '../shared/util/math';
