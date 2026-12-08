@@ -364,6 +364,28 @@ function runOrder(ctx: SimContext, a: Army): void {
       break;
     }
     case 'besiege': {
+      const target = w.provinces[o.province];
+      // Phase 3.3: the order is complete once the province is ours (or the war with its holder is
+      // over). Without this the army idles on the tile forever — 89% of besiege orders got stuck
+      // this way, mostly on settlement 'none' wilderness that flips controller instantly.
+      const settlement = target ? ctx.geo.provinces[target.id]!.settlement : 'none';
+      const ours = !!target && target.owner === a.owner && target.controller === a.owner;
+      // wilderness needs no siege: occupying it is enough (ownership changes at peace)
+      const occupiedWild = !!target && settlement === 'none' && target.controller === a.owner;
+      // an ally/overlord holding it for us also completes the order
+      const alliedHold =
+        !!target &&
+        target.controller >= 0 &&
+        target.controller !== a.owner &&
+        isFriendly(w, a.owner, target.controller) &&
+        !atWar(w, a.owner, target.owner);
+      // a province of ours in open rebellion stays a valid target — never abandon that siege
+      const done = !target || ours || occupiedWild || alliedHold;
+      if (done) {
+        a.order = { ...o, kind: 'none' };
+        if (a.stance === 'march') a.stance = 'idle';
+        break;
+      }
       const g = ctx.geo.provinces[o.province];
       if (g && Math.hypot(g.x - a.x, g.z - a.z) > 15 && a.path.length === 0 && a.siege < 0) repath(g.x, g.z);
       break;

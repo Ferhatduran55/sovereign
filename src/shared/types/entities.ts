@@ -149,6 +149,12 @@ export interface Siege {
   startTick: number;
   mode: 'starve' | 'assault';
   breached: boolean;
+  /**
+   * Tick when the besieging army last left. A siege can be re-manned within `siegeGraceDays`
+   * without losing progress — without this, an enemy passing by reset months of work to zero
+   * (Phase 3.3: 665 sieges started, 6 completed).
+   */
+  graceUntil: number;
 }
 
 export interface BattleSide {

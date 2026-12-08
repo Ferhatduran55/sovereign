@@ -7,7 +7,7 @@ import { raiseArmy, recruitUnits, setOrder, summonArmies, orderMove } from '../c
 import { armyPower, armyTotal } from '../combat/ArmyTemplate';
 import { declareWar, findWar, proposePeace, proposeTreaty } from './DiplomacySystem';
 import { tryInvest } from './EconomySystem';
-import { atWar, getRel, hasTreaty, isFriendly, realmStrength } from './WorldState';
+import { atWar, getRel, hasTreaty, isFriendly, realmProvinceIds, realmStrength } from './WorldState';
 import type { SimContext } from './WorldState';
 import { toggleEdict } from './VassalGovernance';
 import { AI_BALANCE as AI } from '../content/balance/ai';
@@ -40,6 +40,22 @@ function manageArmies(ctx: SimContext, r: Realm, enemies: number[]): void {
   const hero = mine.find((a) => a.isHero);
   const capital = ctx.geo.provinces[r.capital]!;
   if (hero && hero.order.kind === 'none' && hero.battle < 0) setOrder(ctx, r.id, [hero.id], 'defend', r.capital, -1);
+  // rebel suppression comes first: rebels have no realm (-1), so `enemies` never lists them and
+  // without this no army ever retakes a rebel-held province (Phase 3.3: 98 provinces lost by y30)
+  const rebelHeld = w.provinces.filter((p) => p.owner === r.id && p.controller !== r.id && !(p.controller >= 0 && isFriendly(w, r.id, p.controller)));
+  if (rebelHeld.length) {
+    const free = field.filter((a) => a.path.length === 0 && a.siege < 0 && a.order.kind !== 'besiege');
+    const takers = Math.min(free.length, Math.max(1, Math.ceil(rebelHeld.length / AI.rebelPerArmy)));
+    for (let i = 0; i < takers && i < free.length; i++) {
+      const a = free.sort((x, y) => armyPower(y) - armyPower(x))[i]!;
+      const ag = ctx.geo.provinces[a.lastProvince] ?? capital;
+      const target = rebelHeld.sort((x, y) => Math.hypot(ctx.geo.provinces[x.id]!.x - ag.x, ctx.geo.provinces[x.id]!.z - ag.z) - Math.hypot(ctx.geo.provinces[y.id]!.x - ag.x, ctx.geo.provinces[y.id]!.z - ag.z))[i % rebelHeld.length]!;
+      const tg = ctx.geo.provinces[target.id]!;
+      setOrder(ctx, r.id, [a.id], 'besiege', target.id, -1);
+      orderMove(ctx, r.id, [a.id], tg.x, tg.z, false, 'fastest');
+      a.order = { kind: 'besiege', province: target.id, entity: -1, ax: tg.x, az: tg.z };
+    }
+  }
   if (enemies.length === 0) {
     for (const a of field) if (a.order.kind === 'none' || a.order.kind === 'besiege' || a.order.kind === 'hunt') {
       const owned = w.provinces.filter((p) => p.owner === r.id && ctx.geo.provinces[p.id]!.settlement !== 'none');
@@ -64,16 +80,25 @@ function manageArmies(ctx: SimContext, r: Realm, enemies: number[]): void {
     }
   }
   if (target < 0) return;
-  // threat check: enemy armies near our land
+  // threat check: only enemy armies that can actually reach our capital in a few days count
   const myPower = field.reduce((s, a) => s + armyPower(a), 0);
   let enemyPower = 0;
-  for (const e of w.armies) if (enemies.includes(e.owner) && e.battle < 0) enemyPower += armyPower(e);
+  for (const e of w.armies) {
+    if (!enemies.includes(e.owner) || e.battle >= 0) continue;
+    if (Math.hypot(e.x - capital.x, e.z - capital.z) > AI.threatRadius) continue;
+    enemyPower += armyPower(e);
+  }
   const idle = field.filter((a) => a.path.length === 0 && a.siege < 0 && (a.order.kind === 'none' || a.order.kind === 'patrol' || a.order.kind === 'defend'));
   if (idle.length === 0) return;
   const lead = [...idle].sort((a, b) => armyPower(b) - armyPower(a))[0]!;
-  if (myPower < enemyPower * 0.7) {
-    for (const a of idle) setOrder(ctx, r.id, [a.id], 'defend', r.capital, -1);
-    return;
+  if (myPower < enemyPower * AI.attackRatioDefault) {
+    // outmatched: keep a share of the host on the offensive so wars can still progress
+    const keep = Math.max(1, Math.floor(idle.length * AI.offensiveShare));
+    const sorted = [...idle].sort((a, b) => armyPower(b) - armyPower(a));
+    for (const a of sorted.slice(keep)) setOrder(ctx, r.id, [a.id], 'defend', r.capital, -1);
+    idle.length = 0;
+    idle.push(...sorted.slice(0, keep));
+    if (idle.length === 0) return;
   }
   const tg = ctx.geo.provinces[target]!;
   if (idle.length > 1 && enemyPower > myPower * 0.5) {
@@ -105,7 +130,11 @@ function peaceLogic(ctx: SimContext, r: Realm): void {
     if ((isAtt ? war.leaderA : war.leaderD) !== r.id) continue;
     const ws = isAtt ? war.warscore : -war.warscore;
     const age = w.tick - war.started;
-    if (ws < AI.peaceWarscoreLow || r.warExhaustion > AI.peaceExhaustion || age > AI.peaceMaxWarTicks || ws > AI.peaceWarscoreHigh) {
+    // Phase 3.3: never end a war early unless it is decisively won or lost — otherwise peace
+    // interrupts sieges mid-progress and no province ever changes hands.
+    const decisive = ws >= AI.peaceWarscoreHigh || ws <= AI.peaceWarscoreLow;
+    const wanting = ws < AI.peaceWarscoreLow || r.warExhaustion > AI.peaceExhaustion || age > AI.peaceMaxWarTicks || ws > AI.peaceWarscoreHigh;
+    if (wanting && (decisive || age > AI.peaceMinWarTicks)) {
       if (w.diplomacy.offers.some((o) => o.from === r.id && o.action === 'proposePeace')) continue;
       const terms: PeaceTerms = { provinces: [], tribute: 0, vassalize: false };
       if (ws > 15) {
@@ -116,6 +145,23 @@ function peaceLogic(ctx: SimContext, r: Realm): void {
           if (budget >= cost) {
             terms.provinces.push(p.id);
             budget -= cost;
+          }
+        }
+        // a decisive winner also takes the enemy province that borders its own land, even if it
+        // never occupied it — this is how a won war actually changes the map
+        if (ws >= AI.peaceWarscoreHigh && terms.provinces.length === 0) {
+          const mine = new Set(realmProvinceIds(w, r.id));
+          const border = w.provinces
+            .filter((p) => p.owner === enemyLead && !terms.provinces.includes(p.id) && ctx.geo.provinces[p.id]!.neighbors.some((n) => mine.has(n)))
+            .sort((a, b) => b.prosperity - a.prosperity);
+          for (const p of border) {
+            const city = ctx.geo.provinces[p.id]!.settlement === 'city';
+            const cost = city ? AI.peaceCostBorderCity : AI.peaceCostBorderVillage;
+            if (budget >= cost) {
+              terms.provinces.push(p.id);
+              budget -= cost;
+            }
+            if (terms.provinces.length >= 2) break;
           }
         }
       } else if (ws < AI.peaceWarscoreLow) terms.tribute = -Math.min(150, Math.max(0, r.gold) * AI.peaceTributeFraction);

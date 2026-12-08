@@ -21,14 +21,32 @@ export interface AiBalance {
   readonly aggressionRatioBonus: number;
   /** merchant realms only strike when the target is this much weaker */
   readonly merchantAttackRatio: number;
+  /**
+   * Threat assessment radius (world units around our capital). Phase 3.3: enemy power was summed
+   * across the whole world, so every realm saw a "threat" and recalled all armies to defend —
+   * 62 of 81 armies idling on the capital with zero sieges. Only *nearby* enemies count now.
+   */
+  readonly threatRadius: number;
+  /** keep this share of idle armies on the offensive even when outmatched */
+  readonly offensiveShare: number;
+  /** how many rebel-held provinces a single army is expected to handle */
+  readonly rebelPerArmy: number;
   /** peace: accept when warscore below this (from their perspective) … */
   readonly peaceWarscoreLow: number;
   /** … or when exhaustion passes this */
   readonly peaceExhaustion: number;
   /** … or when the war is older than this many ticks (Phase 3.2: 720 days, was 480) */
   readonly peaceMaxWarTicks: number;
-  /** … or when winning by more than this */
+  /**
+   * … or when winning by more than this.
+   * Phase 3.3: a war also has a *minimum* length, so peace cannot cut a siege short before it
+   * resolves. Only a decisive warscore (>= peaceWarscoreHigh) ends a war early.
+   */
   readonly peaceWarscoreHigh: number;
+  readonly peaceMinWarTicks: number;
+  /** cost (warscore) of demanding a non-occupied province that borders the winner */
+  readonly peaceCostBorderCity: number;
+  readonly peaceCostBorderVillage: number;
   /** share of the warscore budget the AI may spend on demanded provinces */
   readonly peaceBudgetPerScore: number;
   /** losing side pays this share of its treasury as tribute */
@@ -81,11 +99,17 @@ export const AI_BALANCE: AiBalance = {
   attackRatioDefensive: 0.6,
   aggressionRatioBonus: 0.75,
   merchantAttackRatio: 0.6,
+  threatRadius: 140,
+  offensiveShare: 0.34,
+  rebelPerArmy: 4,
   peaceWarscoreLow: -35,
   peaceExhaustion: 72,
   peaceMaxWarTicks: 7200,
   peaceWarscoreHigh: 45,
   peaceBudgetPerScore: 0.9,
+  peaceMinWarTicks: 1800,
+  peaceCostBorderCity: 26,
+  peaceCostBorderVillage: 16,
   peaceTributeFraction: 0.25,
   rivalryRelation: -20,
   rivalryBonus: 0.2,

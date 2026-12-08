@@ -21,8 +21,19 @@ export interface SiegeBalance {
   readonly assaultGarrisonAttrition: number;
   /** starve-out doctrine bonus */
   readonly starveDoctrineMul: number;
-  /** enemy armies within this radius lift/prevent a siege */
+  /**
+   * Enemy armies within this radius lift/prevent a siege.
+   * Phase 3.3: 12 (was 26) — provinces are ~30 units apart and battles start inside ~8, so a 26-unit
+   * bubble blocked every siege whenever an enemy army was merely *passing through* a neighbour
+   * province (89% of besiege-ordered armies sat within 15 units and could never start).
+   */
   readonly enemyLiftRadius: number;
+  /** an army must be this close to a province for a siege to start */
+  readonly siegeProximity: number;
+  /** …but an army explicitly ordered to besiege it may start from this far out */
+  readonly orderedSiegeRadius: number;
+  /** ticks a siege keeps its progress after the besiegers step away (10 ticks = 1 day) */
+  readonly graceTicks: number;
   /** garrison restored (fraction of the base garrison) after capture */
   readonly captureGarrisonFraction: number;
 }
@@ -38,6 +49,9 @@ export const SIEGE_BALANCE: SiegeBalance = {
   assaultAttrition: 0.012,
   assaultGarrisonAttrition: 0.02,
   starveDoctrineMul: 1.2,
-  enemyLiftRadius: 26,
+  enemyLiftRadius: 12,
+  siegeProximity: 16,
+  orderedSiegeRadius: 30,
+  graceTicks: 300,
   captureGarrisonFraction: 0.3,
 };

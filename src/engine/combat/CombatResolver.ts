@@ -415,7 +415,10 @@ function startSieges(ctx: SimContext): void {
     if (a.siege >= 0 || a.battle >= 0 || a.stance === 'rout' || a.attachedTo >= 0 || armyTotal(a) <= 0) continue;
     const p = w.provinces[a.lastProvince];
     const g = ctx.geo.provinces[a.lastProvince];
-    if (!p || !g || Math.hypot(a.x - g.x, a.z - g.z) > 16) continue;
+    // an army explicitly ordered to besiege this province may start from further out (it is
+    // standing in front of the walls); everything else needs to be on the tile
+    const ordered = a.order.kind === 'besiege' && a.order.province === p?.id;
+    if (!p || !g || Math.hypot(a.x - g.x, a.z - g.z) > (ordered ? S.orderedSiegeRadius : S.siegeProximity)) continue;
     let hostile = false;
     if (a.isRebel) hostile = p.id === a.rebelProvince && p.controller === p.owner;
     else if (p.controller >= 0) hostile = p.controller !== a.owner && atWar(w, a.owner, p.controller);
@@ -428,11 +431,14 @@ function startSieges(ctx: SimContext): void {
     if (w.armies.some((e) => e.id !== a.id && atWar(w, a.owner, e.owner) && Math.hypot(e.x - g.x, e.z - g.z) < S.enemyLiftRadius && e.attachedTo < 0)) continue;
     let s: Siege | undefined = w.sieges.find((x) => x.province === p.id);
     if (!s) {
-      s = { id: newId(w), province: p.id, attacker: a.owner, armyIds: [], progress: 0, wallHP: 100, startTick: w.tick, mode: 'starve', breached: false };
+      s = { id: newId(w), province: p.id, attacker: a.owner, armyIds: [], progress: 0, wallHP: 100, startTick: w.tick, mode: 'starve', breached: false, graceUntil: -1 };
       w.sieges.push(s);
       emit(ctx, 'siegeStart', a.owner, { province: g.name }, a.owner === w.playerRealm ? 'info' : p.owner === w.playerRealm ? 'bad' : 'info', { other: p.owner, province: p.id });
     } else if (!isFriendly(w, s.attacker, a.owner) && s.attacker !== a.owner) continue;
     a.siege = s.id;
+    // sync the roster every tick — armies join/leave, so a stale armyIds made the siege look
+    // abandoned (attackers "gone") and cancelled it at 92-100% progress
+    s.armyIds = w.armies.filter((x) => x.siege === s.id).map((x) => x.id);
     if (!s.armyIds.includes(a.id)) s.armyIds.push(a.id);
     a.stance = 'siege';
     a.path = [];
@@ -447,9 +453,34 @@ function tickSieges(ctx: SimContext): void {
     const g = ctx.geo.provinces[s.province]!;
     const besiegers = w.armies.filter((a) => a.siege === s.id && a.battle < 0);
     const attackerGone = besiegers.length === 0;
-    const rebelSiege = besiegers.length > 0 && besiegers.every((a) => a.isRebel);
+    const rebelSiege = s.attacker < 0 || (besiegers.length > 0 && besiegers.every((a) => a.isRebel));
     const valid = rebelSiege ? p.controller === p.owner : p.controller >= 0 ? atWar(w, s.attacker, p.controller) : isFriendly(w, s.attacker, p.owner);
+    if (attackerGone && valid && s.progress > 0) {
+      // hold the siege open for a grace window so a besieger stepping away (or dying) does not
+      // wipe months of progress; another army of the same attacker can take over
+      if (s.graceUntil < 0) s.graceUntil = w.tick + S.graceTicks;
+      if (w.tick < s.graceUntil) {
+        const heir = w.armies.find(
+          (x) =>
+            x.siege < 0 &&
+            x.battle < 0 &&
+            x.owner === s.attacker &&
+            x.stance !== 'rout' &&
+            Math.hypot(x.x - g.x, x.z - g.z) < S.orderedSiegeRadius,
+        );
+        if (heir) {
+          heir.siege = s.id;
+          heir.stance = 'siege';
+          heir.path = [];
+          s.graceUntil = -1;
+        }
+        continue;
+      }
+    }
     if (attackerGone || !valid) {
+      if (process.env.SIEGE_DEBUG) {
+        console.log(`  [siege ${s.id}] removed t${w.tick} prov=${s.province} attacker=${s.attacker} prog=${s.progress.toFixed(0)} gone=${attackerGone} valid=${valid} controller=${p.controller} owner=${p.owner} armies=${s.armyIds.map((id) => { const x = w.armies.find((z) => z.id === id); return x ? `#${id}(b${x.battle},${x.stance},${x.order.kind},siege${x.siege})` : `#${id}(deleted)`; }).join(',')}`);
+      }
       for (const a of w.armies) if (a.siege === s.id) {
         a.siege = -1;
         if (a.stance === 'siege') a.stance = 'idle';
@@ -476,6 +507,7 @@ function tickSieges(ctx: SimContext): void {
       for (const a of besiegers) for (const sl of a.slots) sl.count = Math.max(0, Math.floor(sl.count * (1 - S.assaultAttrition)));
       p.garrison = Math.max(0, Math.floor(p.garrison * (1 - S.assaultGarrisonAttrition)));
     } else if (besiegers.some((a) => a.doctrine === 'starveOut')) rate *= S.starveDoctrineMul;
+    s.graceUntil = -1;
     s.progress = Math.min(100, s.progress + rate);
     p.garrison = Math.max(0, p.garrison - 1);
     p.devastation = Math.min(60, p.devastation + 0.3);
