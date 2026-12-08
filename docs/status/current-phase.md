@@ -139,6 +139,21 @@ Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
 | 2.10 | Açılış dayanıklılığı: tipli `RenderInitError`, `FatalScreen` (TR/EN), `FrameLoop`, yıkımda `attempt()` | WebGL yoksa boş ekran yerine okunabilir ekran; `verify` 12 adım (4 boot modu + 11 `FrameLoop` kontrolü) |
 | 2.11 | Kuşatma kilitlenmesi: kuşatmacı varlığı tek doğruluk kaynağı, tek atımlık `graceDays`, `claimantRealm` devri, `siegeLift`; `process.env` motor dışı (save v5→v6) | donan il **1.131 gün → 3,9 gün**; 15 yılda tamamlanan kuşatma **0 → 108**; `verify` 16 adım · benchmark 0015 |
 | 2.12 | Asset Factory'de üretim bitti (ADR-0006): modeller `assets/kits.ts`, yazı `assets/font.ts`, arma `heraldry.ts` SVG, tek `banner.png` | `dist` **3.20 → 2.76 MB**; runtime canvas **0**; `assetprobe` 10 + `scene smoke` 12 kontrol; `verify` 18 adım · benchmark 0016 |
+| 2.13 | Nehir geçişi: su bariyer, geçitler yer (`crossing`), kuşatma gaspı bitti, `MARCH_MAX_*` tek kaynak, save v6→v7 | ulaşılabilir vilayet çifti **%84,99 → %100,00**; geçitsiz derin nehirden geçen rota **5 → 0**; gasp **3/22 → 0/22**; `rivercrossingprobe` 7 kontrol; `verify` 19 adım · benchmark 0017 |
+
+### 2.13 notu
+
+- **Nehir artık bariyer, geçiş bir yer.** Derin + köprüsüz + geçitsiz nehir ordu için bloklu; geçit (8),
+  köprü (2), gerekiyorsa feribot (18) var. Geçitler önce doğal dar noktalara konur, sonra
+  `repairCrossings()` kapalı kalan her bölgeyi **en az yeni geçitle** ana karaya bağlar — ulaşılabilirlik
+  bir kural, sezgisel değil.
+- **Yürüyüş artık kuşatma tarafından gasp edilmiyor.** Yolu olan ordu, hedefi olmayan bir düşman
+  oturağının yakınından geçerken kuşatmaya çevrilmiyor (`isPassingThrough`). "Ordu nehirde duruyor"
+  şikâyetinin asıl nedeni buydu (kaleler ~30 birim aralıkla, gasp yarıçapı 16'ydı).
+- **Oturaklar ordunun yürüyebildiği yerde.** 6 vilayet oturağı 70 m üstü zirvelerdeydi (biri dolu şehir);
+  `MARCH_MAX_SLOPE`/`MARCH_MAX_HEIGHT` artık tek kaynak ve `chooseSeat` bunlara uyuyor.
+- Çağrı yerleri: `Pathfinder.findPath` (yol olmayan sorgularda tembel onarım), `WorldGenerator`
+  (yol/köprü fazından sonra bir kez). Detay: benchmark 0017.
 
 ### 2.11–2.12 notları
 

@@ -49,7 +49,7 @@ const check = (label: string, ok: boolean): void => {
 };
 
 const r1 = migrateSave(structuredClone(v3));
-check(`v3 -> v${CURRENT_SAVE_VERSION} applied (${r1.applied.join(' -> ')})`, r1.save.version === CURRENT_SAVE_VERSION && r1.applied.join(',') === [4, 5, 6].join(','));
+check(`v3 -> v${CURRENT_SAVE_VERSION} applied (${r1.applied.join(' -> ')})`, r1.save.version === CURRENT_SAVE_VERSION && r1.applied.join(',') === [4, 5, 6, 7].join(','));
 check('war-council registry created', typeof r1.save.world.councils === 'object' && r1.save.world.councils !== null);
 check('world version advanced', r1.save.world.version === CURRENT_SAVE_VERSION);
 // v4 -> v5: post-war recovery needs a war stamp; an old save must not get a free recovery window
@@ -71,6 +71,19 @@ const siegesLeft = (v6.save.world as unknown as typeof world).sieges;
 check('v6 drops a siege whose walls already belong to the besieger', !siegesLeft.some((s) => s.id === 9001));
 check('v6 clears the province pointer of the dropped siege', (v6.save.world as unknown as typeof world).provinces[0]!.siegeId < 0);
 check('v6 keeps a legitimate siege', siegesLeft.some((s) => s.id === 9002));
+
+// v6 -> v7: water became a barrier, so a route stored under the old rules may cross a river where no
+// ford exists. Every stored route is dropped and the army re-plans from where it stands.
+const oldRoute = structuredClone(r1.save) as SaveGame & { world: Record<string, unknown> };
+const oldWorld = oldRoute.world as unknown as typeof world;
+for (const a of oldWorld.armies) {
+  a.path = [{ x: 100, z: 100 }, { x: 140, z: 140 }];
+  a.stance = 'march';
+}
+const v7 = migrateSave({ ...oldRoute, version: 6 } as SaveGame);
+const armiesAfter = (v7.save.world as unknown as typeof world).armies;
+check('v7 drops routes planned under the old water rules', armiesAfter.every((a) => a.path.length === 0));
+check('v7 leaves no army stuck in a march with no route', armiesAfter.every((a) => a.stance !== 'march'));
 
 const r2 = migrateSave(structuredClone(r1.save));
 check('migration is idempotent (no steps re-applied)', r2.applied.length === 0 && r2.save.version === CURRENT_SAVE_VERSION);

@@ -99,7 +99,7 @@ Tek tek çalıştırmak istersen:
 | `npm run simprobe -- 15` | kuşatma/sahiplik churn (`scripts/siegeprobe.ts`) | referans tabloyla karşılaştır |
 | `npm run victoryprobe` | zafer süreleri | referansla karşılaştır |
 | `npm run armyprobe` | ordu/garrison matematiği | referansla karşılaştır |
-| `npm run migrateprobe` | kayıt migrasyonu (v3 → v4) | idempotent + eski kayıt yükseltilir |
+| `npm run migrateprobe` | kayıt migrasyonu (v3 → güncel) | idempotent + eski kayıt yükseltilir |
 | `npm run hotkeyprobe` | klavye sözleşmesi (saf çözücü) | 19 kontrol PASS |
 | `npm run bootcheck` | DOM'da açılış: WebGL `ok/null/throw/stall` | 4 mod PASS (boş ekran yok) |
 | `npm run frameloop` | rAF istisna sarma + kendini durdurma | 11 kontrol PASS |
@@ -108,6 +108,7 @@ Tek tek çalıştırmak istersen:
 | `npm run hudprobe` | HUD güncelleme sayımı (tick → panel rebuild?) | 12 kontrol PASS |
 | `npm run siegeholdprobe` | kuşatma canlılığı (donan il, sahipsiz kuşatma, grace) | 7 kontrol PASS |
 | `npm run assetprobe` | asset'ler repo dosyası mı (üretim/canvas yok) | 10 kontrol PASS |
+| `npm run rivercrossingprobe` | su bariyer mi + geçitler birer yer mi + yürüyüş gaspı | 7 kontrol PASS |
 | `npm run scene-smoke` | sahne asset'leri gerçekten çözülüyor mu (kit/atlas/yazı) | 12 kontrol PASS |
 
 > **Kapı asla yalancı yeşil vermez.** Her adım gerçek çıkış kodunu döndürmeli: `bash -c "… | tail"`

@@ -9,7 +9,7 @@ import type { SaveGame } from '../types/protocol';
 /** Oldest format we can still open. */
 export const MIN_SUPPORTED_VERSION = 3;
 /** Current format (mirrors `WORLD_VERSION` in the engine). */
-export const CURRENT_SAVE_VERSION = 6;
+export const CURRENT_SAVE_VERSION = 7;
 
 type MutableSave = SaveGame & { world: Record<string, unknown> & SaveGame['world'] };
 
@@ -64,10 +64,26 @@ function migrateV5toV6(save: MutableSave): void {
   }
 }
 
+/**
+ * v6 -> v7: water became a barrier. Deep rivers now block an army except at a real ford or bridge,
+ * and the map generator places those crossings itself, so a v6 world's saved routes can run straight
+ * across a river that no longer allows it. Drop every stored route (armies re-plan from where they
+ * stand) and clear the marching stance that only made sense while the route existed.
+ */
+function migrateV6toV7(save: MutableSave): void {
+  const armies = save.world.armies;
+  if (!Array.isArray(armies)) return;
+  for (const a of armies as { path?: unknown[]; stance?: string }[]) {
+    if (a && Array.isArray(a.path)) a.path = [];
+    if (a && a.stance === 'march') a.stance = 'idle';
+  }
+}
+
 const STEPS: { from: number; to: number; apply: (s: MutableSave) => void }[] = [
   { from: 3, to: 4, apply: migrateV3toV4 },
   { from: 4, to: 5, apply: migrateV4toV5 },
   { from: 5, to: 6, apply: migrateV5toV6 },
+  { from: 6, to: 7, apply: migrateV6toV7 },
 ];
 
 export interface MigrationResult {

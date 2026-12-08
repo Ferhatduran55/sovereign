@@ -24,6 +24,7 @@
     "hudprobe": "tsx scripts/hudprobe.ts",
     "siegeholdprobe": "tsx scripts/siegeholdprobe.ts",
     "assetprobe": "tsx scripts/assetprobe.ts",
+    "rivercrossingprobe": "tsx scripts/rivercrossingprobe.ts",
     "scene-smoke": "tsx scripts/smoke/scene.ts"
   },
   "dependencies": {
