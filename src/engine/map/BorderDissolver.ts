@@ -4,9 +4,9 @@
  *  - dissolved outer kingdom hull outlines (marching boundary of merged provinces)
  *  - label spine curves along each realm's principal axis (via PCA + pole of inaccessibility)
  */
-import { RASTER_N, WORLD_SIZE } from '../../types/world';
-import type { Vec2 } from '../../types/world';
-import { clamp } from '../util/math';
+import { RASTER_N, WORLD_SIZE } from '../../shared/types/world';
+import type { Vec2 } from '../../shared/types/world';
+import { clamp } from '../../shared/util/math';
 
 export interface HullLoop {
   realm: number;

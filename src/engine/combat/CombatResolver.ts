@@ -2,16 +2,19 @@
  * Combat resolution: combat width & lanes, flanking, shattered retreat with immunity,
  * Encirclement / Overrun (stackwipe) that makes infinite corner ping-pong impossible, and sieges.
  */
-import type { Army, Battle, BattleSide, Siege } from '../../types/entities';
-import { clamp } from '../util/math';
+import type { Army, Battle, BattleSide, Siege } from '../../shared/types/entities';
+import { clamp } from '../../shared/util/math';
 import { sendCourier } from '../sim/CourierSystem';
 import { regionIndex } from '../sim/SupplySystem';
 import { atWar, emit, isFriendly, newId } from '../sim/WorldState';
 import type { SimContext } from '../sim/WorldState';
 import { provinceAt } from '../map/WorldGenerator';
-import { CULTURE_PROFILE, UNIT_STATS, armyTotal } from './ArmyTemplate';
+import { armyTotal } from './ArmyTemplate';
+import { CULTURE_BY_ID as CULTURE_PROFILE } from '../../data/cultures';
+import { UNIT_BY_ID as UNIT_STATS } from '../../data/units';
 import { findArmy, groupOf, removeArmy } from './ArmyManager';
 import { aiCouncil } from './WarCouncil';
+import { SIEGE_BALANCE as S } from '../content/balance/siege';
 
 /** pre-battle organization (to judge "already shattered" when defeated) */
 const startOrg = new Map<number, number>();
@@ -414,24 +417,31 @@ function startSieges(ctx: SimContext): void {
     if (a.siege >= 0 || a.battle >= 0 || a.stance === 'rout' || a.attachedTo >= 0 || armyTotal(a) <= 0) continue;
     const p = w.provinces[a.lastProvince];
     const g = ctx.geo.provinces[a.lastProvince];
-    if (!p || !g || Math.hypot(a.x - g.x, a.z - g.z) > 16) continue;
+    // an army explicitly ordered to besiege this province may start from further out (it is
+    // standing in front of the walls); everything else needs to be on the tile
+    const ordered = a.order.kind === 'besiege' && a.order.province === p?.id;
+    if (!p || !g || Math.hypot(a.x - g.x, a.z - g.z) > (ordered ? S.orderedSiegeRadius : S.siegeProximity)) continue;
     let hostile = false;
     if (a.isRebel) hostile = p.id === a.rebelProvince && p.controller === p.owner;
     else if (p.controller >= 0) hostile = p.controller !== a.owner && atWar(w, a.owner, p.controller);
-    else hostile = isFriendly(w, a.owner, p.owner);
+    // an independent free city (owner -1) can be stormed by anyone; owned land needs a war
+    else hostile = p.owner < 0 ? p.controller < 0 : isFriendly(w, a.owner, p.owner);
     if (!hostile) continue;
     if (g.settlement === 'none') {
       p.controller = a.isRebel ? -1 : (p.controller < 0 ? p.owner : a.owner);
       continue;
     }
-    if (w.armies.some((e) => e.id !== a.id && atWar(w, a.owner, e.owner) && Math.hypot(e.x - g.x, e.z - g.z) < 26 && e.attachedTo < 0)) continue;
+    if (w.armies.some((e) => e.id !== a.id && atWar(w, a.owner, e.owner) && Math.hypot(e.x - g.x, e.z - g.z) < S.enemyLiftRadius && e.attachedTo < 0)) continue;
     let s: Siege | undefined = w.sieges.find((x) => x.province === p.id);
     if (!s) {
-      s = { id: newId(w), province: p.id, attacker: a.owner, armyIds: [], progress: 0, wallHP: 100, startTick: w.tick, mode: 'starve', breached: false };
+      s = { id: newId(w), province: p.id, attacker: a.owner, armyIds: [], progress: 0, wallHP: 100, startTick: w.tick, mode: 'starve', breached: false, graceUntil: -1 };
       w.sieges.push(s);
       emit(ctx, 'siegeStart', a.owner, { province: g.name }, a.owner === w.playerRealm ? 'info' : p.owner === w.playerRealm ? 'bad' : 'info', { other: p.owner, province: p.id });
     } else if (!isFriendly(w, s.attacker, a.owner) && s.attacker !== a.owner) continue;
     a.siege = s.id;
+    // sync the roster every tick — armies join/leave, so a stale armyIds made the siege look
+    // abandoned (attackers "gone") and cancelled it at 92-100% progress
+    s.armyIds = w.armies.filter((x) => x.siege === s.id).map((x) => x.id);
     if (!s.armyIds.includes(a.id)) s.armyIds.push(a.id);
     a.stance = 'siege';
     a.path = [];
@@ -446,9 +456,41 @@ function tickSieges(ctx: SimContext): void {
     const g = ctx.geo.provinces[s.province]!;
     const besiegers = w.armies.filter((a) => a.siege === s.id && a.battle < 0);
     const attackerGone = besiegers.length === 0;
-    const rebelSiege = besiegers.length > 0 && besiegers.every((a) => a.isRebel);
-    const valid = rebelSiege ? p.controller === p.owner : p.controller >= 0 ? atWar(w, s.attacker, p.controller) : isFriendly(w, s.attacker, p.owner);
+    const rebelSiege = s.attacker < 0 || (besiegers.length > 0 && besiegers.every((a) => a.isRebel));
+    // an independent free city (owner -1) is always a valid target; owned land needs a war
+    const valid = rebelSiege
+      ? p.controller === p.owner
+      : p.owner < 0 && p.controller < 0
+        ? true
+        : p.controller >= 0
+          ? atWar(w, s.attacker, p.controller)
+          : isFriendly(w, s.attacker, p.owner);
+    if (attackerGone && valid && s.progress > 0) {
+      // hold the siege open for a grace window so a besieger stepping away (or dying) does not
+      // wipe months of progress; another army of the same attacker can take over
+      if (s.graceUntil < 0) s.graceUntil = w.tick + S.graceTicks;
+      if (w.tick < s.graceUntil) {
+        const heir = w.armies.find(
+          (x) =>
+            x.siege < 0 &&
+            x.battle < 0 &&
+            x.owner === s.attacker &&
+            x.stance !== 'rout' &&
+            Math.hypot(x.x - g.x, x.z - g.z) < S.orderedSiegeRadius,
+        );
+        if (heir) {
+          heir.siege = s.id;
+          heir.stance = 'siege';
+          heir.path = [];
+          s.graceUntil = -1;
+        }
+        continue;
+      }
+    }
     if (attackerGone || !valid) {
+      if (process.env.SIEGE_DEBUG) {
+        console.log(`  [siege ${s.id}] removed t${w.tick} prov=${s.province} attacker=${s.attacker} prog=${s.progress.toFixed(0)} gone=${attackerGone} valid=${valid} controller=${p.controller} owner=${p.owner} armies=${s.armyIds.map((id) => { const x = w.armies.find((z) => z.id === id); return x ? `#${id}(b${x.battle},${x.stance},${x.order.kind},siege${x.siege})` : `#${id}(deleted)`; }).join(',')}`);
+      }
       for (const a of w.armies) if (a.siege === s.id) {
         a.siege = -1;
         if (a.stance === 'siege') a.stance = 'idle';
@@ -468,13 +510,14 @@ function tickSieges(ctx: SimContext): void {
     power += siegeBonus;
     const fort = fortLevel(ctx, s.province);
     const garrison = p.garrison + p.population * 0.01;
-    const baseDays = 20 + fort * 18 + garrison / 25;
-    let rate = (100 / baseDays) * clamp(power / (garrison + 400), 0.4, 3);
+    const baseDays = S.baseDays + fort * S.fortDays + garrison / S.defenderDaysDivisor;
+    let rate = (100 / baseDays) * clamp(power / (garrison + S.defenderFloor), S.powerFloor, S.powerCap);
     if (s.mode === 'assault') {
-      rate *= 1.9;
-      for (const a of besiegers) for (const sl of a.slots) sl.count = Math.max(0, Math.floor(sl.count * 0.988));
-      p.garrison = Math.max(0, Math.floor(p.garrison * 0.98));
-    } else if (besiegers.some((a) => a.doctrine === 'starveOut')) rate *= 1.2;
+      rate *= S.assaultRateMul;
+      for (const a of besiegers) for (const sl of a.slots) sl.count = Math.max(0, Math.floor(sl.count * (1 - S.assaultAttrition)));
+      p.garrison = Math.max(0, Math.floor(p.garrison * (1 - S.assaultGarrisonAttrition)));
+    } else if (besiegers.some((a) => a.doctrine === 'starveOut')) rate *= S.starveDoctrineMul;
+    s.graceUntil = -1;
     s.progress = Math.min(100, s.progress + rate);
     p.garrison = Math.max(0, p.garrison - 1);
     p.devastation = Math.min(60, p.devastation + 0.3);
@@ -484,9 +527,13 @@ function tickSieges(ctx: SimContext): void {
       if (rebelSiege) {
         p.controller = -1;
         p.rebelTimer = 0;
+      } else if (p.owner < 0) {
+        // taking a free city annexes it — ownership follows the flag on the walls
+        p.owner = attackerRealm;
+        p.controller = attackerRealm;
       } else p.controller = p.controller < 0 ? p.owner : attackerRealm;
       if (attackerRealm >= 0 && w.realms[attackerRealm] && !rebelSiege) w.realms[attackerRealm]!.gold += gold;
-      p.garrison = Math.floor((g.settlement === 'city' ? 300 : g.settlement === 'castle' ? 400 : 80) * 0.3);
+      p.garrison = Math.floor((g.settlement === 'city' ? 300 : g.settlement === 'castle' ? 400 : 80) * S.captureGarrisonFraction);
       p.prosperity *= 0.75;
       p.devastation = Math.min(60, p.devastation + 15);
       p.unrest = Math.min(100, p.unrest + 10);

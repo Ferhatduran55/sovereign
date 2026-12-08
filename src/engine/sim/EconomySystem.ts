@@ -1,34 +1,37 @@
 /** Cumulative tax pool economy: prosperity pools, diminishing returns, regeneration and multi-actor investments. */
-import { aggregateEdicts } from '../../types/diplomacy';
-import { BUILDINGS, MAX_BUILDING_LEVEL } from '../../types/world';
-import type { BuildingId, ProvinceState } from '../../types/world';
-import { clamp } from '../util/math';
-import { CULTURE_PROFILE, UNIT_STATS } from '../combat/ArmyTemplate';
+import { aggregateEdicts } from '../../data/edicts';
+import { MAX_BUILDING_LEVEL } from '../../shared/types/world';
+import { BUILDING_IDS as BUILDINGS } from '../../data/buildings';
+import type { BuildingId, ProvinceState } from '../../shared/types/world';
+import { clamp } from '../../shared/util/math';
+import { CULTURE_BY_ID as CULTURE_PROFILE } from '../../data/cultures';
+import { UNIT_BY_ID as UNIT_STATS } from '../../data/units';
 import { atWar, emit } from './WorldState';
 import type { SimContext } from './WorldState';
+import { ECONOMY_BALANCE as E } from '../content/balance/economy';
 
-export const buildingCost = (level: number): number => Math.round(90 * Math.pow(level + 1, 1.4));
+export const buildingCost = (level: number): number => Math.round(E.buildingCostBase * Math.pow(level + 1, E.buildingCostExponent));
 
 export function provinceCap(ctx: SimContext, p: ProvinceState): number {
   const g = ctx.geo.provinces[p.id]!;
   const b = p.buildings;
-  return clamp(55 + p.development * 4 + g.fertility * 14 + b.irrigation * 6 + b.roads * 2 + b.market * 2, 40, 100);
+  return clamp(E.capBase + p.development * E.capPerDevelopment + g.fertility * E.capPerFertility + b.irrigation * E.capPerIrrigation + b.roads * E.capPerRoads + b.market * E.capPerMarket, E.capMin, E.capMax);
 }
 
 export function popCap(ctx: SimContext, p: ProvinceState): number {
   const g = ctx.geo.provinces[p.id]!;
-  const k = g.settlement === 'city' ? 3 : g.settlement === 'castle' ? 1.5 : g.settlement === 'village' ? 1 : 0.35;
-  return (700 + g.fertility * 2400) * k * (1 + 0.12 * p.development + 0.1 * p.buildings.irrigation);
+  const k = g.settlement === 'city' ? E.popKindCity : g.settlement === 'castle' ? E.popKindCastle : g.settlement === 'village' ? E.popKindVillage : E.popKindNone;
+  return (E.popBase + g.fertility * E.popPerFertility) * k * (1 + E.popPerDevelopment * p.development + E.popPerIrrigation * p.buildings.irrigation);
 }
 
 export function projectedYield(ctx: SimContext, p: ProvinceState, f: number): number {
   const realm = ctx.world.realms[p.owner];
   if (!realm) return 0;
   const fx = aggregateEdicts(realm.edicts);
-  const eff = (1 + 0.15 * p.development + 0.12 * p.buildings.market + fx.taxMul + fx.goldMul) * CULTURE_PROFILE[realm.culture].incomeMul * ctx.world.sandbox.taxMul;
-  const heat = 1 / (1 + p.taxHeat / 40);
-  const admin = p.governor >= 0 ? 1.08 : 1;
-  return Math.max(0, p.prosperity * f * eff * (p.population / 1200) * heat * 1.1 * admin);
+  const eff = (1 + E.yieldDevMul * p.development + E.yieldMarketMul * p.buildings.market + fx.taxMul + fx.goldMul) * CULTURE_PROFILE[realm.culture].incomeMul * ctx.world.sandbox.taxMul;
+  const heat = 1 / (1 + p.taxHeat / E.heatYieldDivisor);
+  const admin = p.governor >= 0 ? E.yieldGovernorBonus : 1;
+  return Math.max(0, p.prosperity * f * eff * (p.population / E.yieldPopDivisor) * heat * E.yieldScalar * admin);
 }
 
 /** Extract gold from the province's wealth pool (diminishing returns when over-taxed). */
@@ -36,13 +39,13 @@ export function collectTax(ctx: SimContext, realmId: number, provId: number, man
   const p = ctx.world.provinces[provId];
   const realm = ctx.world.realms[realmId];
   if (!p || !realm || p.owner !== realmId || p.controller !== realmId) return 0;
-  const f = manual ? 0.25 : 0.07;
+  const f = manual ? E.taxFractionManual : E.taxFractionAuto;
   const gold = projectedYield(ctx, p, f);
-  p.prosperity = Math.max(0, p.prosperity - p.prosperity * f * 0.9);
-  p.taxHeat = Math.min(100, p.taxHeat + (manual ? 35 : 6));
+  p.prosperity = Math.max(0, p.prosperity - p.prosperity * f * E.taxPoolDrainMul);
+  p.taxHeat = Math.min(100, p.taxHeat + (manual ? E.heatPerManual : E.heatPerAuto));
   if (manual) {
-    p.unrest = Math.min(100, p.unrest + 3);
-    p.loyalty = Math.max(0, p.loyalty - 1);
+    p.unrest = Math.min(100, p.unrest + E.manualUnrest);
+    p.loyalty = Math.max(0, p.loyalty - E.manualLoyaltyLoss);
   }
   realm.gold += gold;
   return gold;
@@ -104,13 +107,13 @@ export function recalcRealms(ctx: SimContext): void {
       if (p.owner !== r.id) continue;
       n++;
       if (p.controller === r.id) {
-        mp += p.population * 0.03;
-        proj += projectedYield(ctx, p, 0.07);
+        mp += p.population * E.manpowerPerPop;
+        proj += projectedYield(ctx, p, E.taxFractionAuto);
       }
     }
     r.provinceCount = n;
     r.manpowerMax = Math.round(mp * CULTURE_PROFILE[r.culture].manpowerMul * (1 + fx.manpowerMul) * w.sandbox.manpowerMul);
-    r.manpowerRate = Math.round(r.manpowerMax * 0.045);
+    r.manpowerRate = Math.round(r.manpowerMax * E.manpowerReplenishRate);
     r.income = Math.round(proj - upkeepOf(ctx, r.id));
     if (r.manpower > r.manpowerMax) r.manpower = r.manpowerMax;
   }
@@ -127,14 +130,20 @@ export function dailyEconomy(ctx: SimContext): void {
     const occupied = p.controller !== p.owner;
     const peace = realm && !w.diplomacy.wars.some((wr) => wr.attackers.includes(p.owner) || wr.defenders.includes(p.owner));
     const regen =
-      ((0.4 + g.fertility * 0.7 + 0.06 * p.development + 0.12 * p.buildings.irrigation + 0.08 * p.buildings.roads + 0.04 * p.tradeFlow) * clamp((cap - p.prosperity) / cap, 0, 1) * (peace ? 1.15 : 0.7) * (occupied || p.siegeId >= 0 ? 0.25 : 1)) / 5 +
+      ((E.regenBase + g.fertility * E.regenPerFertility + E.regenPerDevelopment * p.development + E.regenPerIrrigation * p.buildings.irrigation + E.regenPerRoads * p.buildings.roads + E.regenPerTrade * p.tradeFlow) * clamp((cap - p.prosperity) / cap, 0, 1) * (peace ? E.regenPeaceMul : E.regenWarMul) * (occupied || p.siegeId >= 0 ? E.regenOccupiedMul : 1)) / E.regenDivideDays +
       (fx ? fx.prosperityRegen : 0);
     p.prosperity = clamp(p.prosperity + regen - p.devastation * 0.01, 0, cap);
-    p.taxHeat = Math.max(0, p.taxHeat - 1.2);
-    p.devastation = Math.max(0, p.devastation - 0.15);
-    p.tradeFlow = Math.max(0, p.tradeFlow * 0.99);
+    p.taxHeat = Math.max(0, p.taxHeat - E.heatDailyDecay);
+    // peacetime heals faster than war damages (Phase 3.6)
+    const recovering = !!realm && !w.diplomacy.wars.some((wr) => wr.attackers.includes(realm.id) || wr.defenders.includes(realm.id));
+    p.devastation = Math.max(0, p.devastation - (recovering ? E.peaceDevastationDecay : E.devastationDailyDecay));
+    if (recovering) {
+      p.unrest = Math.max(0, p.unrest - E.peaceUnrestDecay);
+      p.prosperity = clamp(p.prosperity + E.peaceProsperityBonus, 0, cap);
+    }
+    p.tradeFlow = Math.max(0, p.tradeFlow * E.tradeFlowDailyDecay);
     const pc = popCap(ctx, p);
-    p.population = Math.max(50, Math.round(p.population + (pc - p.population) * 0.0015 - p.devastation * 0.4));
+    p.population = Math.max(E.popMin, Math.round(p.population + (pc - p.population) * E.popDrift - p.devastation * E.popDevastationLoss));
   }
 }
 
@@ -149,9 +158,9 @@ export function monthlyEconomy(ctx: SimContext): void {
     r.gold -= upkeep;
     r.manpower = Math.min(r.manpowerMax, r.manpower + r.manpowerRate);
     if (r.gold < 0) {
-      r.stability = Math.max(0, r.stability - 4);
-      for (const a of w.armies) if (a.owner === r.id) a.morale = Math.max(0.1, a.morale - 0.05);
-      r.gold = Math.max(-600, r.gold);
+      r.stability = Math.max(0, r.stability - E.bankruptStabilityLoss);
+      for (const a of w.armies) if (a.owner === r.id) a.morale = Math.max(0.1, a.morale - E.bankruptMoraleLoss);
+      r.gold = Math.max(E.bankruptGoldFloor, r.gold);
     }
     r.income = Math.round(r.gold - before);
     void collected;
@@ -163,11 +172,11 @@ export function monthlyEconomy(ctx: SimContext): void {
     let total = 0;
     for (const p of w.provinces) if (p.owner === r.id) {
       const st = ctx.geo.provinces[p.id]!.settlement;
-      total += 10 + (st === 'city' ? 40 : st === 'castle' ? 15 : 0) + p.development * 1.5;
+      total += E.scoreProvinceBase + (st === 'city' ? E.scorePerCity : st === 'castle' ? E.scorePerCastle : 0) + p.development * E.scorePerDevelopment;
     }
     let troops = 0;
     for (const a of w.armies) if (a.owner === r.id) for (const s of a.slots) troops += s.count;
-    r.score = Math.round(total + r.prestige * 0.5 + Math.max(0, r.gold) / 150 + troops / 400 + (w.battlesWon[r.id] ?? 0) * 3);
+    r.score = Math.round(total + r.prestige * E.scorePrestigeWeight + Math.max(0, r.gold) / E.scoreGoldDivisor + troops / E.scoreTroopsDivisor + (w.battlesWon[r.id] ?? 0) * E.scorePerBattleWon);
   }
 }
 
@@ -177,7 +186,7 @@ export function governorInvestments(ctx: SimContext): void {
   for (const p of w.provinces) {
     if (p.governor < 0 || p.owner < 0) continue;
     const realm = w.realms[p.owner]!;
-    if (p.prosperity < 55 || realm.gold < 250 || p.controller !== p.owner || !ctx.rng.chance(0.2)) continue;
+    if (p.prosperity < E.govMinProsperity || realm.gold < E.govMinGold || p.controller !== p.owner || !ctx.rng.chance(E.govChance)) continue;
     let best: BuildingId = 'irrigation';
     let bl = 9;
     for (const b of BUILDINGS) if (p.buildings[b] < bl) {

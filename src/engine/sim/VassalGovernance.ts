@@ -1,11 +1,12 @@
 /** Bailiffs/governors, Realm Edicts (Kararname), loyalty, unrest and rebellions. */
-import { EDICT_DEFS, aggregateEdicts } from '../../types/diplomacy';
-import type { BuildingId, DivanFocus, EdictId } from '../../types/world';
-import { MAX_BUILDING_LEVEL } from '../../types/world';
-import { clamp } from '../util/math';
-import { buildArmy } from '../combat/ArmyTemplate';
+import { EDICT_DEFS, aggregateEdicts } from '../../data/edicts';
+import type { BuildingId, DivanFocus, EdictId } from '../../shared/types/world';
+import { MAX_BUILDING_LEVEL } from '../../shared/types/world';
+import { clamp } from '../../shared/util/math';
+import { armyTotal, buildArmy } from '../combat/ArmyTemplate';
 import { recruitUnits } from '../combat/ArmyManager';
 import { buildingCost, collectTax, tryInvest } from './EconomySystem';
+import { ECONOMY_BALANCE as E } from '../content/balance/economy';
 import { emit, makeCharacter, newId, seasonOf } from './WorldState';
 import type { SimContext } from './WorldState';
 
@@ -209,10 +210,20 @@ export function monthlyDivan(ctx: SimContext): void {
       }
     }
 
-    // 3. Auto-recruit at Divan seat
-    if (r.divan.autoRecruit && r.gold > r.divan.budgetReserve + 80 && r.manpower >= 120) {
-      const unit = r.divan.focus === 'military' ? 'cavalry' : r.divan.focus === 'defense' ? 'archer' : 'spear';
-      recruitUnits(ctx, r.id, r.divan.province, unit, 100);
+    // 3. Auto-recruit: reinforce an existing host at the Divan seat (never spawn a new army),
+    //    and only while the realm can actually sustain the men it already fields.
+    if (r.divan.autoRecruit && r.gold > r.divan.budgetReserve + 80 && r.manpower >= 120 && r.income >= E.divanRecruitMinIncome) {
+      const field = w.armies.filter((a) => a.owner === r.id && !a.isHero && a.battle < 0);
+      const troops = field.reduce((n, a) => n + armyTotal(a), 0);
+      if (troops <= r.manpowerMax * E.divanRecruitMaxTroopShare) {
+        const unit = r.divan.focus === 'military' ? 'cavalry' : r.divan.focus === 'defense' ? 'archer' : 'spear';
+        const seat = ctx.geo.provinces[r.divan.province]!;
+        const host = field
+          .filter((a) => Math.hypot(a.x - seat.x, a.z - seat.z) < 60)
+          .sort((a, b) => armyTotal(b) - armyTotal(a))[0];
+        if (host) recruitUnits(ctx, r.id, r.divan.province, unit, E.divanRecruitSize, host.id);
+        else if (w.provinces[r.divan.province]!.owner === r.id) recruitUnits(ctx, r.id, r.divan.province, unit, E.divanRecruitSize);
+      }
     }
     void v;
   }

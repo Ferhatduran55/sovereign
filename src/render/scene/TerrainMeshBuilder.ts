@@ -1,0 +1,481 @@
+/** Smooth topographic mesh, sea/lake water grid, river ribbons, roads, hull ribbons, label ribbons and tree scatter. */
+import * as THREE from 'three';
+import { WORLD_SIZE } from '../../shared/types/world';
+import type { BridgeSite, RiverPath, RoadPath, Vec2 } from '../../shared/types/world';
+import type { TerrainHeightfield } from '../../engine/map/TerrainHeightfield';
+import type { HullLoop, RealmLabel } from '../../engine/map/BorderDissolver';
+import { Rng, clamp, smoothstep } from '../../shared/util/math';
+import { makeDataTexture } from './TerrainShader';
+
+export function buildTerrainGeometry(hf: TerrainHeightfield, segments: number): THREE.BufferGeometry {
+  const n = segments + 1;
+  const pos = new Float32Array(n * n * 3);
+  const nor = new Float32Array(n * n * 3);
+  const uv = new Float32Array(n * n * 2);
+  const step = WORLD_SIZE / segments;
+  const tmp = { x: 0, y: 1, z: 0 };
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      const x = i * step;
+      const z = j * step;
+      pos[k * 3] = x;
+      pos[k * 3 + 1] = hf.getHeight(x, z);
+      pos[k * 3 + 2] = z;
+      hf.getNormal(x, z, tmp);
+      nor[k * 3] = tmp.x;
+      nor[k * 3 + 1] = tmp.y;
+      nor[k * 3 + 2] = tmp.z;
+      uv[k * 2] = x / WORLD_SIZE;
+      uv[k * 2 + 1] = z / WORLD_SIZE;
+    }
+  }
+  const idx = new Uint32Array(segments * segments * 6);
+  let q = 0;
+  for (let j = 0; j < segments; j++)
+    for (let i = 0; i < segments; i++) {
+      const a = j * n + i;
+      const b = a + 1;
+      const c = a + n;
+      const d = c + 1;
+      idx[q++] = a;
+      idx[q++] = c;
+      idx[q++] = b;
+      idx[q++] = b;
+      idx[q++] = c;
+      idx[q++] = d;
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(WORLD_SIZE / 2, 20, WORLD_SIZE / 2), WORLD_SIZE);
+  return g;
+}
+
+/** RGBA: moisture, forest density, bank wetness, dilated river mask. */
+export function buildDataTexture(hf: TerrainHeightfield): THREE.DataTexture {
+  const n = hf.n;
+  const d = hf.data;
+  const river = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) {
+    if (Math.hypot(d.flowX[k]!, d.flowZ[k]!) > 0.04) river[k] = 255;
+  }
+  const dil = Uint8Array.from(river);
+  for (let j = 1; j < n - 1; j++) {
+    for (let i = 1; i < n - 1; i++) {
+      const k = j * n + i;
+      if (river[k]) continue;
+      if (river[k - 1] || river[k + 1] || river[k - n] || river[k + n]) dil[k] = 200;
+    }
+  }
+  const out = new Uint8Array(n * n * 4);
+  for (let k = 0; k < n * n; k++) {
+    out[k * 4] = Math.round(clamp(d.moisture[k]!, 0, 1) * 255);
+    out[k * 4 + 1] = Math.round(clamp(d.forest[k]!, 0, 1) * 255);
+    out[k * 4 + 2] = Math.round(smoothstep(0.78, 1, d.moisture[k]!) * 255);
+    out[k * 4 + 3] = dil[k]!;
+  }
+  return makeDataTexture(out, n, n, THREE.RGBAFormat, false);
+}
+
+/** Sea & lake water grid (rivers use ribbons). attributes: position(y = surface), aDepth. */
+export function buildSeaGeometry(hf: TerrainHeightfield): THREE.BufferGeometry {
+  const n = hf.n;
+  const d = hf.data;
+  const surf = new Float32Array(n * n).fill(NaN);
+  const orig = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) {
+    const ws = d.waterSurface[k]!;
+    if (!Number.isNaN(ws) && d.flowX[k] === 0 && d.flowZ[k] === 0) {
+      surf[k] = ws;
+      orig[k] = 1;
+    } else if (d.heights[k]! <= 0) {
+      surf[k] = 0;
+      orig[k] = 1;
+    }
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    const copy = Float32Array.from(surf);
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const k = j * n + i;
+        if (!Number.isNaN(surf[k]!)) continue;
+        for (const o of [-1, 1, -n, n]) {
+          const q = k + o;
+          if (q >= 0 && q < n * n && !Number.isNaN(surf[q]!)) {
+            copy[k] = surf[q]!;
+            break;
+          }
+        }
+      }
+    surf.set(copy);
+  }
+  const positions: number[] = [];
+  const depths: number[] = [];
+  const indices: number[] = [];
+  const map = new Int32Array(n * n).fill(-1);
+  const cell = hf.cell;
+  const vert = (k: number): number => {
+    if (map[k]! >= 0) return map[k]!;
+    const i = k % n;
+    const j = (k / n) | 0;
+    const id = positions.length / 3;
+    positions.push(i * cell, surf[k]!, j * cell);
+    depths.push(surf[k]! - d.heights[k]!);
+    map[k] = id;
+    return id;
+  };
+  for (let j = 0; j < n - 1; j++)
+    for (let i = 0; i < n - 1; i++) {
+      const a = j * n + i;
+      const b = a + 1;
+      const c = a + n;
+      const e = c + 1;
+      if (Number.isNaN(surf[a]!) || Number.isNaN(surf[b]!) || Number.isNaN(surf[c]!) || Number.isNaN(surf[e]!)) continue;
+      if (!orig[a] && !orig[b] && !orig[c] && !orig[e]) continue;
+      if (d.heights[a]! > surf[a]! + 1 && d.heights[b]! > surf[b]! + 1 && d.heights[c]! > surf[c]! + 1 && d.heights[e]! > surf[e]! + 1) continue;
+      const va = vert(a);
+      const vb = vert(b);
+      const vc = vert(c);
+      const ve = vert(e);
+      indices.push(va, vc, vb, vb, vc, ve);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('aDepth', new THREE.Float32BufferAttribute(depths, 1));
+  g.setIndex(indices);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(WORLD_SIZE / 2, 0, WORLD_SIZE / 2), WORLD_SIZE);
+  return g;
+}
+
+function resample(points: { x: number; z: number; w?: number; h?: number }[], spacing: number): { x: number; z: number; w: number; h: number; s: number }[] {
+  const out: { x: number; z: number; w: number; h: number; s: number }[] = [];
+  let acc = 0;
+  let s = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const steps = Math.max(1, Math.round(len / spacing));
+    for (let q = 0; q < steps; q++) {
+      const t = q / steps;
+      out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, w: (a.w ?? 0) + ((b.w ?? 0) - (a.w ?? 0)) * t, h: (a.h ?? 0) + ((b.h ?? 0) - (a.h ?? 0)) * t, s: s + len * t });
+    }
+    s += len;
+    acc += len;
+  }
+  const l = points[points.length - 1]!;
+  out.push({ x: l.x, z: l.z, w: l.w ?? 0, h: l.h ?? 0, s: acc });
+  return out;
+}
+
+/** Flowing river ribbons: aUv.x = across (0..1), aUv.y = distance along (world units / 10), aEndFade = 0..1 at endpoints. */
+export function buildRiverGeometry(rivers: RiverPath[], hf: TerrainHeightfield): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const uvs: number[] = [];
+  const fades: number[] = [];
+  const idx: number[] = [];
+  for (const r of rivers) {
+    const pts = resample(r.points, 3.5);
+    if (pts.length < 2) continue;
+    const base = pos.length / 3;
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const p = pts[i]!;
+      const a = pts[Math.max(0, i - 1)]!;
+      const b = pts[Math.min(n - 1, i + 1)]!;
+      let tx = b.x - a.x;
+      let tz = b.z - a.z;
+      const l = Math.hypot(tx, tz) || 1;
+      tx /= l;
+      tz /= l;
+      const taper = smoothstep(0, 3, i);
+      const hw = (0.6 * p.w + 0.8) * (0.35 + 0.65 * taper);
+      const y = Math.max(p.h, hf.getHeight(p.x, p.z) - 0.15) + 0.18;
+      const headFade = smoothstep(0, 2, i);
+      const mouthFade = r.mouth === 'sea' || r.mouth === 'lake' || r.mouth === 'river' ? smoothstep(0, 4, n - 1 - i) : 1;
+      const ef = headFade * mouthFade;
+      pos.push(p.x - tz * hw, y, p.z + tx * hw, p.x + tz * hw, y, p.z - tx * hw);
+      uvs.push(0, p.s / 10, 1, p.s / 10);
+      fades.push(ef, ef);
+      if (i > 0) {
+        const v = base + i * 2;
+        idx.push(v - 2, v, v - 1, v - 1, v, v + 1);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aUv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('aEndFade', new THREE.Float32BufferAttribute(fades, 1));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  return g;
+}
+
+export function buildRoadGeometry(roads: RoadPath[], hf: TerrainHeightfield): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const uvs: number[] = [];
+  const idx: number[] = [];
+  for (const r of roads) {
+    const pts = resample(r.points, 2.6);
+    if (pts.length < 2) continue;
+    const hw = r.major ? 1.25 : 0.85;
+    const base = pos.length / 3;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]!;
+      const a = pts[Math.max(0, i - 1)]!;
+      const b = pts[Math.min(pts.length - 1, i + 1)]!;
+      let tx = b.x - a.x;
+      let tz = b.z - a.z;
+      const l = Math.hypot(tx, tz) || 1;
+      tx /= l;
+      tz /= l;
+      const ws = hf.getWaterSurface(p.x, p.z);
+      const gy = (x: number, z: number): number => Math.max(hf.getHeight(x, z), Number.isNaN(ws) ? -99 : ws + 0.5) + 0.16;
+      pos.push(p.x - tz * hw, gy(p.x - tz * hw, p.z + tx * hw), p.z + tx * hw, p.x + tz * hw, gy(p.x + tz * hw, p.z - tx * hw), p.z - tx * hw);
+      uvs.push(0, p.s / 6, 1, p.s / 6);
+      if (i > 0) {
+        const v = base + i * 2;
+        idx.push(v - 2, v, v - 1, v - 1, v, v + 1);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aUv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  return g;
+}
+
+export function createRoadMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    uniforms: { uSeason: { value: 0.5 }, uFade: { value: 1 }, uDim: { value: 0 }, uFogTex: { value: null }, uFogOn: { value: 1 } },
+    vertexShader: /* glsl */ `attribute vec2 aUv; varying vec2 vUv; varying vec3 vWorld; void main(){ vUv = aUv; vec4 wp = modelMatrix * vec4(position,1.0); vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+    fragmentShader: /* glsl */ `
+      uniform float uSeason; uniform float uFade; uniform float uDim; uniform sampler2D uFogTex; uniform float uFogOn; varying vec2 vUv; varying vec3 vWorld;
+      void main(){
+        float edge = 1.0 - smoothstep(0.55, 1.0, abs(vUv.x - 0.5) * 2.0);
+        float worn = 0.5 + 0.5 * sin(vUv.y * 9.0);
+        vec3 c = mix(vec3(0.50,0.40,0.27), vec3(0.60,0.50,0.35), worn * 0.4);
+        float winter = smoothstep(2.6, 3.4, uSeason);
+        c = mix(c, vec3(0.80,0.84,0.88), winter * 0.55);
+        c *= 1.0 - uDim * 0.25;
+        float fog = texture2D(uFogTex, clamp(vWorld.xz / ${WORLD_SIZE.toFixed(1)}, 0.001, 0.999)).r;
+        float fogFade = mix(1.0, smoothstep(0.12, 0.5, fog), uFogOn);
+        float a = edge * 0.85 * uFade * fogFade;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(c, a);
+      }`,
+  });
+}
+
+/** Dissolved realm hull ribbons: vertex shader expands along 2D normals so width scales with camera height. */
+export function buildHullGeometry(loops: HullLoop[], hf: TerrainHeightfield, colorOf: (realm: number) => THREE.Color): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const side: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  for (const loop of loops) {
+    const pts = loop.points;
+    const n = pts.length;
+    if (n < 4) continue;
+    const c = colorOf(loop.realm);
+    const base = pos.length / 3;
+    for (let i = 0; i < n; i++) {
+      const a = pts[(i + n - 1) % n]!;
+      const b = pts[(i + 1) % n]!;
+      const p = pts[i]!;
+      let tx = b.x - a.x;
+      let tz = b.z - a.z;
+      const l = Math.hypot(tx, tz) || 1;
+      tx /= l;
+      tz /= l;
+      const y = hf.getHeight(p.x, p.z) + 1.2;
+      for (const s of [-1, 1]) {
+        pos.push(p.x, y, p.z);
+        nrm.push(-tz, tx);
+        side.push(s);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const i2 = (i + 1) % n;
+      const a = base + i * 2;
+      const b = base + i2 * 2;
+      idx.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aNrm', new THREE.Float32BufferAttribute(nrm, 2));
+  g.setAttribute('aSide', new THREE.Float32BufferAttribute(side, 1));
+  g.setAttribute('aCol', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(WORLD_SIZE / 2, 0, WORLD_SIZE / 2), WORLD_SIZE);
+  return g;
+}
+
+export function createHullMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uWidth: { value: 8 }, uOpacity: { value: 0 } },
+    vertexShader: /* glsl */ `
+      attribute vec2 aNrm; attribute float aSide; attribute vec3 aCol;
+      uniform float uWidth; varying float vSide; varying vec3 vCol;
+      void main(){
+        vec3 p = position; p.xz += aNrm * aSide * uWidth * 0.5;
+        vSide = aSide; vCol = aCol;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity; varying float vSide; varying vec3 vCol;
+      void main(){
+        float a = (1.0 - smoothstep(0.4, 1.0, abs(vSide)));
+        gl_FragColor = vec4(vCol * 1.1, a * uOpacity);
+      }`,
+  });
+}
+
+export interface LabelMeshResult {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  dispose: () => void;
+}
+
+/** Curved kingdom name ribbon lying over the terrain along the realm's main axis. */
+export function buildLabelMesh(label: RealmLabel, text: string, color: THREE.Color, hf: TerrainHeightfield): LabelMeshResult | null {
+  const spine = resample(label.points, 1);
+  if (spine.length < 3) return null;
+  const total = spine[spine.length - 1]!.s;
+  const FONT = 150;
+  const canvas = document.createElement('canvas');
+  const ctx2 = canvas.getContext('2d');
+  if (!ctx2) return null;
+  const font = `700 ${FONT}px Georgia, 'Times New Roman', serif`;
+  ctx2.font = font;
+  const spacing = 18;
+  const upper = text.toLocaleUpperCase();
+  let tw = 0;
+  for (const ch of upper) tw += ctx2.measureText(ch).width + spacing;
+  canvas.width = Math.ceil(tw + 60);
+  canvas.height = 220;
+  const c2 = canvas.getContext('2d')!;
+  c2.font = font;
+  c2.textBaseline = 'middle';
+  c2.lineJoin = 'round';
+  let x = 30;
+  const fill = `rgb(${Math.round(255 * Math.min(1, color.r * 0.55 + 0.45))},${Math.round(255 * Math.min(1, color.g * 0.55 + 0.45))},${Math.round(255 * Math.min(1, color.b * 0.55 + 0.45))})`;
+  for (const ch of upper) {
+    c2.lineWidth = 16;
+    c2.strokeStyle = 'rgba(20,14,8,0.85)';
+    c2.strokeText(ch, x, canvas.height / 2);
+    c2.fillStyle = fill;
+    c2.fillText(ch, x, canvas.height / 2);
+    x += c2.measureText(ch).width + spacing;
+  }
+  let letterH = clamp(label.thickness * 0.3, 12, 64);
+  let pxPerWorld = FONT / letterH;
+  let len = canvas.width / pxPerWorld;
+  if (len > total * 0.96) {
+    letterH *= (total * 0.96) / len;
+    pxPerWorld = FONT / letterH;
+    len = canvas.width / pxPerWorld;
+  }
+  const hh = canvas.height / pxPerWorld;
+  const s0 = Math.max(0, (total - len) / 2);
+  const SEG = 36;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const at = (s: number): { x: number; z: number; tx: number; tz: number } => {
+    let i = 0;
+    while (i + 2 < spine.length && spine[i + 1]!.s < s) i++;
+    const a = spine[i]!;
+    const b = spine[Math.min(spine.length - 1, i + 1)]!;
+    const t = b.s > a.s ? clamp((s - a.s) / (b.s - a.s), 0, 1) : 0;
+    const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l };
+  };
+  for (let i = 0; i <= SEG; i++) {
+    const u = i / SEG;
+    const p = at(s0 + u * len);
+    const ux = p.tz;
+    const uz = -p.tx;
+    for (const v of [0, 1]) {
+      const off = (v - 0.5) * hh;
+      const px = p.x + ux * off;
+      const pz = p.z + uz * off;
+      pos.push(px, hf.getHeight(px, pz) + 1.5, pz);
+      uv.push(u, v);
+    }
+    if (i > 0) {
+      const k = i * 2;
+      idx.push(k - 2, k - 1, k, k - 1, k + 1, k);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const material = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, opacity: 0, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(g, material);
+  mesh.renderOrder = 12;
+  mesh.frustumCulled = false;
+  return { mesh, material, dispose: () => { g.dispose(); tex.dispose(); material.dispose(); } };
+}
+
+/** Deterministic tree scatter: [x, z, scale, tint] per tree. */
+export function scatterTrees(hf: TerrainHeightfield, seed: number, max: number): Float32Array {
+  const rng = new Rng(seed ^ 0x7ee5);
+  const out: number[] = [];
+  const step = 5.6;
+  for (let z = step; z < WORLD_SIZE - step; z += step) {
+    for (let x = step; x < WORLD_SIZE - step; x += step) {
+      const px = x + rng.range(-2.4, 2.4);
+      const pz = z + rng.range(-2.4, 2.4);
+      const h = hf.getHeight(px, pz);
+      if (h < 1.1 || h > 34) continue;
+      const f = hf.getForest(px, pz);
+      const m = hf.getMoisture(px, pz);
+      const dens = f * 0.95 + (m > 0.45 ? 0.03 : 0);
+      if (rng.next() > dens) continue;
+      if (hf.getSlope(px, pz) > 0.7 || hf.riverStrength(px, pz) > 0 || hf.waterDepth(px, pz) > 0.02) continue;
+      if (
+        hf.riverStrength(px + 4, pz) > 0 || hf.waterDepth(px + 4, pz) > 0.02 ||
+        hf.riverStrength(px - 4, pz) > 0 || hf.waterDepth(px - 4, pz) > 0.02 ||
+        hf.riverStrength(px, pz + 4) > 0 || hf.waterDepth(px, pz + 4) > 0.02 ||
+        hf.riverStrength(px, pz - 4) > 0 || hf.waterDepth(px, pz - 4) > 0.02
+      ) continue;
+      out.push(px, pz, 0.8 + rng.next() * 0.9, rng.next());
+    }
+  }
+  const arr = new Float32Array(Math.min(out.length, max * 4));
+  const stride = out.length / 4 > max ? out.length / 4 / max : 1;
+  let w = 0;
+  for (let i = 0; i < out.length / 4 && w < max; i += stride) {
+    const k = Math.floor(i) * 4;
+    arr[w * 4] = out[k]!;
+    arr[w * 4 + 1] = out[k + 1]!;
+    arr[w * 4 + 2] = out[k + 2]!;
+    arr[w * 4 + 3] = out[k + 3]!;
+    w++;
+  }
+  return arr.subarray(0, w * 4);
+}
+
+export type { BridgeSite, Vec2 };

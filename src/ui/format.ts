@@ -1,9 +1,9 @@
 /** Shared formatting helpers: names, icons and localized event descriptions. */
-import type { Army, CourierPayload, Stance, UnitType } from '../types/entities';
-import type { EventLogEntry } from '../types/events';
-import type { Season, WeatherKind } from '../types/world';
-import type { ClientWorld } from '../engine/render/ClientWorld';
-import { t, tt } from '../i18n';
+import type { Army, CourierPayload, Stance, UnitType } from '../shared/types/entities';
+import type { EventLogEntry } from '../shared/types/events';
+import type { Season, WeatherKind } from '../shared/types/world';
+import type { ClientWorld } from '../engine/bridge/ClientWorld';
+import { t, tt } from '../shared/i18n';
 
 export function armyName(a: Army): string {
   if (a.isRebel) return t('army.rebels');

@@ -1,13 +1,13 @@
 /** Contract between the game shell (main.ts) and the UI modules. */
-import type { SettingsConfig } from '../types/config';
-import type { Command } from '../types/protocol';
-import type { RouteMode } from '../types/entities';
-import type { Severity } from '../types/events';
-import type { CouncilContext } from '../types/diplomacy';
+import type { SettingsConfig } from '../shared/types/config';
+import type { Command } from '../shared/types/protocol';
+import type { RouteMode } from '../shared/types/entities';
+import type { Severity } from '../shared/types/events';
+import type { CouncilContext } from '../shared/types/diplomacy';
 import type { GeoCore } from '../engine/map/WorldGenerator';
-import type { ClientWorld } from '../engine/render/ClientWorld';
-import type { SceneManager } from '../engine/render/SceneManager';
-import type { SfxName } from '../engine/audio/SoundEngine';
+import type { ClientWorld } from '../engine/bridge/ClientWorld';
+import type { SceneManager } from '../render/scene/SceneManager';
+import type { SfxName } from '../render/audio/SoundEngine';
 
 export type SelKind = 'none' | 'province' | 'armies' | 'siege' | 'battle' | 'courier';
 export interface Selection {

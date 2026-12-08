@@ -1,7 +1,7 @@
 /** IndexedDB save slots (named, timestamped), .json export/import and localStorage settings. */
-import { DEFAULT_SETTINGS } from '../types/config';
-import type { SaveSlot, SettingsConfig } from '../types/config';
-import type { SaveGame } from '../types/protocol';
+import { DEFAULT_SETTINGS } from '../shared/types/config';
+import type { SaveSlot, SettingsConfig } from '../shared/types/config';
+import type { SaveGame } from '../shared/types/protocol';
 
 const DB_NAME = 'project-sovereign';
 const SETTINGS_KEY = 'sovereign.settings.v2';

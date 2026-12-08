@@ -1,14 +1,12 @@
 /** War Council (Kurultay): contextual doctrines with live modifiers, uncertainty ranges and risk rolls. */
-import { DOCTRINES_BY_CONTEXT } from '../../types/diplomacy';
-import type { CouncilContext, CouncilModifier, CouncilOption, CouncilSession, DoctrineId } from '../../types/diplomacy';
-import { clamp } from '../util/math';
+import { DOCTRINES_BY_CONTEXT } from '../../data/doctrines';
+import type { CouncilContext, CouncilModifier, CouncilOption, CouncilSession, DoctrineId } from '../../shared/types/diplomacy';
+import { clamp } from '../../shared/util/math';
 import { regionIndex } from '../sim/SupplySystem';
 import { atWar, emit, newId, seasonOf } from '../sim/WorldState';
 import type { SimContext } from '../sim/WorldState';
 import { armyRecon, armyTotal } from './ArmyTemplate';
 import { findArmy } from './ArmyManager';
-
-const sessions = new Map<number, CouncilSession>();
 
 function share(a: { slots: { type: string; count: number }[] }, ...types: string[]): number {
   let n = 0;
@@ -160,21 +158,23 @@ export function openCouncil(ctx: SimContext, realmId: number, context: CouncilCo
     armyName: a.commander.name,
     targetName: tp ? ctx.geo.provinces[tp.id]!.name : g.name,
   };
-  sessions.set(session.id, session);
-  if (sessions.size > 20) sessions.delete(sessions.keys().next().value as number);
+  const registry = w.councils ?? (w.councils = {});
+  registry[session.id] = session;
+  const ids = Object.keys(registry).map(Number);
+  if (ids.length > 20) delete registry[ids.sort((a, b) => a - b)[0]!];
   return session;
 }
 
 export function chooseDoctrine(ctx: SimContext, realmId: number, sessionId: number, doctrine: DoctrineId): boolean {
   const w = ctx.world;
-  const s = sessions.get(sessionId);
+  const s = w.councils?.[sessionId];
   const realm = w.realms[realmId];
   const a = s ? findArmy(ctx, s.armyId) : undefined;
   if (!s || !a || !realm || a.owner !== realmId) return false;
   const opt = s.options.find((o) => o.doctrine === doctrine);
   if (!opt || realm.gold < opt.cost) return false;
   realm.gold -= opt.cost;
-  sessions.delete(sessionId);
+  delete w.councils[sessionId];
   const success = ctx.rng.chance(opt.success);
   const disaster = !success && ctx.rng.chance(opt.risk);
   const days = (n: number): number => w.tick + n * 10;
@@ -249,7 +249,8 @@ export function aiCouncil(ctx: SimContext, realmId: number, armyId: number, cont
     }
   }
   if (best) chooseDoctrine(ctx, realmId, s.id, best.doctrine);
-  sessions.delete(s.id);
+  // the AI never leaves a session open — otherwise they accumulate in the saved world
+  else delete ctx.world.councils[s.id];
 }
 
 export function sessionTotal(ctx: SimContext, armyId: number): number {

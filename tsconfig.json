@@ -18,7 +18,13 @@
     /* Path mapping */
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@shared/*": ["src/shared/*"],
+      "@data/*": ["src/data/*"],
+      "@engine/*": ["src/engine/*"],
+      "@render/*": ["src/render/*"],
+      "@ui/*": ["src/ui/*"],
+      "@app/*": ["src/app/*"]
     },
 
     /* Linting */

@@ -1,0 +1,61 @@
+/**
+ * Save migrations (shared layer — pure functions, no DOM, no engine imports).
+ *
+ * A save carries the world exactly as it was; when the world *shape* changes we must upgrade old
+ * saves instead of rejecting them. Every migration is a small, deterministic transform.
+ */
+import type { SaveGame } from '../types/protocol';
+
+/** Oldest format we can still open. */
+export const MIN_SUPPORTED_VERSION = 3;
+/** Current format (mirrors `WORLD_VERSION` in the engine). */
+export const CURRENT_SAVE_VERSION = 4;
+
+type MutableSave = SaveGame & { world: Record<string, unknown> & SaveGame['world'] };
+
+/**
+ * v3 -> v4: War Council sessions lived in a module-level Map inside `WarCouncil.ts`. They were never
+ * saved, so an old save simply has no open councils — start empty.
+ */
+function migrateV3toV4(save: MutableSave): void {
+  const world = save.world;
+  if (!world.councils || typeof world.councils !== 'object') world.councils = {};
+}
+
+const STEPS: { from: number; to: number; apply: (s: MutableSave) => void }[] = [
+  { from: 3, to: 4, apply: migrateV3toV4 },
+];
+
+export interface MigrationResult {
+  save: SaveGame;
+  /** versions that were applied, in order (empty when the save was already current) */
+  applied: number[];
+}
+
+/**
+ * Upgrade a save to `CURRENT_SAVE_VERSION`.
+ * Throws when the save is newer than this build or older than `MIN_SUPPORTED_VERSION`.
+ */
+export function migrateSave(save: SaveGame): MigrationResult {
+  const from = save.version;
+  if (from > CURRENT_SAVE_VERSION) {
+    throw new Error(`save version ${from} is newer than this build (${CURRENT_SAVE_VERSION})`);
+  }
+  if (from < MIN_SUPPORTED_VERSION) {
+    throw new Error(`save version ${from} is older than the supported minimum (${MIN_SUPPORTED_VERSION})`);
+  }
+  const applied: number[] = [];
+  let version = from;
+  const mutable = save as MutableSave;
+  while (version < CURRENT_SAVE_VERSION) {
+    const step = STEPS.find((s) => s.from === version);
+    if (!step) throw new Error(`no migration from save version ${version}`);
+    step.apply(mutable);
+    applied.push(step.to);
+    version = step.to;
+    mutable.version = version;
+    // the embedded world carries its own version too — keep both in sync
+    mutable.world.version = version;
+  }
+  return { save, applied };
+}

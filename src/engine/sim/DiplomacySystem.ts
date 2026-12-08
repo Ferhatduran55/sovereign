@@ -1,11 +1,14 @@
 /** Wars, peace terms, alliances, coalitions, trade pacts, vassalization and diplomatic offers. */
-import type { DiplomacyAction, PeaceTerms, Treaty, TreatyKind, War } from '../../types/diplomacy';
-import { clamp } from '../util/math';
+import type { DiplomacyAction, PeaceTerms, Treaty, TreatyKind, War } from '../../shared/types/diplomacy';
+import { clamp } from '../../shared/util/math';
 import { addRel, atWar, emit, getRel, hasTreaty, overlordOf, realmStrength } from './WorldState';
 import type { SimContext } from './WorldState';
 import { spawnTradeCaravan } from './CourierSystem';
+import { AI_BALANCE as AI } from '../content/balance/ai';
 
-const TRUCE_DAYS = 1080;
+// Phase 3.8: 1080 days (3 years) of forced peace made the world stall; 240 days lets a won war
+// be followed up while still giving the loser time to recover.
+const TRUCE_DAYS = AI.truceDays;
 
 export function findWar(ctx: SimContext, a: number, b: number): War | undefined {
   return ctx.world.diplomacy.wars.find((w) => (w.attackers.includes(a) && w.defenders.includes(b)) || (w.attackers.includes(b) && w.defenders.includes(a)));

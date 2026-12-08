@@ -1,0 +1,80 @@
+/**
+ * Save-migration probe: proves an old save is upgraded instead of rejected.
+ *
+ * Builds a v4 world, strips everything a v3 save could not have had (the war-council registry),
+ * then runs the same migration the worker runs on load and asserts the transform is complete and
+ * idempotent. Exits non-zero on failure so it can gate a phase.
+ */
+import { defaultNewGame } from '../src/shared/types/config';
+import { createWorldState } from '../src/engine/sim/WorldState';
+import { generateWorld } from '../src/engine/map/WorldGenerator';
+import { setActiveHeightfield } from '../src/engine/map/TerrainHeightfield';
+import { hashString } from '../src/shared/util/math';
+import { CURRENT_SAVE_VERSION, MIN_SUPPORTED_VERSION, migrateSave } from '../src/shared/save/migrate';
+import type { SaveGame } from '../src/shared/types/protocol';
+
+const cfg = { ...defaultNewGame(), seed: '123456' };
+const seed = hashString(cfg.seed);
+const geo = generateWorld({
+  seed,
+  provinceCount: cfg.provinceCount,
+  cityCount: cfg.cityCount,
+  villagesPerCity: cfg.villagesPerCity,
+  realmCount: cfg.rivals + 1,
+  worldType: cfg.worldType,
+  waterRatio: cfg.waterRatio,
+  riverDensity: cfg.riverDensity,
+  lakeDensity: cfg.lakeDensity,
+  provinceScale: cfg.provinceScale,
+  playerCulture: cfg.culture,
+});
+setActiveHeightfield(geo.hf);
+const world = createWorldState(cfg, geo, seed);
+
+const v3 = {
+  version: 3,
+  name: 'legacy',
+  savedAt: 0,
+  checksum: geo.checksum,
+  config: cfg,
+  world: { ...world, version: 3 } as typeof world,
+  client: null,
+} as SaveGame;
+delete (v3.world as unknown as Record<string, unknown>).councils;
+
+let failures = 0;
+const check = (label: string, ok: boolean): void => {
+  console.log(`  ${ok ? '✓' : '✗'} ${label}`);
+  if (!ok) failures++;
+};
+
+const r1 = migrateSave(structuredClone(v3));
+check(`v3 -> v${CURRENT_SAVE_VERSION} applied (${r1.applied.join(' -> ')})`, r1.save.version === CURRENT_SAVE_VERSION && r1.applied.length === 1);
+check('war-council registry created', typeof r1.save.world.councils === 'object' && r1.save.world.councils !== null);
+check('world version advanced', r1.save.world.version === CURRENT_SAVE_VERSION);
+
+const r2 = migrateSave(structuredClone(r1.save));
+check('migration is idempotent (no steps re-applied)', r2.applied.length === 0 && r2.save.version === CURRENT_SAVE_VERSION);
+
+const current = { ...structuredClone(v3), version: CURRENT_SAVE_VERSION } as SaveGame;
+current.world.version = CURRENT_SAVE_VERSION;
+check('current save is passed through untouched', migrateSave(current).applied.length === 0);
+
+let rejectedFuture = false;
+try {
+  migrateSave({ ...structuredClone(v3), version: CURRENT_SAVE_VERSION + 1 });
+} catch {
+  rejectedFuture = true;
+}
+check('a save from a newer build is rejected', rejectedFuture);
+
+let rejectedAncient = false;
+try {
+  migrateSave({ ...structuredClone(v3), version: MIN_SUPPORTED_VERSION - 1 });
+} catch {
+  rejectedAncient = true;
+}
+check(`a save older than v${MIN_SUPPORTED_VERSION} is rejected`, rejectedAncient);
+
+console.log(failures === 0 ? 'PASS: save migrations verified' : `FAIL: ${failures} check(s) failed`);
+process.exit(failures === 0 ? 0 : 1);

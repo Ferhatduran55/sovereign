@@ -1,9 +1,9 @@
 /** Multi-army management: orders, free-form movement, corps, merge/split, Bannerlord-style assembly & autonomous stances. */
-import type { Army, ArmyOrder, BattleLine, OrderKind, PresetId, RouteMode, Stance, UnitType } from '../../types/entities';
-import { aggregateEdicts } from '../../types/diplomacy';
-import { TICKS_PER_DAY } from '../../types/world';
-import type { Vec2 } from '../../types/world';
-import { clamp } from '../util/math';
+import type { Army, ArmyOrder, BattleLine, OrderKind, PresetId, RouteMode, Stance, UnitType } from '../../shared/types/entities';
+import { aggregateEdicts } from '../../data/edicts';
+import { TICKS_PER_DAY } from '../../shared/types/world';
+import type { Vec2 } from '../../shared/types/world';
+import { clamp } from '../../shared/util/math';
 import { provinceAt } from '../map/WorldGenerator';
 import { riskGridFor } from '../sim/CourierSystem';
 import { atWar, emit, isFriendly, makeCharacter, newId, seasonOf } from '../sim/WorldState';
@@ -184,7 +184,12 @@ export function removeArmy(ctx: SimContext, id: number): void {
   for (const s of w.sieges) s.armyIds = s.armyIds.filter((i) => i !== id);
 }
 
-export function recruitUnits(ctx: SimContext, owner: number, provId: number, unit: UnitType, count: number): boolean {
+/**
+ * Recruit `count` men of `unit` at a province.
+ * `hostId` (optional) forces the recruits into an existing army — used by the AI to reinforce its
+ * field armies instead of spawning a new one army per batch (Phase 3.1).
+ */
+export function recruitUnits(ctx: SimContext, owner: number, provId: number, unit: UnitType, count: number, hostId = -1): boolean {
   const w = ctx.world;
   const p = w.provinces[provId];
   const g = ctx.geo.provinces[provId];
@@ -194,7 +199,9 @@ export function recruitUnits(ctx: SimContext, owner: number, provId: number, uni
   if (r.gold < cost.gold || r.manpower < cost.manpower) return false;
   r.gold -= cost.gold;
   r.manpower -= cost.manpower;
-  const host = w.armies.find((a) => a.owner === owner && a.battle < 0 && Math.hypot(a.x - g.x, a.z - g.z) < 24 && !a.isHero);
+  const host =
+    (hostId >= 0 ? w.armies.find((a) => a.id === hostId && a.owner === owner && a.battle < 0) : undefined) ??
+    w.armies.find((a) => a.owner === owner && a.battle < 0 && Math.hypot(a.x - g.x, a.z - g.z) < 24 && !a.isHero);
   if (host) {
     const s = host.slots.find((x) => x.type === unit);
     if (s) {
@@ -357,6 +364,28 @@ function runOrder(ctx: SimContext, a: Army): void {
       break;
     }
     case 'besiege': {
+      const target = w.provinces[o.province];
+      // Phase 3.3: the order is complete once the province is ours (or the war with its holder is
+      // over). Without this the army idles on the tile forever — 89% of besiege orders got stuck
+      // this way, mostly on settlement 'none' wilderness that flips controller instantly.
+      const settlement = target ? ctx.geo.provinces[target.id]!.settlement : 'none';
+      const ours = !!target && target.owner === a.owner && target.controller === a.owner;
+      // wilderness needs no siege: occupying it is enough (ownership changes at peace)
+      const occupiedWild = !!target && settlement === 'none' && target.controller === a.owner;
+      // an ally/overlord holding it for us also completes the order
+      const alliedHold =
+        !!target &&
+        target.controller >= 0 &&
+        target.controller !== a.owner &&
+        isFriendly(w, a.owner, target.controller) &&
+        !atWar(w, a.owner, target.owner);
+      // a province of ours in open rebellion stays a valid target — never abandon that siege
+      const done = !target || ours || occupiedWild || alliedHold;
+      if (done) {
+        a.order = { ...o, kind: 'none' };
+        if (a.stance === 'march') a.stance = 'idle';
+        break;
+      }
       const g = ctx.geo.provinces[o.province];
       if (g && Math.hypot(g.x - a.x, g.z - a.z) > 15 && a.path.length === 0 && a.siege < 0) repath(g.x, g.z);
       break;

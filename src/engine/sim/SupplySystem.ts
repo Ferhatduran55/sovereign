@@ -1,10 +1,11 @@
 /** Supply lines, seasonal attrition, forage and encampment recovery. */
-import { aggregateEdicts } from '../../types/diplomacy';
-import { clamp } from '../util/math';
+import { aggregateEdicts } from '../../data/edicts';
+import { clamp } from '../../shared/util/math';
 import { armyTotal } from '../combat/ArmyTemplate';
 import { provinceAt } from '../map/WorldGenerator';
 import { isFriendly, seasonOf } from './WorldState';
 import type { SimContext } from './WorldState';
+import { SUPPLY_BALANCE as SB } from '../content/balance/supply';
 
 export function dailySupply(ctx: SimContext): void {
   const w = ctx.world;
@@ -18,34 +19,34 @@ export function dailySupply(ctx: SimContext): void {
     const fx = realm ? aggregateEdicts(realm.edicts) : null;
     const camp = a.stance === 'camp' || a.stance === 'idle' || a.stance === 'siege';
     if (home && realm) {
-      const need = total * 0.0006;
+      const need = total * SB.homeNeedPerMan;
       if (realm.supplies > need) {
         realm.supplies -= need;
-        a.supplies = clamp(a.supplies + (camp ? 0.16 : 0.08), 0, 1);
-      } else a.supplies = clamp(a.supplies + 0.02, 0, 1);
-      if (p && p.buildings.roads > 0) a.supplies = clamp(a.supplies + 0.02 * p.buildings.roads, 0, 1);
+        a.supplies = clamp(a.supplies + (camp ? SB.homeRecoverCamp : SB.homeRecoverMarch), 0, 1);
+      } else a.supplies = clamp(a.supplies + SB.homeTrickle, 0, 1);
+      if (p && p.buildings.roads > 0) a.supplies = clamp(a.supplies + SB.roadRecoverPerLevel * p.buildings.roads, 0, 1);
     } else {
-      const forage = p ? (p.prosperity / 100) * 0.012 : 0;
-      const cons = 0.026 + total / 90000 - forage - (camp ? 0.008 : 0);
+      const forage = p ? (p.prosperity / 100) * SB.foreignForageFromProsperity : 0;
+      const cons = SB.foreignConsumptionBase + total * SB.foreignConsumptionPerMan - forage - (camp ? SB.foreignCampRelief : 0);
       a.supplies = clamp(a.supplies - cons * (fx ? 1 - fx.supplyMul * 0.5 : 1), 0, 1);
     }
     // seasonal attrition
     let attr = 0;
-    if (a.supplies < 0.15) attr += 0.005;
+    if (a.supplies < 0.15) attr += SB.attritionLowSupply;
     if (!home && season === 'winter') {
       const h = ctx.geo.hf.getHeight(a.x, a.z);
-      attr += 0.0016 * (1 + h / 60);
+      attr += SB.attritionWinterBase * (1 + h * SB.attritionWinterPerHeight);
       const rw = ctx.world.weather[regionIndex(a.x, a.z)];
-      if (rw && rw.kind === 'snow') attr += 0.0012;
+      if (rw && rw.kind === 'snow') attr += SB.attritionSnow;
     }
     if (attr > 0 && total > 0) {
       for (const s of a.slots) s.count = Math.max(0, Math.floor(s.count * (1 - attr)));
     }
     // organization recovery
     if (a.battle < 0 && a.stance !== 'rout') {
-      const rec = home ? (camp ? 0.02 : 0.008) : camp ? 0.008 : -0.002;
-      a.organization = clamp(a.organization + rec * (a.supplies > 0.3 ? 1 : -0.6), 0, 1);
-      a.morale = clamp(a.morale + (a.supplies > 0.3 ? 0.004 : -0.01), 0.05, 1);
+      const rec = home ? (camp ? SB.orgRecoverHomeCamp : SB.orgRecoverHomeMarch) : camp ? SB.orgRecoverForeignCamp : SB.orgRecoverForeignMarch;
+      a.organization = clamp(a.organization + rec * (a.supplies > SB.orgSuppliesHealtyThreshold ? 1 : -0.6), 0, 1);
+      a.morale = clamp(a.morale + (a.supplies > SB.orgSuppliesHealtyThreshold ? SB.moraleRecover : SB.moraleStarveLoss), 0.05, 1);
     }
   }
 }
@@ -59,13 +60,13 @@ export function regionIndex(x: number, z: number): number {
 export function monthlySupply(ctx: SimContext): void {
   const w = ctx.world;
   for (const p of w.provinces) {
-    p.supply = clamp(20 + p.prosperity * 0.4 + p.buildings.roads * 12 + p.buildings.irrigation * 8, 0, 100);
+    p.supply = clamp(SB.provinceSupplyBase + p.prosperity * SB.provinceSupplyPerProsperity + p.buildings.roads * SB.provinceSupplyPerRoads + p.buildings.irrigation * SB.provinceSupplyPerIrrigation, 0, 100);
   }
   for (const r of w.realms) {
     if (!r.alive) continue;
     const fx = aggregateEdicts(r.edicts);
     let gain = 0;
-    for (const p of w.provinces) if (p.owner === r.id && p.controller === r.id) gain += p.supply * 0.35;
-    r.supplies = Math.min(3000, r.supplies + gain * (1 + fx.supplyMul));
+    for (const p of w.provinces) if (p.owner === r.id && p.controller === r.id) gain += p.supply * SB.realmGainPerProvinceSupply;
+    r.supplies = Math.min(SB.realmSupplyCap, r.supplies + gain * (1 + fx.supplyMul));
   }
 }

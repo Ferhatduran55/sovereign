@@ -3,12 +3,12 @@
  * heightfield, lakes, Voronoi province graph (logic only), settlements, roads and bridges.
  */
 import { Delaunay } from 'd3-delaunay';
-import { NAV_CELL, NAV_N, RASTER_N, SEA_LEVEL, WORLD_SIZE } from '../../types/world';
+import { NAV_CELL, NAV_N, RASTER_N, SEA_LEVEL, WORLD_SIZE } from '../../shared/types/world';
 import type {
   BridgeSite, Biome, CultureId, GeometryPacket, HeightfieldData, LakeInfo, ProvinceGeo, ProvinceScale, RiverPath, RiverPoint, RoadPath, SettlementKind, Vec2, WorldType,
-} from '../../types/world';
-import { MinHeap, Rng, clamp, fbm, lerp, ridged, smoothstep } from '../util/math';
-import { generateName } from '../util/NameGenerator';
+} from '../../shared/types/world';
+import { MinHeap, Rng, clamp, fbm, lerp, ridged, smoothstep } from '../../shared/util/math';
+import { generateName } from '../../shared/util/names';
 import { Pathfinder } from './Pathfinder';
 import { TerrainHeightfield, allocateHeightfield } from './TerrainHeightfield';
 
@@ -1160,16 +1160,22 @@ export function generateWorld(p: WorldGenParams, progress: Progress = () => unde
     }
   }
   for (let i = 0; i < count; i++) if (startOwners[i]! < 0) startOwners[i] = 0;
-  // throne: most central city
-  let throne = chosen[0]!;
+  // throne: the most central city that is NOT a realm start — an independent "free city".
+  // Phase 3.4: spawning the throne on a capital made the 'throne' victory a free 5-year win.
+  // It is a city without an owner at start, so taking and holding it requires an actual conquest.
+  let throne = -1;
   let td = 1e9;
   for (const c of chosen) {
-    const dd = Math.hypot(provinces[c]!.x - WORLD_SIZE / 2, provinces[c]!.z - WORLD_SIZE / 2) + (realmStarts.includes(c) ? 120 : 0);
+    if (realmStarts.includes(c)) continue;
+    const dd = Math.hypot(provinces[c]!.x - WORLD_SIZE / 2, provinces[c]!.z - WORLD_SIZE / 2);
     if (dd < td) {
       td = dd;
       throne = c;
     }
   }
+  if (throne < 0) throne = chosen[0]!;
+  // the free city belongs to no realm: hand it to a neutral owner by unlinking it from startOwners
+  startOwners[throne] = -1;
 
   // ---- navigation, roads, bridges
   progress('roads', 0.7);

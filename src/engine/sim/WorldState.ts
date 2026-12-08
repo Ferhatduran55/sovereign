@@ -1,54 +1,28 @@
 /** Authoritative simulation state, shared helpers, world creation, score & victory conditions. */
-import { BANNER_COLORS, DEFAULT_SANDBOX, randomBanner } from '../../types/config';
-import type { NewGameConfig, SandboxState } from '../../types/config';
-import type { Army, Battle, Corps, Courier, Siege } from '../../types/entities';
-import type { Vec2 as Vec2Like } from '../../types/world';
-import type { DiplomacyState, TreatyKind } from '../../types/diplomacy';
-import type { EventKind, EventLogEntry, Severity, TimelapseFrame, VictoryState } from '../../types/events';
-import { DAYS_PER_YEAR, SEASONS, TICKS_PER_DAY, WEATHER_GRID } from '../../types/world';
-import type { BridgeSite, Character, CharacterRole, CultureId, ProvinceState, Realm, RegionWeather, RoadPath, Season, SettlementKind, TerrainMod, TraitId } from '../../types/world';
-import { CULTURES, TRAITS } from '../../types/world';
-import { Rng, clamp } from '../util/math';
-import { generateName } from '../util/NameGenerator';
+import { BANNER_COLORS, DEFAULT_SANDBOX, randomBanner } from '../../shared/types/config';
+import type { NewGameConfig } from '../../shared/types/config';
+import type { Vec2 as Vec2Like } from '../../shared/types/world';
+import type { TreatyKind } from '../../shared/types/diplomacy';
+import type { EventKind, Severity } from '../../shared/types/events';
+import { DAYS_PER_YEAR, SEASONS, TICKS_PER_DAY, WEATHER_GRID } from '../../shared/types/world';
+import type { Character, CharacterRole, CultureId, Realm, Season, TraitId } from '../../shared/types/world';
+import type { WorldState } from '../../shared/types/worldState';
+import { CULTURES, TRAITS } from '../../shared/types/world';
+import { DIFFICULTY_PROFILES } from '../content/balance/difficulty';
+import { VICTORY_BALANCE as V } from '../content/balance/victory';
+import { Rng, clamp } from '../../shared/util/math';
+import { generateName } from '../../shared/util/names';
 import type { Pathfinder } from '../map/Pathfinder';
 import type { WorldGeometry } from '../map/WorldGenerator';
 import { armyPower, armyTotal, buildArmy, makeSlots } from '../combat/ArmyTemplate';
 
-export const WORLD_VERSION = 3;
+/**
+ * Save format version.
+ * 3 -> 4 (Phase 2.8): open War Council sessions moved from module scope into `world.councils`.
+ */
+export const WORLD_VERSION = 4;
 
-export interface WorldState {
-  version: number;
-  config: NewGameConfig;
-  seed: number;
-  rngState: number;
-  tick: number;
-  speed: number;
-  paused: boolean;
-  nextId: number;
-  nextEventId: number;
-  playerRealm: number;
-  realms: Realm[];
-  provinces: ProvinceState[];
-  armies: Army[];
-  corps: Corps[];
-  couriers: Courier[];
-  sieges: Siege[];
-  battles: Battle[];
-  diplomacy: DiplomacyState;
-  weather: RegionWeather[];
-  terrainMods: TerrainMod[];
-  dynamicRoads: RoadPath[];
-  dynamicBridges: BridgeSite[];
-  settlementChanges: { id: number; settlement: SettlementKind; x: number; z: number; name?: string }[];
-  log: EventLogEntry[];
-  snapshots: TimelapseFrame[];
-  sandbox: SandboxState;
-  victory: VictoryState | null;
-  throneProvince: number;
-  throneHolder: number;
-  throneSince: number;
-  battlesWon: number[];
-}
+export type { WorldState } from '../../shared/types/worldState';
 
 export interface SimContext {
   world: WorldState;
@@ -164,7 +138,7 @@ export function makeCharacter(w: WorldState, rng: Rng, role: CharacterRole, cult
   };
 }
 
-const DIFF_AI: Record<string, number> = { easy: 0.8, normal: 1, hard: 1.2, brutal: 1.5 };
+// Difficulty profiles live in engine/content/balance/difficulty.ts (ADR-0003).
 
 export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: number): WorldState {
   const rng = new Rng(seed ^ 0x51ed270b);
@@ -178,6 +152,7 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
     speed: 1,
     paused: true,
     nextId: 1,
+    councils: {},
     nextEventId: 1,
     playerRealm: 0,
     realms: [],
@@ -202,7 +177,8 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
     throneSince: 0,
     battlesWon: new Array<number>(R).fill(0),
   };
-  const mul = DIFF_AI[cfg.difficulty] ?? 1;
+  const prof = DIFFICULTY_PROFILES[cfg.difficulty] ?? DIFFICULTY_PROFILES.normal;
+  const mul = prof.aiGoldStart;
   const usedColors = new Set<number>([cfg.banner?.primary ?? cfg.bannerColor]);
   const palette = BANNER_COLORS.filter((c) => c !== (cfg.banner?.primary ?? cfg.bannerColor));
   let pi = 0;
@@ -266,6 +242,7 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
     const kindMul = g.settlement === 'city' ? 3 : g.settlement === 'castle' ? 1.5 : g.settlement === 'village' ? 1 : 0.35;
     const dev = clamp(dev0 + (g.settlement === 'city' ? 2 : g.settlement === 'castle' ? 1 : 0), 1, 10);
     const cap = clamp(55 + dev * 4 + g.fertility * 14, 40, 100);
+    // -1 = independent free city (the throne province); every other province belongs to a realm
     const owner = geo.startOwners[g.id] ?? 0;
     w.provinces.push({
       id: g.id,
@@ -275,7 +252,7 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
       prosperity: Math.round(cap * (0.6 + rng.next() * 0.15)),
       prosperityCap: Math.round(cap),
       development: dev,
-      loyalty: 68 + rng.int(0, 10) + (g.id === w.realms[owner]!.capital ? 15 : 0),
+      loyalty: 68 + rng.int(0, 10) + (owner >= 0 && g.id === w.realms[owner]!.capital ? 15 : 0),
       unrest: 0,
       taxHeat: 0,
       buildings: { irrigation: 0, roads: 0, walls: g.settlement === 'city' ? 1 : g.settlement === 'castle' ? 2 : 0, watchtower: g.settlement === 'castle' ? 1 : 0, market: g.settlement === 'city' ? 1 : 0 },
@@ -365,15 +342,17 @@ export function checkVictory(ctx: SimContext): void {
   if (kind === 'endless') return;
   if (kind === 'conquest' && alive.length === 1) {
     w.victory = { kind: 'conquest', winner: alive[0]!.id, tick: w.tick };
-  } else if (kind === 'throne' && w.throneHolder >= 0 && w.tick - w.throneSince >= 5 * DAYS_PER_YEAR * TICKS_PER_DAY) {
+  } else if (kind === 'throne' && w.throneHolder >= 0 && w.tick - w.throneSince >= V.throneHoldYears * DAYS_PER_YEAR * TICKS_PER_DAY) {
     w.victory = { kind: 'throne', winner: w.throneHolder, tick: w.tick };
   } else if (kind === 'sovereignty') {
     let total = 0;
-    for (const g of ctx.geo.provinces) total += 10 + (g.settlement === 'city' ? 40 : g.settlement === 'castle' ? 15 : 0);
-    const target = total * 0.6;
-    const best = [...alive].sort((a, b) => b.score - a.score)[0]!;
+    for (const g of ctx.geo.provinces) total += V.scoreProvinceBase + (g.settlement === 'city' ? V.scorePerCity : g.settlement === 'castle' ? V.scorePerCastle : 0);
+    const ranked = [...alive].sort((a, b) => b.score - a.score);
+    const best = ranked[0]!;
+    const chaser = ranked[1]?.score ?? 0;
+    const target = total * V.sovereigntyScoreShare + chaser * V.sovereigntyChaserShare;
     const years = w.tick / (DAYS_PER_YEAR * TICKS_PER_DAY);
-    if (best.score >= target || years >= 150) w.victory = { kind: 'sovereignty', winner: best.id, tick: w.tick };
+    if (best.score >= target || years >= V.sovereigntyYearLimit) w.victory = { kind: 'sovereignty', winner: best.id, tick: w.tick };
   }
   if (w.victory) {
     w.snapshots.push({ tick: w.tick, owners: encodeOwners(w) });

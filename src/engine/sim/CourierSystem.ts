@@ -1,9 +1,9 @@
 /** Smart couriers & caravans: fastest/safest routing, dynamic rerouting and contextual interception. */
-import type { BuildingId } from '../../types/world';
-import type { Courier, CourierPayload, CourierTask, OrderKind, RouteMode, UnitType } from '../../types/entities';
-import { TICKS_PER_DAY } from '../../types/world';
-import { aggregateEdicts } from '../../types/diplomacy';
-import { clamp } from '../util/math';
+import type { BuildingId } from '../../shared/types/world';
+import type { Courier, CourierPayload, CourierTask, OrderKind, RouteMode, UnitType } from '../../shared/types/entities';
+import { TICKS_PER_DAY } from '../../shared/types/world';
+import { aggregateEdicts } from '../../data/edicts';
+import { clamp } from '../../shared/util/math';
 import { armyRecon, armyTotal } from '../combat/ArmyTemplate';
 import { raiseArmy, recruitUnits } from '../combat/ArmyManager';
 import { provinceAt } from '../map/WorldGenerator';

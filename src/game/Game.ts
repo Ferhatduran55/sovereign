@@ -1,21 +1,22 @@
 /** Game shell: boots the renderer, SimWorker, UI modules, input (selection, marquee, orders, hotkeys) and save/load flows. */
 import SimWorkerCtor from '../engine/sim/SimWorker?worker&inline';
-import { setLanguage, t, tt } from '../i18n';
-import type { SettingsConfig, NewGameConfig } from '../types/config';
-import type { RouteMode } from '../types/entities';
-import type { Severity } from '../types/events';
-import type { CouncilContext } from '../types/diplomacy';
-import type { Command, SaveGame, WorkerMessage } from '../types/protocol';
-import { WORLD_SIZE } from '../types/world';
-import { SoundEngine } from '../engine/audio/SoundEngine';
-import type { SfxName } from '../engine/audio/SoundEngine';
+import { setLanguage, t, tt } from '../shared/i18n';
+import type { SettingsConfig, NewGameConfig } from '../shared/types/config';
+import type { RouteMode } from '../shared/types/entities';
+import type { Severity } from '../shared/types/events';
+import type { CouncilContext } from '../shared/types/diplomacy';
+import type { Command, SaveGame, WorkerMessage } from '../shared/types/protocol';
+import { WORLD_SIZE } from '../shared/types/world';
+import { SoundEngine } from '../render/audio/SoundEngine';
+import type { SfxName } from '../render/audio/SoundEngine';
 import { fromPacket, generateWorld } from '../engine/map/WorldGenerator';
 import type { GeoCore } from '../engine/map/WorldGenerator';
-import { ClientWorld } from '../engine/render/ClientWorld';
-import { MAP_MODES } from '../engine/render/TerrainShader';
-import { SceneManager } from '../engine/render/SceneManager';
-import type { PickHit } from '../engine/render/SceneManager';
-import { hashString } from '../engine/util/math';
+import { ClientWorld } from '../engine/bridge/ClientWorld';
+import { resolveHotkey } from '../app/hotkeys';
+import type { HotkeyResult } from '../app/hotkeys';
+import { SceneManager } from '../render/scene/SceneManager';
+import type { PickHit } from '../render/scene/SceneManager';
+import { hashString } from '../shared/util/math';
 import { SaveManager } from '../persistence/SaveManager';
 import { ArmyFormationModal } from '../ui/ArmyFormationModal';
 import { DiplomacyGovernanceModal } from '../ui/DiplomacyGovernanceModal';
@@ -198,6 +199,8 @@ class Game {
     this.settings = s;
     this.saves.saveSettings(s);
     setLanguage(s.language);
+    // i18n itself is DOM-free (shared layer); the document language is applied here.
+    document.documentElement.lang = s.language;
     document.title = t('app.title');
     this.applyUiScale();
     this.scene.applySettings(s);
@@ -472,55 +475,51 @@ class Game {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (this.state !== 'playing') return;
     if (this.timelapse.isOpen) return;
-    const code = e.code;
-    if (code === 'Escape') {
-      if (!this.disambig.classList.contains('hidden')) this.disambig.classList.add('hidden');
-      else if (this.settingsPanel.isOpen) this.settingsPanel.close();
-      else if (this.anyModalOpen()) this.closeModals();
-      else if (this.pause.isOpen) this.pause.toggle();
-      else this.openPause();
-      return;
-    }
-    if (this.pause.isOpen) return;
-    if (code === 'Space') {
-      e.preventDefault();
-      this.send({ type: 'setPaused', paused: !this.cw.paused });
-      return;
-    }
-    const digit = /^Digit([1-9])$/.exec(code);
-    if (digit) {
-      const n = Number(digit[1]);
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        if (this.sel.kind === 'armies') {
-          this.send({ type: 'corps', key: n, ids: this.sel.armies });
-          this.hud.toast(t('hud.groupAssigned', { n }), 'info');
-        }
-      } else if (e.shiftKey) {
-        const c = [...this.cw.corps.values()].find((x) => x.owner === this.cw.playerRealm && x.key === n);
-        if (c) this.selectArmies(c.armyIds);
-      } else if (n <= 5) this.send({ type: 'setSpeed', speed: n });
-      return;
-    }
-    if (code === 'KeyM') {
-      const i = MAP_MODES.indexOf(this.scene.getMapMode());
-      const next = MAP_MODES[(i + 1) % MAP_MODES.length]!;
-      this.scene.setMapMode(next);
-      this.hud.setMode(next);
-    } else if (code === 'Tab') {
-      e.preventDefault();
-      const mine = [...this.cw.armies.values()].filter((a) => a.owner === this.cw.playerRealm);
-      if (mine.length) {
-        const cur = mine.findIndex((a) => this.sel.armies[0] === a.id);
-        const a = mine[(cur + 1) % mine.length]!;
-        this.selectArmies([a.id]);
-        this.scene.controller.moveTo(a.x, a.z);
+    const resolved = this.resolveAndRunKey(e);
+    const a = resolved?.action;
+    if (!a) return;
+    if (resolved?.preventDefault) e.preventDefault();
+    switch (a.kind) {
+      case 'closeDisambig': this.disambig.classList.add('hidden'); break;
+      case 'closeSettings': this.settingsPanel.close(); break;
+      case 'speed': this.send({ type: 'setSpeed', speed: a.speed }); break;
+      case 'corps': {
+        this.send({ type: 'corps', key: a.key, ids: this.sel.armies });
+        this.hud.toast(t('hud.groupAssigned', { n: a.key }), 'info');
+        break;
       }
-    } else if (code === 'KeyH') {
-      const cap = this.cw.player ? this.geo?.provinces[this.cw.player.capital] : undefined;
-      if (cap) this.scene.controller.moveTo(cap.x, cap.z, 260);
-    } else if (code === 'KeyG') this.hud.openDrawer('ledger');
-    else if (code === 'KeyJ') this.hud.openDrawer('couriers');
+      case 'selectCorps': this.selectArmies(a.armyIds); break;
+      case 'cycleArmy': this.selectArmies([a.armyId]); this.scene.controller.moveTo(a.x, a.z); break;
+      case 'focusCapital': this.scene.controller.moveTo(a.x, a.z, 260); break;
+      case 'mapMode': this.scene.setMapMode(a.mode); this.hud.setMode(a.mode); break;
+      // the HUD only has log/ledger/couriers drawers; the rest open modals
+      case 'drawer':
+        if (a.drawer === 'log' || a.drawer === 'ledger' || a.drawer === 'couriers') this.hud.openDrawer(a.drawer);
+        else this.api.openModal(a.drawer === 'court' ? 'court' : a.drawer === 'edicts' ? 'edicts' : 'diplomacy');
+        break;
+      case 'pauseToggle': this.send({ type: 'setPaused', paused: !this.cw.paused }); break;
+      case 'togglePauseMenu': if (a.open) this.openPause(); else this.pause.toggle(); break;
+      case 'closeModals': this.closeModals(); break;
+      case 'selectAllArmies': this.selectArmies(a.ids); break;
+      default: break;
+    }
+  }
+
+  /** Thin adapter: resolve a key onto an intent, then execute it here (app layer owns side effects). */
+  private resolveAndRunKey(e: KeyboardEvent): HotkeyResult | null {
+    return resolveHotkey(e, {
+      sel: { kind: this.sel.kind === 'none' ? null : this.sel.kind === 'armies' ? 'armies' : this.sel.kind === 'province' ? 'province' : 'entity', armies: this.sel.armies },
+      paused: this.cw.paused,
+      playerRealm: this.cw.playerRealm,
+      armies: [...this.cw.armies.values()].map((a) => ({ id: a.id, owner: a.owner, x: a.x, z: a.z })),
+      corps: [...this.cw.corps.values()].map((c) => ({ owner: c.owner, key: c.key, armyIds: c.armyIds })),
+      mapMode: this.scene.getMapMode(),
+      capital: this.cw.player ? this.geo?.provinces[this.cw.player.capital] : undefined,
+      settingsOpen: this.settingsPanel.isOpen,
+      disambigOpen: !this.disambig.classList.contains('hidden'),
+      modalOpen: this.anyModalOpen(),
+      pauseOpen: this.pause.isOpen,
+    });
   }
 
   private handleClick(e: PointerEvent): void {

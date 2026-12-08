@@ -1,9 +1,11 @@
 /** Streamlined 4-line battle array: slot cards (drag/click), presets, stat bars, auto-balance, split/merge and assembly. */
-import { BATTLE_LINES, PRESETS } from '../types/entities';
-import type { Army, BattleLine, UnitSlot } from '../types/entities';
-import { onLanguageChange, t, tt } from '../i18n';
-import { CULTURE_PROFILE, UNIT_STATS, armyTotal, lineTotals } from '../engine/combat/ArmyTemplate';
-import { fmtNum } from '../engine/util/math';
+import { BATTLE_LINES, PRESETS } from '../shared/types/entities';
+import type { Army, BattleLine, UnitSlot } from '../shared/types/entities';
+import { onLanguageChange, t, tt } from '../shared/i18n';
+import { armyTotal, lineTotals } from '../engine/combat/ArmyTemplate';
+import { CULTURE_BY_ID as CULTURE_PROFILE } from '../data/cultures';
+import { UNIT_BY_ID as UNIT_STATS } from '../data/units';
+import { fmtNum } from '../shared/util/math';
 import { bar, button, clear, div, el, interactionGuard, span } from './dom';
 import type { GameApi } from './GameApi';
 import { UNIT_ICON, armyName } from './format';
