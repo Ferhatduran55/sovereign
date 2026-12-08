@@ -19,7 +19,7 @@ import type { HotkeyResult } from './hotkeys';
 import { RenderInitError, SceneManager } from '../render/scene/SceneManager';
 import type { PickHit } from '../render/scene/SceneManager';
 import { hashString } from '../shared/util/math';
-import { SaveManager } from '../persistence/SaveManager';
+import { SaveManager } from './SaveManager';
 import { ArmyFormationModal } from '../ui/ArmyFormationModal';
 import { DiplomacyGovernanceModal } from '../ui/DiplomacyGovernanceModal';
 import { div, button, span } from '../ui/dom';
