@@ -465,6 +465,9 @@ function besiegingArmies(ctx: SimContext, s: Siege): Army[] {
   return w.armies.filter((a) => {
     if (a.battle >= 0 || a.stance === 'rout' || a.attachedTo >= 0 || armyTotal(a) <= 0) return false;
     if (Math.hypot(a.x - g.x, a.z - g.z) > S.siegeHoldRadius) return false;
+    // walking away from the walls (a new move order) ends this army's part in the siege at once —
+    // otherwise it kept the siege alive on paper from the road and the garrison never recovered
+    if (isPassingThrough(a, s.province)) return false;
     if (a.siege === s.id) return true;
     return a.order.kind === 'besiege' && a.order.province === s.province;
   });
@@ -537,10 +540,25 @@ function cancelSiege(ctx: SimContext, s: Siege, reason: 'abandoned' | 'invalid' 
   }
 }
 
+/**
+ * Is this army still executing a move order the player (or the AI) gave it?
+ *
+ * Pass-through sieges used to hijack marches: an army walking past a hostile seat got within
+ * `siegeProximity`, `startSieges` attached it to a siege and cleared `a.path` — the march the player
+ * ordered simply vanished, usually the moment the army reached a river crossing near the castle. A
+ * marching army keeps marching; only an army that has arrived (empty path) or that was explicitly
+ * ordered to besiege this province may start or join a siege.
+ */
+function isPassingThrough(a: Army, provinceId: number): boolean {
+  if (a.path.length > 0) return true;
+  return a.order.kind !== 'none' && a.order.kind !== 'besiege' && a.order.province !== provinceId;
+}
+
 function startSieges(ctx: SimContext): void {
   const w = ctx.world;
   for (const a of w.armies) {
     if (a.siege >= 0 || a.battle >= 0 || a.stance === 'rout' || a.attachedTo >= 0 || armyTotal(a) <= 0) continue;
+    if (isPassingThrough(a, a.lastProvince)) continue;
     const p = w.provinces[a.lastProvince];
     const g = ctx.geo.provinces[a.lastProvince];
     // an army explicitly ordered to besiege this province may start from further out (it is
