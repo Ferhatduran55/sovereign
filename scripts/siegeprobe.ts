@@ -1,20 +1,23 @@
-/** Focused probe: do sieges ever complete and do provinces ever change owner? */
+/**
+ * Siege throughput (engine/combat): do sieges start, progress and *finish*?
+ *
+ * The probe used to keep its counters inside a `daily()` helper that nothing ever called, so every
+ * number it printed was zero — it could not have caught the stuck-siege bug even while provinces sat
+ * frozen for a thousand days. It now measures from `advanceTick` directly.
+ *
+ * Reported: sieges started/finished/lifted, peak progress, how many provinces changed hands, and the
+ * longest a siege sat without progress while an army was holding it (a stuck siege in disguise).
+ *
+ * Run: npx tsx scripts/siegeprobe.ts [years]
+ */
 import { defaultNewGame } from '../src/shared/types/config';
 import { advanceTick } from '../src/engine/sim/advance';
-import { createWorldState, checkVictory } from '../src/engine/sim/WorldState';
+import { createWorldState } from '../src/engine/sim/WorldState';
 import type { SimContext } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';
 import { setActiveHeightfield } from '../src/engine/map/TerrainHeightfield';
 import { Rng, hashString } from '../src/shared/util/math';
-import { monthlyEconomy, dailyEconomy, governorInvestments, recalcRealms } from '../src/engine/sim/EconomySystem';
-import { dailySupply, monthlySupply } from '../src/engine/sim/SupplySystem';
-import { dailyGovernance, monthlyGovernance, monthlyDivan } from '../src/engine/sim/VassalGovernance';
-import { dailyDiplomacy, monthlyDiplomacy, checkRealmDeath } from '../src/engine/sim/DiplomacySystem';
-import { monthlyDynasty, seasonTransition, updateWeather } from '../src/engine/sim/DynastySystem';
-import { tickAI } from '../src/engine/sim/AISystem';
-import { dailyArmies, monthlyArmies, tickArmies } from '../src/engine/combat/ArmyManager';
-import { tickCombat } from '../src/engine/combat/CombatResolver';
-import { tickCouriers } from '../src/engine/sim/CourierSystem';
+import { recalcRealms } from '../src/engine/sim/EconomySystem';
 
 const years = Number(process.argv[2] ?? 15);
 const cfg = { ...defaultNewGame(), seed: '123456', victory: 'endless' as const };
@@ -25,30 +28,57 @@ const world = createWorldState(cfg, geo, seed);
 world.paused = false;
 world.realms[0]!.isPlayer = false;
 for (const r of world.realms) r.manpower = Math.round(r.manpowerMax * 0.6);
-const rng = new Rng(world.rngState);
-const ctx: SimContext = { world, geo, rng, pf: geo.pathfinder, riskCache: new Map() };
+const ctx: SimContext = { world, geo, rng: new Rng(world.rngState), pf: geo.pathfinder, riskCache: new Map() };
 recalcRealms(ctx);
 
-let ownersSig = world.provinces.map((p) => p.owner).join(',');
-let ownerChanges = 0;
-let maxSiegeProgress = 0;
-let completedSieges = 0;
-const siegeEvents: string[] = [];
-const daily = (c: SimContext): void => {
-  const w = c.world;
-  updateWeather(c); seasonTransition(c); dailyEconomy(c); dailySupply(c); dailyGovernance(c); dailyDiplomacy(c); dailyArmies(c); tickAI(c); checkVictory(c);
-  const day = Math.floor(w.tick / 10);
-  for (const s of w.sieges) if (s.progress > maxSiegeProgress) maxSiegeProgress = s.progress;
-  if (day % 30 === 0) {
-    monthlyEconomy(c); governorInvestments(c); monthlySupply(c); monthlyGovernance(c); monthlyDivan(c); monthlyDynasty(c); monthlyDiplomacy(c); monthlyArmies(c); recalcRealms(c); checkRealmDeath(c);
-    const sig = w.provinces.map((p) => p.owner).join(',');
-    if (sig !== ownersSig) { ownerChanges++; ownersSig = sig; }
-    const occupied = w.provinces.filter((p) => p.controller !== p.owner).length;
-    const sieges = w.sieges.map((s) => `prov${s.province}:${Math.round(s.progress)}%`).join(' ');
-    siegeEvents.push(`y${(day / 360).toFixed(1)} wars=${w.diplomacy.wars.length} sieges=${w.sieges.length} occupied=${occupied} ${sieges}`);
+let lastEvent = -1;
+let start = 0;
+let end = 0;
+let lift = 0;
+const liftReasons = new Map<string, number>();
+let maxProgress = 0;
+let captured = 0;
+const controllerBefore = world.provinces.map((p) => p.controller);
+const progress = new Map<number, number>();
+const frozenFor = new Map<number, number>();
+let worstFrozen = 0;
+
+for (let t = 0; t < years * 360 * 10; t++) {
+  advanceTick(ctx);
+  for (const e of world.log) {
+    if (e.id <= lastEvent) continue;
+    lastEvent = e.id;
+    if (e.kind === 'siegeStart') start++;
+    else if (e.kind === 'siegeEnd') end++;
+    else if (e.kind === 'siegeLift') {
+      lift++;
+      const r = String(e.params.reason ?? 'unknown');
+      liftReasons.set(r, (liftReasons.get(r) ?? 0) + 1);
+    }
   }
-};
-while (world.tick < years * 360 * 10) advanceTick(ctx);
-console.log(siegeEvents.filter((_, i) => i % 6 === 0).join('\n'));
-console.log('ownerChanges(monthly)=', ownerChanges, 'maxSiegeProgress=', maxSiegeProgress.toFixed(1), 'completedSieges=', completedSieges);
-console.log('siegeEnd events:', world.log.filter((e) => e.kind === 'siegeEnd').length, 'siegeStart:', world.log.filter((e) => e.kind === 'siegeStart').length, 'battle:', world.log.filter((e) => e.kind === 'battle').length, 'rout:', world.log.filter((e) => e.kind === 'rout').length, 'overrun:', world.log.filter((e) => e.kind === 'overrun').length);
+  // progress that stops while an army is standing on the walls is a stuck siege
+  for (const s of world.sieges) {
+    const prev = progress.get(s.id);
+    progress.set(s.id, s.progress);
+    if (s.progress > maxProgress) maxProgress = s.progress;
+    if (prev !== undefined && s.progress === prev) {
+      const n = (frozenFor.get(s.id) ?? 0) + 1;
+      frozenFor.set(s.id, n);
+      if (n > worstFrozen) worstFrozen = n;
+    } else frozenFor.set(s.id, 0);
+  }
+  for (const p of world.provinces) {
+    if (p.controller !== controllerBefore[p.id]) {
+      captured++;
+      controllerBefore[p.id] = p.controller;
+    }
+  }
+}
+
+console.log(`sieges over ${years}y: started=${start} completed=${end} lifted=${lift}`);
+console.log('lift reasons:', [...liftReasons.entries()].map(([k, v]) => `${k}:${v}`).join(' | ') || 'none');
+console.log(`peak progress=${maxProgress.toFixed(0)}% provinces changed controller=${captured}`);
+console.log(`longest siege without progress: ${(worstFrozen / 10).toFixed(1)} days`);
+const ok = start > 0 && end > 0 && maxProgress > 50 && worstFrozen / 10 <= 60;
+console.log(ok ? 'PASS: sieges start, progress and complete' : 'FAIL: sieges are not making progress');
+process.exit(ok ? 0 : 1);

@@ -106,6 +106,7 @@ Tek tek çalıştırmak istersen:
 | `npm run selectionprobe` | tıklama/seçim kuralları (`app/input/selection.ts`) | 23 kontrol PASS |
 | `npm run uistateprobe` | UI store sözleşmesi (bildirim/seçici/sızıntı) | 25 kontrol PASS |
 | `npm run hudprobe` | HUD güncelleme sayımı (tick → panel rebuild?) | 12 kontrol PASS |
+| `npm run siegeholdprobe` | kuşatma canlılığı (donan il, sahipsiz kuşatma, grace) | 7 kontrol PASS |
 
 > **Kapı asla yalancı yeşil vermez.** Her adım gerçek çıkış kodunu döndürmeli: `bash -c "… | tail"`
 > `pipefail`'i kaybeder ve olmayan bir dosyayı bile "✓" gösterir (bir zamanlar `simprobe` böyleydi).

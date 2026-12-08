@@ -9,6 +9,8 @@ import { regionIndex } from '../sim/SupplySystem';
 import { atWar, emit, isFriendly, newId } from '../sim/WorldState';
 import type { SimContext } from '../sim/WorldState';
 import { provinceAt } from '../map/WorldGenerator';
+import { debugLog } from '../sim/debug';
+import { tt } from '../../shared/i18n';
 import { armyTotal } from './ArmyTemplate';
 import { CULTURE_BY_ID as CULTURE_PROFILE } from '../../data/cultures';
 import { UNIT_BY_ID as UNIT_STATS } from '../../data/units';
@@ -411,6 +413,130 @@ function fortLevel(ctx: SimContext, provId: number): number {
   return (st === 'city' ? 3 : st === 'castle' ? 4 : st === 'village' ? 1 : 0.5) + p.buildings.walls * 0.8;
 }
 
+/**
+ * Who should be starving this province, if anyone.
+ *
+ * `siege.attacker` cannot be trusted after the walls change hands: an army that took the city keeps
+ * its `a.siege` pointer, `reconcileSiege` keeps the siege alive because the army is still standing
+ * there, and the siege's `attacker` keeps pointing at a realm that is now the *owner*. The province
+ * then sits "under siege" by its own ruler: garrison never recovers, prosperity regeneration halved,
+ * unrest climbing — indefinitely. Same thing for a siege whose attacker realm died or made peace.
+ *
+ * Returns the realm that should own the siege, or -1 when the siege has no purpose any more.
+ */
+function claimantRealm(ctx: SimContext, s: Siege): number {
+  const w = ctx.world;
+  const p = w.provinces[s.province]!;
+  const present = besiegingArmies(ctx, s);
+  const claim = claimants(ctx, s);
+  if (present.length === 0 && claim.length === 0) return -1;
+  const candidates = present.length > 0 ? [...new Set(present.map((a) => a.owner))] : claim.map((a) => a.owner);
+  const wants = (id: number): boolean => {
+    if (id < 0) return true; // rebels
+    const realm = w.realms[id];
+    if (!realm || !realm.alive) return false;
+    if (p.controller === id) return false; // the walls are already ours
+    if (p.owner < 0 && p.controller < 0) return true; // free city
+    return p.controller >= 0 ? atWar(w, id, p.controller) : isFriendly(w, id, p.owner);
+  };
+  // prefer the current attacker when it still qualifies, otherwise the strongest present claimant
+  if (present.some((a) => a.owner === s.attacker) && wants(s.attacker)) return s.attacker;
+  const sorted = [...new Set(candidates)].filter(wants).sort((a, b) => {
+    const strength = (id: number): number => present.filter((x) => x.owner === id).reduce((n, x) => n + armyTotal(x), 0);
+    return strength(b) - strength(a);
+  });
+  return sorted[0] ?? -1;
+}
+
+/**
+ * Armies that are actually besieging `provinceId` right now.
+ *
+ * This is the single source of truth, and it deliberately does NOT trust `a.siege`. That pointer is a
+ * cache: it goes stale when the army loses a battle next to the walls, walks away, dies, or when the
+ * province changes hands. Trusting it produced sieges that could never end — an army of a realm that
+ * had already taken the city still "besieged" it, at 60% progress, for hundreds of days.
+ *
+ * Presence = in fighting shape, close to the walls, and either still pointed at this siege or
+ * carrying an explicit besiege order for this province.
+ */
+function besiegingArmies(ctx: SimContext, s: Siege): Army[] {
+  const g = ctx.geo.provinces[s.province]!;
+  const w = ctx.world;
+  return w.armies.filter((a) => {
+    if (a.battle >= 0 || a.stance === 'rout' || a.attachedTo >= 0 || armyTotal(a) <= 0) return false;
+    if (Math.hypot(a.x - g.x, a.z - g.z) > S.siegeHoldRadius) return false;
+    if (a.siege === s.id) return true;
+    return a.order.kind === 'besiege' && a.order.province === s.province;
+  });
+}
+
+/**
+ * Everyone who still *claims* this province — including armies fighting next to it or riding back
+ * towards it. They cannot advance the siege, but they keep it from collapsing during the grace period
+ * (a besieger who steps aside to fight a relief army must not lose months of progress).
+ */
+function claimants(ctx: SimContext, s: Siege): Army[] {
+  return ctx.world.armies.filter(
+    (a) => armyTotal(a) > 0 && a.attachedTo < 0 && (a.siege === s.id || (a.order.kind === 'besiege' && a.order.province === s.province)),
+  );
+}
+
+/**
+ * Recompute the siege's owner and every pointer around it from who is actually standing there.
+ *
+ * Rules:
+ *  1. no besiegers → the siege is over (see `cancelSiege`);
+ *  2. the province is already controlled by the siege's attacker → nothing left to starve, cancel;
+ *  3. the besiegers all belong to someone else → hand the siege over (the walls do not care who is
+ *     starving them, and the progress stays), which is what happens after a relief force takes over;
+ *  4. pointers (`a.siege`, `s.armyIds`, `p.siegeId`) are rewritten to match reality, so no army is
+ *     ever left pointing at a siege that ended.
+ */
+function reconcileSiege(ctx: SimContext, s: Siege, present: Army[]): 'ok' | 'cancel' {
+  const w = ctx.world;
+  const p = w.provinces[s.province]!;
+  if (present.length === 0) return 'cancel';
+  const want = claimantRealm(ctx, s);
+  if (want < 0) return 'cancel';
+  if (want !== s.attacker) {
+    debugLog('siege', () => `siege ${s.id} prov=${s.province} handed to realm ${want} from ${s.attacker}`);
+    s.attacker = want;
+    s.graceUntil = -1;
+  }
+  for (const a of present) {
+    a.siege = s.id;
+    if (a.stance !== 'siege' && a.order.kind === 'besiege') a.stance = 'siege';
+  }
+  s.armyIds = present.map((a) => a.id);
+  p.siegeId = s.id;
+  return 'ok';
+}
+
+/**
+ * End a siege without a capture: release every army, drop the province pointer and the siege itself.
+ *
+ * `province.siegeId` is what makes a province "under siege" for the economy (garrison recovery stops,
+ * prosperity regeneration is halved, unrest and refugees pile up). A siege object that lingered with
+ * no besiegers therefore froze the province forever — measured at 1,131 days on a single province
+ * before this was fixed.
+ */
+function cancelSiege(ctx: SimContext, s: Siege, reason: 'abandoned' | 'invalid' | 'expired'): void {
+  const w = ctx.world;
+  const p = w.provinces[s.province];
+  const g = ctx.geo.provinces[s.province];
+  for (const a of w.armies) {
+    if (a.siege !== s.id) continue;
+    a.siege = -1;
+    if (a.stance === 'siege') a.stance = 'idle';
+  }
+  if (p) p.siegeId = -1;
+  w.sieges = w.sieges.filter((x) => x.id !== s.id);
+  debugLog('siege', () => `siege ${s.id} ended (${reason}) t${w.tick} prov=${s.province} prog=${s.progress.toFixed(0)}`);
+  if (g && s.attacker >= 0) {
+    emit(ctx, 'siegeLift', s.attacker, { province: g.name, reason: tt(`siege.lift.${reason === 'invalid' ? 'invalid' : reason === 'expired' ? 'expired' : 'abandoned'}`) }, s.attacker === w.playerRealm ? 'warn' : p?.owner === w.playerRealm ? 'good' : 'info', { other: p?.owner ?? -1, province: s.province });
+  }
+}
+
 function startSieges(ctx: SimContext): void {
   const w = ctx.world;
   for (const a of w.armies) {
@@ -432,12 +558,17 @@ function startSieges(ctx: SimContext): void {
       continue;
     }
     if (w.armies.some((e) => e.id !== a.id && atWar(w, a.owner, e.owner) && Math.hypot(e.x - g.x, e.z - g.z) < S.enemyLiftRadius && e.attachedTo < 0)) continue;
+    // One siege per province, owned by whoever started it. An army of a *different* belligerent must
+    // not latch onto it: it used to inherit the siege through `else if (!isFriendly(...)) continue`,
+    // which quietly made the siege's `attacker` stale while the province's `siegeId` stayed set.
+    // If the province is already under siege by someone else, this army stays available and waits.
     let s: Siege | undefined = w.sieges.find((x) => x.province === p.id);
+    if (s && !isFriendly(w, s.attacker, a.owner) && s.attacker !== a.owner) continue;
     if (!s) {
       s = { id: newId(w), province: p.id, attacker: a.owner, armyIds: [], progress: 0, wallHP: 100, startTick: w.tick, mode: 'starve', breached: false, graceUntil: -1 };
       w.sieges.push(s);
       emit(ctx, 'siegeStart', a.owner, { province: g.name }, a.owner === w.playerRealm ? 'info' : p.owner === w.playerRealm ? 'bad' : 'info', { other: p.owner, province: p.id });
-    } else if (!isFriendly(w, s.attacker, a.owner) && s.attacker !== a.owner) continue;
+    }
     a.siege = s.id;
     // sync the roster every tick — armies join/leave, so a stale armyIds made the siege look
     // abandoned (attackers "gone") and cancelled it at 92-100% progress
@@ -454,51 +585,41 @@ function tickSieges(ctx: SimContext): void {
   for (const s of [...w.sieges]) {
     const p = w.provinces[s.province]!;
     const g = ctx.geo.provinces[s.province]!;
-    const besiegers = w.armies.filter((a) => a.siege === s.id && a.battle < 0);
-    const attackerGone = besiegers.length === 0;
-    const rebelSiege = s.attacker < 0 || (besiegers.length > 0 && besiegers.every((a) => a.isRebel));
-    // an independent free city (owner -1) is always a valid target; owned land needs a war
-    const valid = rebelSiege
-      ? p.controller === p.owner
-      : p.owner < 0 && p.controller < 0
-        ? true
-        : p.controller >= 0
-          ? atWar(w, s.attacker, p.controller)
-          : isFriendly(w, s.attacker, p.owner);
-    if (attackerGone && valid && s.progress > 0) {
-      // hold the siege open for a grace window so a besieger stepping away (or dying) does not
-      // wipe months of progress; another army of the same attacker can take over
-      if (s.graceUntil < 0) s.graceUntil = w.tick + S.graceTicks;
-      if (w.tick < s.graceUntil) {
-        const heir = w.armies.find(
-          (x) =>
-            x.siege < 0 &&
-            x.battle < 0 &&
-            x.owner === s.attacker &&
-            x.stance !== 'rout' &&
-            Math.hypot(x.x - g.x, x.z - g.z) < S.orderedSiegeRadius,
-        );
-        if (heir) {
-          heir.siege = s.id;
-          heir.stance = 'siege';
-          heir.path = [];
-          s.graceUntil = -1;
-        }
+    const present = besiegingArmies(ctx, s);
+    const rebelSiege = s.attacker < 0 || (present.length > 0 && present.every((a) => a.isRebel));
+    // Nobody at the walls, or the walls already fly the besieger's flag: the siege is over. This is
+    // the branch that used to loop: "attacker gone" fell through to a grace period that re-armed
+    // itself, so the province stayed under siege (garrison frozen, unrest climbing) with no army.
+    if (present.length === 0) {
+      // Nobody can advance the walls. Two different situations, and conflating them caused the
+      // original bug: (a) the besiegers are still around — fighting a relief army, or riding back —
+      // so the siege is *held* for a bounded, one-shot grace period; (b) nobody claims the province
+      // any more (dead, routed off the map, orders changed), so it ends immediately.
+      if (claimants(ctx, s).length === 0) {
+        cancelSiege(ctx, s, 'abandoned');
         continue;
       }
-    }
-    if (attackerGone || !valid) {
-      if (process.env.SIEGE_DEBUG) {
-        console.log(`  [siege ${s.id}] removed t${w.tick} prov=${s.province} attacker=${s.attacker} prog=${s.progress.toFixed(0)} gone=${attackerGone} valid=${valid} controller=${p.controller} owner=${p.owner} armies=${s.armyIds.map((id) => { const x = w.armies.find((z) => z.id === id); return x ? `#${id}(b${x.battle},${x.stance},${x.order.kind},siege${x.siege})` : `#${id}(deleted)`; }).join(',')}`);
+      if (s.graceUntil < 0) {
+        s.graceUntil = w.tick + Math.round(S.graceDays * 10);
+        debugLog('siege', () => `siege ${s.id} held t${w.tick} prov=${s.province} until ${s.graceUntil}`);
+        continue;
       }
-      for (const a of w.armies) if (a.siege === s.id) {
-        a.siege = -1;
-        if (a.stance === 'siege') a.stance = 'idle';
-      }
-      p.siegeId = -1;
-      w.sieges = w.sieges.filter((x) => x.id !== s.id);
+      if (w.tick < s.graceUntil) continue;
+      cancelSiege(ctx, s, 'expired');
       continue;
     }
+    if (reconcileSiege(ctx, s, present) === 'cancel') {
+      cancelSiege(ctx, s, 'invalid');
+      continue;
+    }
+    const rebelNow = s.attacker < 0 || present.every((a) => a.isRebel);
+    const valid = rebelNow ? p.controller === p.owner : claimantRealm(ctx, s) === s.attacker;
+    if (!valid) {
+      cancelSiege(ctx, s, 'invalid');
+      continue;
+    }
+    const besiegers = present;
+    s.graceUntil = -1;
     let power = 0;
     let siegeBonus = 0;
     for (const a of besiegers) {
@@ -517,7 +638,6 @@ function tickSieges(ctx: SimContext): void {
       for (const a of besiegers) for (const sl of a.slots) sl.count = Math.max(0, Math.floor(sl.count * (1 - S.assaultAttrition)));
       p.garrison = Math.max(0, Math.floor(p.garrison * (1 - S.assaultGarrisonAttrition)));
     } else if (besiegers.some((a) => a.doctrine === 'starveOut')) rate *= S.starveDoctrineMul;
-    s.graceUntil = -1;
     s.progress = Math.min(100, s.progress + rate);
     p.garrison = Math.max(0, p.garrison - 1);
     p.devastation = Math.min(60, p.devastation + 0.3);
@@ -537,17 +657,16 @@ function tickSieges(ctx: SimContext): void {
       p.prosperity *= 0.75;
       p.devastation = Math.min(60, p.devastation + 15);
       p.unrest = Math.min(100, p.unrest + 10);
-      p.siegeId = -1;
-      for (const a of w.armies) if (a.siege === s.id) {
-        a.siege = -1;
-        a.stance = a.order.kind === 'besiege' ? 'idle' : a.stance === 'siege' ? 'idle' : a.stance;
-        if (a.order.kind === 'besiege') a.order = { ...a.order, kind: 'none' };
-      }
-      w.sieges = w.sieges.filter((x) => x.id !== s.id);
       const war = warOf(ctx, attackerRealm, p.owner);
       if (war && !rebelSiege) war.battleScore = clamp(war.battleScore + (war.attackers.includes(attackerRealm) ? 2 : -2), -60, 60);
       emit(ctx, 'siegeEnd', attackerRealm, { province: g.name, rebels: rebelSiege ? 1 : 0, gold: Math.round(gold) }, attackerRealm === w.playerRealm ? 'good' : p.owner === w.playerRealm ? 'bad' : 'info', { other: p.owner, province: p.id });
       dispatchReport(ctx, attackerRealm, p.id);
+      // release pointers here instead of calling cancelSiege(): that helper re-filters `w.sieges`, and
+      // calling it while iterating a snapshot caused the siege to end (and log) on every tick.
+      for (const a of w.armies) if (a.siege === s.id) a.siege = -1;
+      p.siegeId = -1;
+      w.sieges = w.sieges.filter((x) => x.id !== s.id);
+      debugLog('siege', () => `siege ${s.id} captured t${w.tick} prov=${p.id}`);
     }
   }
   // garrisons recover, rebel-held provinces eventually return

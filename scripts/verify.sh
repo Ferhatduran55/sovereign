@@ -72,7 +72,8 @@ run "determinism (same seed → same world)" npx tsx scripts/determinism.ts 5 12
 if [ "$FAST" -eq 0 ]; then
   # 6+. balance benchmarks (record; do not fail on KPI drift — review them instead)
   run "simcheck 30y (balance)" run_ts scripts/simcheck.ts 30 123456 normal 5
-  run "simprobe 15y (sieges/churn)" run_ts scripts/siegeprobe.ts 15
+  run "simprobe 15y (sieges/churn)" run_ts scripts/siegeprobe.ts
+  TAIL_LINES=12 run "siegeholdprobe (siege liveness)" run_ts scripts/siegeholdprobe.ts 12 15
   run "victoryprobe (win conditions)" run_ts scripts/victoryprobe.ts
   run "armyprobe (sizes/siege math)" run_ts scripts/armyprobe.ts
   run "migrateprobe (save upgrades)" run_ts scripts/migrateprobe.ts

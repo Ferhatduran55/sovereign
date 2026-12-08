@@ -20,7 +20,7 @@ import { armyPower, armyTotal, buildArmy, makeSlots } from '../combat/ArmyTempla
  * Save format version.
  * 3 -> 4 (Phase 2.8): open War Council sessions moved from module scope into `world.councils`.
  */
-export const WORLD_VERSION = 5;
+export const WORLD_VERSION = 6;
 
 export type { WorldState } from '../../shared/types/worldState';
 

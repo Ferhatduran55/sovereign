@@ -49,12 +49,28 @@ const check = (label: string, ok: boolean): void => {
 };
 
 const r1 = migrateSave(structuredClone(v3));
-check(`v3 -> v${CURRENT_SAVE_VERSION} applied (${r1.applied.join(' -> ')})`, r1.save.version === CURRENT_SAVE_VERSION && r1.applied.join(',') === [4, 5].join(','));
+check(`v3 -> v${CURRENT_SAVE_VERSION} applied (${r1.applied.join(' -> ')})`, r1.save.version === CURRENT_SAVE_VERSION && r1.applied.join(',') === [4, 5, 6].join(','));
 check('war-council registry created', typeof r1.save.world.councils === 'object' && r1.save.world.councils !== null);
 check('world version advanced', r1.save.world.version === CURRENT_SAVE_VERSION);
 // v4 -> v5: post-war recovery needs a war stamp; an old save must not get a free recovery window
 const realmsAfter = (r1.save.world.realms ?? []) as { lastWarTick?: number }[];
 check('v5 backfills lastWarTick on every realm', realmsAfter.length > 0 && realmsAfter.every((r) => r.lastWarTick === -1));
+
+// v5 -> v6: sieges that no army can hold any more must not survive into v6 (that freeze is the bug)
+const stale = structuredClone(r1.save) as SaveGame & { world: Record<string, unknown> };
+const staleWorld = stale.world as unknown as typeof world;
+const prov0 = staleWorld.provinces[0]!;
+staleWorld.sieges = [
+  { id: 9001, province: prov0.id, attacker: prov0.controller, armyIds: [], progress: 40, wallHP: 100, startTick: 0, mode: 'starve', breached: false, graceUntil: -1 },
+  { id: 9002, province: staleWorld.provinces[1]!.id, attacker: -1, armyIds: [], progress: 10, wallHP: 100, startTick: 0, mode: 'starve', breached: false, graceUntil: -1 },
+];
+prov0.siegeId = 9001;
+staleWorld.provinces[1]!.siegeId = 9002;
+const v6 = migrateSave({ ...stale, version: 5 } as SaveGame);
+const siegesLeft = (v6.save.world as unknown as typeof world).sieges;
+check('v6 drops a siege whose walls already belong to the besieger', !siegesLeft.some((s) => s.id === 9001));
+check('v6 clears the province pointer of the dropped siege', (v6.save.world as unknown as typeof world).provinces[0]!.siegeId < 0);
+check('v6 keeps a legitimate siege', siegesLeft.some((s) => s.id === 9002));
 
 const r2 = migrateSave(structuredClone(r1.save));
 check('migration is idempotent (no steps re-applied)', r2.applied.length === 0 && r2.save.version === CURRENT_SAVE_VERSION);
