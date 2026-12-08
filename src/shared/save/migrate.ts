@@ -9,7 +9,7 @@ import type { SaveGame } from '../types/protocol';
 /** Oldest format we can still open. */
 export const MIN_SUPPORTED_VERSION = 3;
 /** Current format (mirrors `WORLD_VERSION` in the engine). */
-export const CURRENT_SAVE_VERSION = 4;
+export const CURRENT_SAVE_VERSION = 5;
 
 type MutableSave = SaveGame & { world: Record<string, unknown> & SaveGame['world'] };
 
@@ -22,8 +22,22 @@ function migrateV3toV4(save: MutableSave): void {
   if (!world.councils || typeof world.councils !== 'object') world.councils = {};
 }
 
+/**
+ * v4 -> v5: `Realm.lastWarTick` was added so post-war recovery can expire. An old save has no war
+ * history, so the honest default is "at war until proven otherwise" (-1 stays -1) — no realm gets a
+ * free recovery window it did not earn.
+ */
+function migrateV4toV5(save: MutableSave): void {
+  const realms = save.world.realms;
+  if (!Array.isArray(realms)) return;
+  for (const r of realms as { lastWarTick?: number }[]) {
+    if (r && typeof r.lastWarTick !== 'number') r.lastWarTick = -1;
+  }
+}
+
 const STEPS: { from: number; to: number; apply: (s: MutableSave) => void }[] = [
   { from: 3, to: 4, apply: migrateV3toV4 },
+  { from: 4, to: 5, apply: migrateV4toV5 },
 ];
 
 export interface MigrationResult {

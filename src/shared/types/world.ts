@@ -241,6 +241,14 @@ export interface Realm {
   vassalOf: number;
   lastCollect: number;
   divan: DivanState;
+  /**
+   * Tick of the last war this realm fought in; -1 = never. `undefined` in saves older than v5.
+   *
+   * Exists so post-war recovery can actually end: `peaceRecoveryDays` was declared in the balance
+   * file since Phase 1 but nothing knew *when* the war stopped, so provinces healed in peacetime
+   * forever instead of for a bounded window.
+   */
+  lastWarTick?: number;
 }
 
 export interface RegionWeather {

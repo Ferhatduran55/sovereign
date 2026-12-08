@@ -136,14 +136,21 @@ export function dailyEconomy(ctx: SimContext): void {
     const realm = w.realms[p.owner];
     const fx = realm ? aggregateEdicts(realm.edicts) : null;
     const occupied = p.controller !== p.owner;
-    const peace = realm && !w.diplomacy.wars.some((wr) => wr.attackers.includes(p.owner) || wr.defenders.includes(p.owner));
+    const atWarNow = !!realm && w.diplomacy.wars.some((wr) => wr.attackers.includes(p.owner) || wr.defenders.includes(p.owner));
+    const peace = realm && !atWarNow;
     const regen =
       ((E.regenBase + g.fertility * E.regenPerFertility + E.regenPerDevelopment * p.development + E.regenPerIrrigation * p.buildings.irrigation + E.regenPerRoads * p.buildings.roads + E.regenPerTrade * p.tradeFlow) * clamp((cap - p.prosperity) / cap, 0, 1) * (peace ? E.regenPeaceMul : E.regenWarMul) * (occupied || p.siegeId >= 0 ? E.regenOccupiedMul : 1)) / E.regenDivideDays +
       (fx ? fx.prosperityRegen : 0);
     p.prosperity = clamp(p.prosperity + regen - p.devastation * 0.01, 0, cap);
     p.taxHeat = Math.max(0, p.taxHeat - E.heatDailyDecay);
-    // peacetime heals faster than war damages (Phase 3.6)
-    const recovering = !!realm && !w.diplomacy.wars.some((wr) => wr.attackers.includes(realm.id) || wr.defenders.includes(realm.id));
+    // Peacetime heals faster than war damages (Phase 3.6) — but only for a bounded window after the
+    // war ended, which is what `peaceRecoveryDays` was always meant to mean. Before this the bonus
+    // was permanent: a duchy that had been at war in year 3 still healed at the post-war rate in
+    // year 60, so the intended "recover, then stand on your own" curve never happened.
+    const atWarRealm = !!realm && w.diplomacy.wars.some((wr) => wr.attackers.includes(realm.id) || wr.defenders.includes(realm.id));
+    const sinceWar = realm ? w.tick - (realm.lastWarTick ?? -1) : Number.MAX_SAFE_INTEGER;
+    // `lastWarTick` is -1 for a realm that never fought: that is not a recovery window.
+    const recovering = !!realm && !atWarRealm && (realm.lastWarTick ?? -1) >= 0 && sinceWar <= E.peaceRecoveryDays;
     p.devastation = Math.max(0, p.devastation - (recovering ? E.peaceDevastationDecay : E.devastationDailyDecay));
     if (recovering) {
       p.unrest = Math.max(0, p.unrest - E.peaceUnrestDecay);

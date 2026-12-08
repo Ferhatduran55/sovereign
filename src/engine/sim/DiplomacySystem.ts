@@ -87,6 +87,11 @@ export function endWar(ctx: SimContext, war: War, terms: PeaceTerms | null, winn
     W.prestige += 4 + terms.provinces.length * 2;
   }
   w.diplomacy.wars = w.diplomacy.wars.filter((x) => x.id !== war.id);
+  // start the post-war recovery clock for everyone who was fighting (see ECONOMY_BALANCE.peaceRecoveryDays)
+  for (const id of [...war.attackers, ...war.defenders]) {
+    const realm = w.realms[id];
+    if (realm) realm.lastWarTick = w.tick;
+  }
   for (const a of war.attackers) for (const d of war.defenders) {
     addTreaty(ctx, 'truce', a, d, TRUCE_DAYS);
     addRel(w, a, d, 10);
