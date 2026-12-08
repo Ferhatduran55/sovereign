@@ -12,6 +12,7 @@ import { provinceAt } from '../map/WorldGenerator';
 import { CULTURE_PROFILE, UNIT_STATS, armyTotal } from './ArmyTemplate';
 import { findArmy, groupOf, removeArmy } from './ArmyManager';
 import { aiCouncil } from './WarCouncil';
+import { SIEGE_BALANCE as S } from '../content/balance/siege';
 
 /** pre-battle organization (to judge "already shattered" when defeated) */
 const startOrg = new Map<number, number>();
@@ -424,7 +425,7 @@ function startSieges(ctx: SimContext): void {
       p.controller = a.isRebel ? -1 : (p.controller < 0 ? p.owner : a.owner);
       continue;
     }
-    if (w.armies.some((e) => e.id !== a.id && atWar(w, a.owner, e.owner) && Math.hypot(e.x - g.x, e.z - g.z) < 26 && e.attachedTo < 0)) continue;
+    if (w.armies.some((e) => e.id !== a.id && atWar(w, a.owner, e.owner) && Math.hypot(e.x - g.x, e.z - g.z) < S.enemyLiftRadius && e.attachedTo < 0)) continue;
     let s: Siege | undefined = w.sieges.find((x) => x.province === p.id);
     if (!s) {
       s = { id: newId(w), province: p.id, attacker: a.owner, armyIds: [], progress: 0, wallHP: 100, startTick: w.tick, mode: 'starve', breached: false };
@@ -468,13 +469,13 @@ function tickSieges(ctx: SimContext): void {
     power += siegeBonus;
     const fort = fortLevel(ctx, s.province);
     const garrison = p.garrison + p.population * 0.01;
-    const baseDays = 20 + fort * 18 + garrison / 25;
-    let rate = (100 / baseDays) * clamp(power / (garrison + 400), 0.4, 3);
+    const baseDays = S.baseDays + fort * S.fortDays + garrison / S.defenderDaysDivisor;
+    let rate = (100 / baseDays) * clamp(power / (garrison + S.defenderFloor), S.powerFloor, S.powerCap);
     if (s.mode === 'assault') {
-      rate *= 1.9;
-      for (const a of besiegers) for (const sl of a.slots) sl.count = Math.max(0, Math.floor(sl.count * 0.988));
-      p.garrison = Math.max(0, Math.floor(p.garrison * 0.98));
-    } else if (besiegers.some((a) => a.doctrine === 'starveOut')) rate *= 1.2;
+      rate *= S.assaultRateMul;
+      for (const a of besiegers) for (const sl of a.slots) sl.count = Math.max(0, Math.floor(sl.count * (1 - S.assaultAttrition)));
+      p.garrison = Math.max(0, Math.floor(p.garrison * (1 - S.assaultGarrisonAttrition)));
+    } else if (besiegers.some((a) => a.doctrine === 'starveOut')) rate *= S.starveDoctrineMul;
     s.progress = Math.min(100, s.progress + rate);
     p.garrison = Math.max(0, p.garrison - 1);
     p.devastation = Math.min(60, p.devastation + 0.3);
@@ -486,7 +487,7 @@ function tickSieges(ctx: SimContext): void {
         p.rebelTimer = 0;
       } else p.controller = p.controller < 0 ? p.owner : attackerRealm;
       if (attackerRealm >= 0 && w.realms[attackerRealm] && !rebelSiege) w.realms[attackerRealm]!.gold += gold;
-      p.garrison = Math.floor((g.settlement === 'city' ? 300 : g.settlement === 'castle' ? 400 : 80) * 0.3);
+      p.garrison = Math.floor((g.settlement === 'city' ? 300 : g.settlement === 'castle' ? 400 : 80) * S.captureGarrisonFraction);
       p.prosperity *= 0.75;
       p.devastation = Math.min(60, p.devastation + 15);
       p.unrest = Math.min(100, p.unrest + 10);

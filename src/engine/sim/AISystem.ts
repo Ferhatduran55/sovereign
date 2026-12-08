@@ -10,6 +10,7 @@ import { tryInvest } from './EconomySystem';
 import { atWar, getRel, hasTreaty, isFriendly, realmStrength } from './WorldState';
 import type { SimContext } from './WorldState';
 import { toggleEdict } from './VassalGovernance';
+import { AI_BALANCE as AI } from '../content/balance/ai';
 
 function enemiesOf(ctx: SimContext, r: Realm): number[] {
   const out = new Set<number>();
@@ -104,11 +105,11 @@ function peaceLogic(ctx: SimContext, r: Realm): void {
     if ((isAtt ? war.leaderA : war.leaderD) !== r.id) continue;
     const ws = isAtt ? war.warscore : -war.warscore;
     const age = w.tick - war.started;
-    if (ws < -22 || r.warExhaustion > 62 || age > 4800 || ws > 35) {
+    if (ws < AI.peaceWarscoreLow || r.warExhaustion > AI.peaceExhaustion || age > AI.peaceMaxWarTicks || ws > AI.peaceWarscoreHigh) {
       if (w.diplomacy.offers.some((o) => o.from === r.id && o.action === 'proposePeace')) continue;
       const terms: PeaceTerms = { provinces: [], tribute: 0, vassalize: false };
       if (ws > 15) {
-        let budget = ws * 0.9;
+        let budget = ws * AI.peaceBudgetPerScore;
         const cand = w.provinces.filter((p) => p.owner === enemyLead && p.controller === r.id).sort((a, b) => b.prosperity - a.prosperity);
         for (const p of cand) {
           const cost = ctx.geo.provinces[p.id]!.settlement === 'city' ? 20 : 12;
@@ -117,7 +118,7 @@ function peaceLogic(ctx: SimContext, r: Realm): void {
             budget -= cost;
           }
         }
-      } else if (ws < -22) terms.tribute = -Math.min(150, Math.max(0, r.gold) * 0.25);
+      } else if (ws < AI.peaceWarscoreLow) terms.tribute = -Math.min(150, Math.max(0, r.gold) * AI.peaceTributeFraction);
       proposePeace(ctx, r.id, enemyLead, terms);
     }
   }
@@ -128,17 +129,17 @@ function think(ctx: SimContext, r: Realm): void {
   const enemies = enemiesOf(ctx, r);
   const day = w.tick / 10;
   // war declaration
-  if (enemies.length === 0 && day > 60 && ctx.rng.chance(0.1 + r.ai.aggression * 0.14)) {
+  if (enemies.length === 0 && day > AI.warGraceDays && ctx.rng.chance(AI.warChanceBase + r.ai.aggression * AI.warChancePerAggression)) {
     const my = realmStrength(w, r.id);
     let best = -1;
     let bs = 1e9;
     for (const o of neighborRealms(ctx, r)) {
       const O = w.realms[o]!;
       if (!O.alive || hasTreaty(w, 'truce', r.id, o) || isFriendly(w, r.id, o) || hasTreaty(w, 'nap', r.id, o)) continue;
-      if (o === w.playerRealm && day < 150) continue;
+      if (o === w.playerRealm && day < AI.playerGraceDays) continue;
       const ratio = realmStrength(w, o) / Math.max(1, my);
-      const score = ratio - (getRel(w, r.id, o) < -20 ? 0.2 : 0) - r.ai.aggression * 0.3;
-      if (ratio < (r.ai.personality === 'defensive' ? 0.6 : 1) && score < bs) {
+      const score = ratio - (getRel(w, r.id, o) < AI.rivalryRelation ? AI.rivalryBonus : 0) - r.ai.aggression * AI.aggressionTargetWeight;
+      if (ratio < (r.ai.personality === 'defensive' ? AI.attackRatioDefensive : AI.attackRatioDefault) && score < bs) {
         bs = score;
         best = o;
       }
@@ -149,16 +150,16 @@ function think(ctx: SimContext, r: Realm): void {
   manageArmies(ctx, r, enemies);
   // recruitment
   const myArmies = w.armies.filter((a) => a.owner === r.id && !a.isHero).length;
-  const want = 2 + Math.floor(r.provinceCount / 14) + (enemies.length ? 1 : 0);
-  if (myArmies < want && r.gold > 260 && r.manpower > 500) {
+  const want = AI.armyBase + Math.floor(r.provinceCount / AI.armyPerProvinces) + (enemies.length ? AI.armyWarBonus : 0);
+  if (myArmies < want && r.gold > AI.raiseMinGold && r.manpower > AI.raiseMinManpower) {
     const owned = w.provinces.filter((p) => p.owner === r.id && p.controller === r.id && ctx.geo.provinces[p.id]!.settlement === 'city' && p.siegeId < 0);
     if (owned.length) {
       const p = owned[Math.floor(ctx.rng.next() * owned.length)]!;
-      raiseArmy(ctx, r.id, p.id, 0.5 + ctx.rng.next() * 0.3);
+      raiseArmy(ctx, r.id, p.id, AI.raiseScaleMin + ctx.rng.next() * AI.raiseScaleSpread);
     }
   }
   // investment
-  if (r.gold > 350 && ctx.rng.chance(0.4)) {
+  if (r.gold > AI.investMinGold && ctx.rng.chance(AI.investChance)) {
     const owned = w.provinces.filter((p) => p.owner === r.id && p.prosperity > 40);
     if (owned.length) {
       const p = owned[Math.floor(ctx.rng.next() * owned.length)]!;
@@ -176,7 +177,7 @@ function think(ctx: SimContext, r: Realm): void {
   if (enemies.length && !hasLevy && r.gold > 300) toggleEdict(ctx, r.id, 'levy', true);
   else if (!enemies.length && hasLevy) toggleEdict(ctx, r.id, 'levy', false);
   // diplomacy
-  if (ctx.rng.chance(0.12)) {
+  if (ctx.rng.chance(AI.offerChance)) {
     const others = w.realms.filter((o) => o.alive && o.id !== r.id && !atWar(w, r.id, o.id));
     if (others.length) {
       const o = others[Math.floor(ctx.rng.next() * others.length)]!;
@@ -190,7 +191,7 @@ export function tickAI(ctx: SimContext): void {
   const w = ctx.world;
   for (const r of w.realms) {
     if (!r.alive || r.isPlayer || w.tick < r.ai.nextThink) continue;
-    r.ai.nextThink = w.tick + ctx.rng.int(40, 90);
+    r.ai.nextThink = w.tick + ctx.rng.int(AI.thinkTicksMin, AI.thinkTicksMax);
     think(ctx, r);
   }
 }
