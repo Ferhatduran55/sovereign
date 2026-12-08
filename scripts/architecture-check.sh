@@ -13,9 +13,6 @@ viol() {
   FAIL=1
 }
 
-# Temporary allowlist: broken today, fixed in Phase 2.1 / 2.8 (see ADR-0002).
-ALLOW_TYPES_ENGINE="src/types/protocol.ts"
-
 echo "architecture check…"
 
 # ---------------------------------------------------------------- engine purity
@@ -43,11 +40,6 @@ hits=$(grep -rn "Date\.now()\|performance\.now()" src/engine/sim src/engine/comb
 if [ -d src/shared ]; then
   hits=$(grep -rn "from '\.\./engine/\|from '@engine/" src/shared --include=*.ts 2>/dev/null || true)
   [ -n "$hits" ] && viol "shared-direction" "src/shared" "$hits"
-fi
-# Current (pre-Phase-2) location of the same violation, allowlisted with a pointer.
-if [ -d src/types ]; then
-  hits=$(grep -rn "from '\.\./engine/" src/types --include=*.ts 2>/dev/null | grep -v "$ALLOW_TYPES_ENGINE" || true)
-  [ -n "$hits" ] && viol "shared-direction(legacy)" "src/types" "$hits"
 fi
 
 # ---------------------------------------------------------------- data layer
