@@ -149,7 +149,7 @@ export function dailyEconomy(ctx: SimContext): void {
     // year 60, so the intended "recover, then stand on your own" curve never happened.
     const atWarRealm = !!realm && w.diplomacy.wars.some((wr) => wr.attackers.includes(realm.id) || wr.defenders.includes(realm.id));
     const sinceWar = realm ? w.tick - (realm.lastWarTick ?? -1) : Number.MAX_SAFE_INTEGER;
-    // `lastWarTick` is -1 for a realm that never fought: that is not a recovery window.
+    // `lastWarTick` is -1 for a realm that never fought: that is not a recovery period.
     const recovering = !!realm && !atWarRealm && (realm.lastWarTick ?? -1) >= 0 && sinceWar <= E.peaceRecoveryDays;
     p.devastation = Math.max(0, p.devastation - (recovering ? E.peaceDevastationDecay : E.devastationDailyDecay));
     if (recovering) {

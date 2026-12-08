@@ -246,7 +246,7 @@ export interface Realm {
    *
    * Exists so post-war recovery can actually end: `peaceRecoveryDays` was declared in the balance
    * file since Phase 1 but nothing knew *when* the war stopped, so provinces healed in peacetime
-   * forever instead of for a bounded window.
+   * forever instead of for a bounded period.
    */
   lastWarTick?: number;
 }

@@ -282,14 +282,23 @@ class Game {
 
   /** Mirror the few presentation values the UI needs; the store no-ops when nothing changed. */
   private syncUiState(): void {
+    const prev = this.uiState.get();
+    const selection = this.sel;
+    const sameSel =
+      prev.selection.kind === selection.kind &&
+      prev.selection.id === selection.id &&
+      prev.selection.province === selection.province &&
+      prev.selection.armies.length === selection.armies.length &&
+      prev.selection.armies.every((id, i) => id === selection.armies[i]);
     this.uiState.set({
       phase: this.state,
       realm: this.cw.playerRealm,
-      selection: this.sel,
+      // reuse the previous object when the selection did not change, so its subscribers stay quiet
+      selection: sameSel ? prev.selection : { kind: selection.kind, armies: [...selection.armies], province: selection.province, id: selection.id },
       paused: this.cw.paused,
       speed: this.cw.speed,
       day: this.cw.day,
-      revision: this.uiState.get().revision + 1,
+      revision: prev.revision + 1,
     });
   }
 
@@ -449,6 +458,8 @@ class Game {
     this.sel.id = next.id;
     this.scene.selectedArmies = new Set(next.armies);
     this.scene.selectedProvince = next.province;
+    // Publish an immutable snapshot: `api.ui.select(s => s.selection)` compares by identity, so
+    // mutating the array in place would hide the change from every panel.
     this.notify();
     this.info.refresh();
   }
@@ -566,7 +577,11 @@ class Game {
       case 'selectCorps': this.selectArmies(a.armyIds); break;
       case 'cycleArmy': this.selectArmies([a.armyId]); this.scene.controller.moveTo(a.x, a.z); break;
       case 'focusCapital': this.scene.controller.moveTo(a.x, a.z, 260); break;
-      case 'mapMode': this.scene.setMapMode(a.mode); this.hud.setMode(a.mode); break;
+      case 'mapMode':
+        this.scene.setMapMode(a.mode);
+        this.hud.setMode(a.mode);
+        this.uiState.set({ mapMode: a.mode });
+        break;
       // the HUD only has log/ledger/couriers drawers; the rest open modals
       case 'drawer':
         if (a.drawer === 'log' || a.drawer === 'ledger' || a.drawer === 'couriers') this.hud.openDrawer(a.drawer);
