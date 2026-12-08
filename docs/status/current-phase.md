@@ -4,7 +4,7 @@
 > okur, sonra `AGENTS.md` ve ilgili skill dosyasına geçer.
 
 **Son güncelleme:** 2025-12-08
-**Aktif faz:** Faz 1 — veri/denge çıkarımı (tamamlandı) → **Faz 2'ye hazır**
+**Aktif faz:** Faz 2 — kısmen tamam (2.1–2.4) → **Faz 3.1'e geçildi**, kalan 2.5–2.9 sonra
 **Branch:** `arena/d7b76e83-sovereign`
 
 ---
@@ -15,8 +15,8 @@
 |---|---|---|---|
 | 0 | AGENTS.md, skills, ADR, verify/determinism/arch, baseline | ✅ **Tamam** | `verify` PASS |
 | 1 | Veri & denge çıkarımı (registry, `data/`, `content/balance/`) | ✅ **Tamam** | hash `7e6ce0bb…` aynı |
-| 2 | Dizin/katman refactor'ü (shared, render, ui, app, sim) | ⏭ Sıradaki | hash aynı + arch PASS |
-| 3 | 5 oynanış hamlesi + P1 | ⬜ Bekliyor | KPI hedefleri |
+| 2 | Dizin/katman refactor'ü (shared 2.1–2.2, render 2.4 ✅) | 🟡 Kısmi (2.5–2.9 sırada) | hash aynı + arch PASS |
+| 3 | 5 oynanış hamlesi + P1 | 🔄 **Başladı** (3.1) | KPI hedefleri |
 
 ## Faz 0 çıktıları
 
@@ -84,3 +84,26 @@ bağımlılığını keser ve `arch` allowlist'i silinebilir.
 - **D** (shim): Faz 1'de korunur, Faz 2.9'da silinir
 - **E** (determinizm): **fail** eden kapı → ADR-0005
 - **F** (`types/`): Faz 2.9'da tamamen silinir
+
+
+## Faz 2 ilerlemesi (kısmi)
+
+| Adım | Durum | Not |
+|---|---|---|
+| 2.1 `shared/` + döngü kırma | ✅ | `types/` → `shared/types/`, `WorldState` tipi `shared/types/worldState.ts`; arch allowlist silindi |
+| 2.2 `util` + `i18n` → `shared` | ✅ | `shared/util/{math,names}.ts`, `shared/i18n/`; i18n DOM'suz (document.lang app katmanında) |
+| 2.3 `ClientWorld` → `engine/bridge/` | ✅ | yanlış katman düzeltildi |
+| 2.4 `render/` katmanı | ✅ | `render/{scene,assets,camera,audio}`; `engine/render` kaldırıldı |
+| 2.5 `ui/state` store + HUD diff | ⬜ | Faz 3.5 (Divan paneli) ile birlikte yapılacak |
+| 2.6 `app/` (Game bölme, input) | ⬜ | sırada |
+| 2.7 `SimWorker` → workerEntry + bridge | ⬜ | sırada |
+| 2.8 modül state → WorldState | ⬜ | sırada (R1) |
+| 2.9 shim temizliği | ⬜ | 2.6–2.8 sonrası |
+
+Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
+
+## Faz 3 ilerlemesi
+
+| Adım | Durum | KPI |
+|---|---|---|
+| 3.1 AI ordu talebi + alay takviyesi | ✅ | 47→74 ordu, 3.4k→29.8k asker; ayrıca pathfinder 184s→8.3s |

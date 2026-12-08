@@ -3,7 +3,7 @@ import type { Army } from '../../shared/types/entities';
 import type { PeaceTerms } from '../../shared/types/diplomacy';
 import { BUILDINGS } from '../../shared/types/world';
 import type { BuildingId, Realm } from '../../shared/types/world';
-import { raiseArmy, setOrder, summonArmies, orderMove } from '../combat/ArmyManager';
+import { raiseArmy, recruitUnits, setOrder, summonArmies, orderMove } from '../combat/ArmyManager';
 import { armyPower, armyTotal } from '../combat/ArmyTemplate';
 import { declareWar, findWar, proposePeace, proposeTreaty } from './DiplomacySystem';
 import { tryInvest } from './EconomySystem';
@@ -148,14 +148,33 @@ function think(ctx: SimContext, r: Realm): void {
   }
   peaceLogic(ctx, r);
   manageArmies(ctx, r, enemies);
-  // recruitment
-  const myArmies = w.armies.filter((a) => a.owner === r.id && !a.isHero).length;
-  const want = AI.armyBase + Math.floor(r.provinceCount / AI.armyPerProvinces) + (enemies.length ? AI.armyWarBonus : 0);
-  if (myArmies < want && r.gold > AI.raiseMinGold && r.manpower > AI.raiseMinManpower) {
-    const owned = w.provinces.filter((p) => p.owner === r.id && p.controller === r.id && ctx.geo.provinces[p.id]!.settlement === 'city' && p.siegeId < 0);
-    if (owned.length) {
-      const p = owned[Math.floor(ctx.rng.next() * owned.length)]!;
-      raiseArmy(ctx, r.id, p.id, AI.raiseScaleMin + ctx.rng.next() * AI.raiseScaleSpread);
+  // recruitment: demand scales with war and with surplus treasury (Phase 3.1)
+  const field = w.armies.filter((a) => a.owner === r.id && !a.isHero);
+  const peaceDemand = AI.armyBase + Math.floor(r.provinceCount / AI.armyPerProvinces);
+  const warDemand = AI.armyWarBase + Math.floor(r.provinceCount / AI.armyPerProvincesWar);
+  const monthly = Math.max(50, r.income);
+  const surplusArmies = r.gold > monthly * AI.surplusGoldMonths ? 1 : 0;
+  const want = (enemies.length ? warDemand + AI.armyWarBonus : peaceDemand) + surplusArmies;
+  const cities = w.provinces.filter((p) => p.owner === r.id && p.controller === r.id && ctx.geo.provinces[p.id]!.settlement === 'city' && p.siegeId < 0);
+  if (field.length < want && cities.length && r.gold > AI.raiseMinGold && r.manpower > AI.raiseMinManpower) {
+    const p = cities[Math.floor(ctx.rng.next() * cities.length)]!;
+    raiseArmy(ctx, r.id, p.id, AI.raiseScaleMin + ctx.rng.next() * AI.raiseScaleSpread);
+  } else if (
+    cities.length &&
+    field.length &&
+    r.gold > Math.max(AI.raiseMinGold, monthly * AI.surplusGoldMonths) &&
+    r.manpower > r.manpowerMax * AI.reinforceManpowerReserve
+  ) {
+    // reinforce existing regiments towards manpower capacity instead of hoarding gold
+    const troops = field.reduce((sum, a) => sum + armyTotal(a), 0);
+    if (troops < r.manpowerMax * AI.reinforceBelowRatio) {
+      // grow the closest field army instead of creating a new one per batch
+      const target = [...field].sort((a, b) => armyTotal(b) - armyTotal(a))[0]!;
+      const p = Math.max(0, target.lastProvince);
+      const prov = w.provinces[p];
+      if (prov && prov.owner === r.id && prov.controller === r.id) {
+        recruitUnits(ctx, r.id, p, 'spear', AI.reinforceBatch, target.id);
+      }
     }
   }
   // investment

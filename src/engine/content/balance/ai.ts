@@ -31,10 +31,24 @@ export interface AiBalance {
   readonly rivalryBonus: number;
   /** how strongly aggression discounts a target's strength score */
   readonly aggressionTargetWeight: number;
-  /** field armies wanted = base + provinces/perProvinces (+1 while at war) */
+  /**
+   * Field armies wanted = base + provinces/perProvinces (+war bonus).
+   * Phase 3.1: war demands a much larger host and wealth above `surplusGoldMonths` months of income
+   * buys one extra army, so a rich realm actually converts treasury into troops.
+   */
   readonly armyBase: number;
   readonly armyPerProvinces: number;
+  readonly armyWarBase: number;
+  readonly armyPerProvincesWar: number;
   readonly armyWarBonus: number;
+  /** treasury (in months of income) above which an extra field army is demanded */
+  readonly surplusGoldMonths: number;
+  /** fill existing regiments with recruits when below this fraction of their manpowerMax */
+  readonly reinforceBelowRatio: number;
+  /** how many men per reinforcement batch */
+  readonly reinforceBatch: number;
+  /** keep at least this share of manpowerMax in reserve — never recruit the realm dry */
+  readonly reinforceManpowerReserve: number;
   /** minimum treasury/manpower to raise a new army */
   readonly raiseMinGold: number;
   readonly raiseMinManpower: number;
@@ -68,8 +82,14 @@ export const AI_BALANCE: AiBalance = {
   rivalryBonus: 0.2,
   aggressionTargetWeight: 0.3,
   armyBase: 2,
-  armyPerProvinces: 14,
+  armyPerProvinces: 20,
+  armyWarBase: 4,
+  armyPerProvincesWar: 10,
   armyWarBonus: 1,
+  surplusGoldMonths: 3,
+  reinforceBelowRatio: 0.7,
+  reinforceBatch: 100,
+  reinforceManpowerReserve: 0.5,
   raiseMinGold: 260,
   raiseMinManpower: 500,
   raiseScaleMin: 0.5,

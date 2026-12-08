@@ -184,7 +184,12 @@ export function removeArmy(ctx: SimContext, id: number): void {
   for (const s of w.sieges) s.armyIds = s.armyIds.filter((i) => i !== id);
 }
 
-export function recruitUnits(ctx: SimContext, owner: number, provId: number, unit: UnitType, count: number): boolean {
+/**
+ * Recruit `count` men of `unit` at a province.
+ * `hostId` (optional) forces the recruits into an existing army — used by the AI to reinforce its
+ * field armies instead of spawning a new one army per batch (Phase 3.1).
+ */
+export function recruitUnits(ctx: SimContext, owner: number, provId: number, unit: UnitType, count: number, hostId = -1): boolean {
   const w = ctx.world;
   const p = w.provinces[provId];
   const g = ctx.geo.provinces[provId];
@@ -194,7 +199,9 @@ export function recruitUnits(ctx: SimContext, owner: number, provId: number, uni
   if (r.gold < cost.gold || r.manpower < cost.manpower) return false;
   r.gold -= cost.gold;
   r.manpower -= cost.manpower;
-  const host = w.armies.find((a) => a.owner === owner && a.battle < 0 && Math.hypot(a.x - g.x, a.z - g.z) < 24 && !a.isHero);
+  const host =
+    (hostId >= 0 ? w.armies.find((a) => a.id === hostId && a.owner === owner && a.battle < 0) : undefined) ??
+    w.armies.find((a) => a.owner === owner && a.battle < 0 && Math.hypot(a.x - g.x, a.z - g.z) < 24 && !a.isHero);
   if (host) {
     const s = host.slots.find((x) => x.type === unit);
     if (s) {
