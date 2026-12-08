@@ -2,51 +2,22 @@
 import type { Army, ArmyOrder, BattleLine, CommanderInfo, PresetId, UnitSlot, UnitType } from '../../types/entities';
 import type { CultureId } from '../../types/world';
 
-export interface UnitStats {
-  attack: number;
-  defense: number;
-  speed: number;
-  /** gold per 100 men */
-  cost: number;
-  ranged: boolean;
-  mounted: boolean;
-  siege: boolean;
-  line: BattleLine;
-  /** upkeep gold per 100 men per month */
-  upkeep: number;
-  /** scouting contribution (vanguard/recon rating) */
-  recon: number;
-}
+import { CULTURE_BY_ID } from '../../data/cultures';
+import { UNIT_BY_ID } from '../../data/units';
+import type { UnitDef } from '../../data/units';
+import type { CultureDef } from '../../data/cultures';
 
-export const UNIT_STATS: Record<UnitType, UnitStats> = {
-  spear: { attack: 7, defense: 12, speed: 0.95, cost: 35, ranged: false, mounted: false, siege: false, line: 'center', upkeep: 1.2, recon: 0.1 },
-  infantry: { attack: 12, defense: 8, speed: 1, cost: 55, ranged: false, mounted: false, siege: false, line: 'center', upkeep: 1.8, recon: 0.1 },
-  archer: { attack: 10, defense: 3, speed: 1, cost: 50, ranged: true, mounted: false, siege: false, line: 'rear', upkeep: 1.6, recon: 0.2 },
-  cavalry: { attack: 16, defense: 6, speed: 1.25, cost: 110, ranged: false, mounted: true, siege: false, line: 'left', upkeep: 3.2, recon: 0.5 },
-  horseArcher: { attack: 11, defense: 4, speed: 1.3, cost: 100, ranged: true, mounted: true, siege: false, line: 'vanguard', upkeep: 2.9, recon: 1 },
-  siege: { attack: 5, defense: 2, speed: 0.6, cost: 160, ranged: true, mounted: false, siege: true, line: 'rear', upkeep: 3.6, recon: 0 },
-};
+/**
+ * @deprecated Use `UnitDef` from `data/units.ts`. Kept as a shim until Phase 2.9 (ADR-0003).
+ */
+export type UnitStats = UnitDef;
+/** @deprecated Use `CultureDef` from `data/cultures.ts`. Shim until Phase 2.9. */
+export type CultureProfile = CultureDef;
 
-export interface CultureProfile {
-  /** attack multiplier per unit type */
-  atk: Partial<Record<UnitType, number>>;
-  def: Partial<Record<UnitType, number>>;
-  incomeMul: number;
-  manpowerMul: number;
-  speedMul: number;
-  roster: Record<UnitType, number>;
-}
-
-export const CULTURE_PROFILE: Record<CultureId, CultureProfile> = {
-  feudal: { atk: { cavalry: 1.15, infantry: 1.08 }, def: { infantry: 1.1, spear: 1.05 }, incomeMul: 1, manpowerMul: 1.1, speedMul: 1, roster: { spear: 300, infantry: 320, archer: 140, cavalry: 160, horseArcher: 0, siege: 0 } },
-  anatolian: { atk: { archer: 1.15, siege: 1.2 }, def: { spear: 1.08 }, incomeMul: 1.05, manpowerMul: 1, speedMul: 1.02, roster: { spear: 260, infantry: 240, archer: 230, cavalry: 150, horseArcher: 60, siege: 0 } },
-  steppe: { atk: { horseArcher: 1.25, cavalry: 1.12, siege: 0.7 }, def: { cavalry: 1.05 }, incomeMul: 0.9, manpowerMul: 1.15, speedMul: 1.1, roster: { spear: 120, infantry: 160, archer: 100, cavalry: 260, horseArcher: 300, siege: 0 } },
-  maritime: { atk: { archer: 1.12, siege: 1.15 }, def: { spear: 1.1, archer: 1.05 }, incomeMul: 1.15, manpowerMul: 0.9, speedMul: 1, roster: { spear: 280, infantry: 260, archer: 260, cavalry: 90, horseArcher: 0, siege: 40 } },
-  nordic: { atk: { infantry: 1.2, spear: 1.1 }, def: { infantry: 1.15, spear: 1.08 }, incomeMul: 0.95, manpowerMul: 1.12, speedMul: 1.05, roster: { spear: 280, infantry: 380, archer: 140, cavalry: 80, horseArcher: 0, siege: 0 } },
-  desert: { atk: { cavalry: 1.16, horseArcher: 1.15, archer: 1.08 }, def: { cavalry: 1.08 }, incomeMul: 1.08, manpowerMul: 0.98, speedMul: 1.08, roster: { spear: 200, infantry: 180, archer: 180, cavalry: 240, horseArcher: 140, siege: 0 } },
-  imperial: { atk: { infantry: 1.12, cavalry: 1.1, siege: 1.12 }, def: { spear: 1.15, infantry: 1.12 }, incomeMul: 1.12, manpowerMul: 1.02, speedMul: 0.98, roster: { spear: 320, infantry: 300, archer: 160, cavalry: 160, horseArcher: 0, siege: 40 } },
-  eastern: { atk: { archer: 1.2, spear: 1.1, siege: 1.15 }, def: { spear: 1.12, archer: 1.08 }, incomeMul: 1.1, manpowerMul: 1.2, speedMul: 1, roster: { spear: 300, infantry: 240, archer: 280, cavalry: 110, horseArcher: 40, siege: 30 } },
-};
+/** @deprecated Import from `data/units.ts` (`UNIT_BY_ID`). Shim until Phase 2.9. */
+export const UNIT_STATS: Record<UnitType, UnitDef> = UNIT_BY_ID;
+/** @deprecated Import from `data/cultures.ts` (`CULTURE_BY_ID`). Shim until Phase 2.9. */
+export const CULTURE_PROFILE: Record<CultureId, CultureDef> = CULTURE_BY_ID;
 
 export function emptyOrder(): ArmyOrder {
   return { kind: 'none', province: -1, entity: -1, ax: 0, az: 0 };
