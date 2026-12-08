@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "simcheck": "tsx scripts/simcheck.ts",
+    "simprobe": "tsx scripts/siegeprobe.ts",
+    "victoryprobe": "tsx scripts/victoryprobe.ts"
   },
   "dependencies": {
     "clsx": "2.1.1",
@@ -27,6 +30,7 @@
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
     "vite": "7.3.7",
-    "vite-plugin-singlefile": "2.3.0"
+    "vite-plugin-singlefile": "2.3.0",
+    "tsx": "^4.23.15"
   }
 }
