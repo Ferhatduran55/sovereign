@@ -71,9 +71,11 @@ function manageArmies(ctx: SimContext, r: Realm, enemies: number[]): void {
   const ax = anchor ? anchor.x : capital.x;
   const az = anchor ? anchor.z : capital.z;
   for (const p of w.provinces) {
-    if (!enemies.includes(p.owner) || p.controller === r.id) continue;
+    // the independent throne city is a prize for whoever reaches it first
+    const neutral = p.owner < 0 && p.controller < 0;
+    if (!neutral && (!enemies.includes(p.owner) || p.controller === r.id)) continue;
     const g = ctx.geo.provinces[p.id]!;
-    const score = Math.hypot(g.x - ax, g.z - az) + p.garrison * 0.15 + (g.settlement === 'city' ? -30 : 0);
+    const score = Math.hypot(g.x - ax, g.z - az) + p.garrison * 0.15 + (g.settlement === 'city' ? -30 : 0) + (neutral ? -60 : 0);
     if (score < best) {
       best = score;
       target = p.id;
@@ -149,7 +151,7 @@ function peaceLogic(ctx: SimContext, r: Realm): void {
         }
         // a decisive winner also takes the enemy province that borders its own land, even if it
         // never occupied it — this is how a won war actually changes the map
-        if (ws >= AI.peaceWarscoreHigh && terms.provinces.length === 0) {
+        if (ws >= AI.peaceWarscoreHigh) {
           const mine = new Set(realmProvinceIds(w, r.id));
           const border = w.provinces
             .filter((p) => p.owner === enemyLead && !terms.provinces.includes(p.id) && ctx.geo.provinces[p.id]!.neighbors.some((n) => mine.has(n)))
@@ -161,7 +163,7 @@ function peaceLogic(ctx: SimContext, r: Realm): void {
               terms.provinces.push(p.id);
               budget -= cost;
             }
-            if (terms.provinces.length >= 2) break;
+            if (terms.provinces.length >= AI.peaceMaxBorderClaims) break;
           }
         }
       } else if (ws < AI.peaceWarscoreLow) terms.tribute = -Math.min(150, Math.max(0, r.gold) * AI.peaceTributeFraction);
@@ -187,7 +189,9 @@ function think(ctx: SimContext, r: Realm): void {
       if (!O.alive || hasTreaty(w, 'truce', r.id, o) || isFriendly(w, r.id, o) || hasTreaty(w, 'nap', r.id, o)) continue;
       if (o === w.playerRealm && day < AI.playerGraceDays) continue;
       const ratio = realmStrength(w, o) / Math.max(1, my);
-      const score = ratio - (getRel(w, r.id, o) < AI.rivalryRelation ? AI.rivalryBonus : 0) - r.ai.aggression * AI.aggressionTargetWeight;
+      // the throne holder is everyone's rival — otherwise a realm parks on the free city uncontested
+      const throne = w.throneHolder === o ? AI.throneRivalryBonus : 0;
+      const score = ratio - (getRel(w, r.id, o) < AI.rivalryRelation ? AI.rivalryBonus : 0) - throne - r.ai.aggression * AI.aggressionTargetWeight;
       if (ratio < gate && score < bs) {
         bs = score;
         best = o;

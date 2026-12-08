@@ -237,6 +237,7 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
     const kindMul = g.settlement === 'city' ? 3 : g.settlement === 'castle' ? 1.5 : g.settlement === 'village' ? 1 : 0.35;
     const dev = clamp(dev0 + (g.settlement === 'city' ? 2 : g.settlement === 'castle' ? 1 : 0), 1, 10);
     const cap = clamp(55 + dev * 4 + g.fertility * 14, 40, 100);
+    // -1 = independent free city (the throne province); every other province belongs to a realm
     const owner = geo.startOwners[g.id] ?? 0;
     w.provinces.push({
       id: g.id,
@@ -246,7 +247,7 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
       prosperity: Math.round(cap * (0.6 + rng.next() * 0.15)),
       prosperityCap: Math.round(cap),
       development: dev,
-      loyalty: 68 + rng.int(0, 10) + (g.id === w.realms[owner]!.capital ? 15 : 0),
+      loyalty: 68 + rng.int(0, 10) + (owner >= 0 && g.id === w.realms[owner]!.capital ? 15 : 0),
       unrest: 0,
       taxHeat: 0,
       buildings: { irrigation: 0, roads: 0, walls: g.settlement === 'city' ? 1 : g.settlement === 'castle' ? 2 : 0, watchtower: g.settlement === 'castle' ? 1 : 0, market: g.settlement === 'city' ? 1 : 0 },
@@ -341,8 +342,10 @@ export function checkVictory(ctx: SimContext): void {
   } else if (kind === 'sovereignty') {
     let total = 0;
     for (const g of ctx.geo.provinces) total += V.scoreProvinceBase + (g.settlement === 'city' ? V.scorePerCity : g.settlement === 'castle' ? V.scorePerCastle : 0);
-    const target = total * V.sovereigntyScoreShare;
-    const best = [...alive].sort((a, b) => b.score - a.score)[0]!;
+    const ranked = [...alive].sort((a, b) => b.score - a.score);
+    const best = ranked[0]!;
+    const chaser = ranked[1]?.score ?? 0;
+    const target = total * V.sovereigntyScoreShare + chaser * V.sovereigntyChaserShare;
     const years = w.tick / (DAYS_PER_YEAR * TICKS_PER_DAY);
     if (best.score >= target || years >= V.sovereigntyYearLimit) w.victory = { kind: 'sovereignty', winner: best.id, tick: w.tick };
   }

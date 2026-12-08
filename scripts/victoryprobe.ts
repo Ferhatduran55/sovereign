@@ -37,5 +37,10 @@ for (const vk of ['sovereignty', 'throne', 'conquest'] as const) {
     tickArmies(ctx); tickCombat(ctx); tickCouriers(ctx);
     if (world.tick % 10 === 0) daily(ctx);
   }
+  const sizes = world.realms.map((r) => world.provinces.filter((p) => p.owner === r.id).length);
+  const lead = Math.max(...sizes);
+  const largest = sizes.filter((n) => n === lead).length;
   console.log(vk, '->', world.victory ? `year ${(world.tick / 3600).toFixed(1)} winner=${world.victory.winner} kind=${world.victory.kind}` : 'no victory in 150y');
+  // probe detail: how close was the map to a single-realm conquest?
+  console.log(`   provinces leading=${lead}/${world.provinces.length} (${((lead / world.provinces.length) * 100).toFixed(0)}%) realmsAtLead=${largest} alive=${world.realms.filter((r) => r.alive).length}`);
 }

@@ -422,7 +422,8 @@ function startSieges(ctx: SimContext): void {
     let hostile = false;
     if (a.isRebel) hostile = p.id === a.rebelProvince && p.controller === p.owner;
     else if (p.controller >= 0) hostile = p.controller !== a.owner && atWar(w, a.owner, p.controller);
-    else hostile = isFriendly(w, a.owner, p.owner);
+    // an independent free city (owner -1) can be stormed by anyone; owned land needs a war
+    else hostile = p.owner < 0 ? p.controller < 0 : isFriendly(w, a.owner, p.owner);
     if (!hostile) continue;
     if (g.settlement === 'none') {
       p.controller = a.isRebel ? -1 : (p.controller < 0 ? p.owner : a.owner);
@@ -454,7 +455,14 @@ function tickSieges(ctx: SimContext): void {
     const besiegers = w.armies.filter((a) => a.siege === s.id && a.battle < 0);
     const attackerGone = besiegers.length === 0;
     const rebelSiege = s.attacker < 0 || (besiegers.length > 0 && besiegers.every((a) => a.isRebel));
-    const valid = rebelSiege ? p.controller === p.owner : p.controller >= 0 ? atWar(w, s.attacker, p.controller) : isFriendly(w, s.attacker, p.owner);
+    // an independent free city (owner -1) is always a valid target; owned land needs a war
+    const valid = rebelSiege
+      ? p.controller === p.owner
+      : p.owner < 0 && p.controller < 0
+        ? true
+        : p.controller >= 0
+          ? atWar(w, s.attacker, p.controller)
+          : isFriendly(w, s.attacker, p.owner);
     if (attackerGone && valid && s.progress > 0) {
       // hold the siege open for a grace window so a besieger stepping away (or dying) does not
       // wipe months of progress; another army of the same attacker can take over
@@ -517,6 +525,10 @@ function tickSieges(ctx: SimContext): void {
       if (rebelSiege) {
         p.controller = -1;
         p.rebelTimer = 0;
+      } else if (p.owner < 0) {
+        // taking a free city annexes it — ownership follows the flag on the walls
+        p.owner = attackerRealm;
+        p.controller = attackerRealm;
       } else p.controller = p.controller < 0 ? p.owner : attackerRealm;
       if (attackerRealm >= 0 && w.realms[attackerRealm] && !rebelSiege) w.realms[attackerRealm]!.gold += gold;
       p.garrison = Math.floor((g.settlement === 'city' ? 300 : g.settlement === 'castle' ? 400 : 80) * S.captureGarrisonFraction);

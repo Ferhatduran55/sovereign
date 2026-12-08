@@ -1160,16 +1160,22 @@ export function generateWorld(p: WorldGenParams, progress: Progress = () => unde
     }
   }
   for (let i = 0; i < count; i++) if (startOwners[i]! < 0) startOwners[i] = 0;
-  // throne: most central city
-  let throne = chosen[0]!;
+  // throne: the most central city that is NOT a realm start — an independent "free city".
+  // Phase 3.4: spawning the throne on a capital made the 'throne' victory a free 5-year win.
+  // It is a city without an owner at start, so taking and holding it requires an actual conquest.
+  let throne = -1;
   let td = 1e9;
   for (const c of chosen) {
-    const dd = Math.hypot(provinces[c]!.x - WORLD_SIZE / 2, provinces[c]!.z - WORLD_SIZE / 2) + (realmStarts.includes(c) ? 120 : 0);
+    if (realmStarts.includes(c)) continue;
+    const dd = Math.hypot(provinces[c]!.x - WORLD_SIZE / 2, provinces[c]!.z - WORLD_SIZE / 2);
     if (dd < td) {
       td = dd;
       throne = c;
     }
   }
+  if (throne < 0) throne = chosen[0]!;
+  // the free city belongs to no realm: hand it to a neutral owner by unlinking it from startOwners
+  startOwners[throne] = -1;
 
   // ---- navigation, roads, bridges
   progress('roads', 0.7);

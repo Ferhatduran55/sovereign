@@ -47,6 +47,8 @@ export interface AiBalance {
   /** cost (warscore) of demanding a non-occupied province that borders the winner */
   readonly peaceCostBorderCity: number;
   readonly peaceCostBorderVillage: number;
+  /** how many unoccupied border provinces a decisive winner may claim */
+  readonly peaceMaxBorderClaims: number;
   /** share of the warscore budget the AI may spend on demanded provinces */
   readonly peaceBudgetPerScore: number;
   /** losing side pays this share of its treasury as tribute */
@@ -56,6 +58,8 @@ export interface AiBalance {
   readonly rivalryBonus: number;
   /** how strongly aggression discounts a target's strength score */
   readonly aggressionTargetWeight: number;
+  /** extra attraction of the realm that holds the throne (everyone wants it) */
+  readonly throneRivalryBonus: number;
   /**
    * Field armies wanted = base + provinces/perProvinces (+war bonus).
    * Phase 3.1: war demands a much larger host and wealth above `surplusGoldMonths` months of income
@@ -110,10 +114,12 @@ export const AI_BALANCE: AiBalance = {
   peaceMinWarTicks: 1800,
   peaceCostBorderCity: 26,
   peaceCostBorderVillage: 16,
+  peaceMaxBorderClaims: 3,
   peaceTributeFraction: 0.25,
   rivalryRelation: -20,
   rivalryBonus: 0.2,
   aggressionTargetWeight: 0.3,
+  throneRivalryBonus: 0.55,
   armyBase: 2,
   armyPerProvinces: 20,
   armyWarBase: 4,
