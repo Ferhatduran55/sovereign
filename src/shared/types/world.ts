@@ -49,6 +49,12 @@ export type DivanFocus = 'balanced' | 'economy' | 'military' | 'defense' | 'stab
 
 export interface DivanState {
   province: number;
+  /**
+   * Founding progress on unsettled land, 0..1. A Divan pitched on empty ground is not useless: it
+   * grows a settlement from the ground up, and at 1 the province becomes a village. Resets to 0 once
+   * the settlement exists. `undefined` in saves older than v8.
+   */
+  founding?: number;
   vizier: Character | null;
   focus: DivanFocus;
   autoTax: boolean;
@@ -171,6 +177,15 @@ export interface ProvinceState {
   unrest: number;
   /** Repeated taxation heat 0..100 — lowers yield */
   taxHeat: number;
+  /**
+   * Tax assessed but not yet delivered.
+   *
+   * Bounded by the ledger, not by the treasury: a province cannot hand its yield over from across
+   * the map. It sits here until a tax caravan carries it to the capital (see `taxDestination`), so
+   * the player sees money in the province and money in the treasury as two different numbers —
+   * which is the point. Cannot be spent; `realm.gold` still can.
+   */
+  heldTax: number;
   buildings: Record<BuildingId, number>;
   garrison: number;
   governor: number;
@@ -247,6 +262,8 @@ export interface Realm {
   provinceCount: number;
   vassalOf: number;
   lastCollect: number;
+  /** months since the last automatic treasury run (see TaxSystem.monthlyTax) */
+  taxCaravanTimer: number;
   divan: DivanState;
   /**
    * Tick of the last war this realm fought in; -1 = never. `undefined` in saves older than v5.

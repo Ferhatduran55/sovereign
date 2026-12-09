@@ -161,17 +161,23 @@ export class InfoBoxPanel {
       iconButton(viaIcon, t('info.collectTax'), () => api.send({ type: 'collectTax', province: id }), 'btn small'),
       iconButton(viaIcon, t('info.holdCourt'), () => api.send({ type: 'holdCourt', province: id }), 'btn small'),
     );
+    // Only offered when there is actually something to load — an empty wagon teaches nothing.
+    if ((p.heldTax ?? 0) >= 1) {
+      acts.append(iconButton(viaIcon, t('info.sendTaxCaravan'), () => api.send({ type: 'sendTaxCaravan', expedite: false }), 'btn small'));
+    }
     if (p.governor < 0) acts.append(iconButton(viaIcon, bound('info.appoint'), () => api.send({ type: 'governor', province: id }), 'btn small'));
     else {
       const b = realm?.bailiffs.find((x) => x.id === p.governor);
       if (b) acts.append(chip('scroll', `${b.name} · ${Math.round(b.loyalty)}`));
     }
-    if (g.settlement === 'city' || g.settlement === 'castle') {
-      if (realm?.divan?.province === id) {
-        acts.append(chip('diplomacy', t('divan.isHere')));
-      } else {
-        acts.append(iconButton(viaIcon, t('divan.establish'), () => api.send({ type: 'establishDivan', province: id }), 'btn small'));
-      }
+    // The Divan belongs on any owned province: on a city it governs, on unsettled ground it *founds*
+    // a settlement. Hiding it off the two settled kinds is what made "Divan kur" look useless.
+    if (realm?.divan?.province === id) {
+      acts.append(chip('diplomacy', t('divan.isHere')));
+      const founding = realm.divan.founding ?? 0;
+      if (founding > 0) acts.append(chip('city', t('divan.founding', { pct: Math.round(founding * 100) })));
+    } else {
+      acts.append(iconButton(viaIcon, g.settlement === 'none' ? t('divan.establishFrontier') : t('divan.establish'), () => api.send({ type: 'establishDivan', province: id }), 'btn small'));
     }
     this.body.append(acts);
 

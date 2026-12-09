@@ -9,7 +9,7 @@ import { riskGridFor } from '../sim/CourierSystem';
 import { atWar, emit, isFriendly, makeCharacter, newId, seasonOf } from '../sim/WorldState';
 import type { SimContext } from '../sim/WorldState';
 import { applyPreset, armyPower, armySpeed, armyTotal, autoBalance, buildArmy, emptyOrder, makeSlots, recruitCost } from './ArmyTemplate';
-import { DOCTRINE_BALANCE } from '../content/balance/doctrine';
+import { CORPS_BALANCE, DOCTRINE_BALANCE } from '../content/balance/doctrine';
 
 export const BASE_SPEED = 17; // world units per day on open ground
 export const SUMMON_SPACING = 9;
@@ -66,6 +66,31 @@ export function setStance(ctx: SimContext, owner: number, ids: number[], stance:
 }
 
 export function setOrder(ctx: SimContext, owner: number, ids: number[], kind: OrderKind, province: number, entity: number): void {
+  // If the player commanded a grouped army, the corps takes the order: that is what makes a corps a
+  // formation. Write it to the corps record first, then to every member it still has.
+  // Snapshot the ids first: expanding a list while iterating it is how a formation order turns into
+  // an infinite loop on a corps whose members point at each other.
+  const commanded = [...ids];
+  const touched = new Set<number>();
+  for (const id of commanded) {
+    const a = findArmy(ctx, id);
+    if (a && a.owner === owner && a.corps >= 0) touched.add(a.corps);
+  }
+  for (const cid of touched) {
+    const corps = ctx.world.corps.find((c) => c.id === cid);
+    if (!corps) continue;
+    // The corps remembers the order: that is what lets a detached member fall back into the
+    // formation instead of standing there wondering.
+    const g = province >= 0 ? ctx.geo.provinces[province] : undefined;
+    corps.order = { kind, province, entity, ax: g ? g.x : 0, az: g ? g.z : 0 };
+    // Only the *leader* inherits it, because the leader is the one who executes a formation order.
+    // Handing it to every member armed distant armies with the same `besiege` target they were not
+    // standing at, and a siege stayed "held" by a corps riding towards it from across the map.
+    // Members follow the leader instead — `applyCorpsOrder` paths them there.
+    const leader = corps.armyIds.find((id) => findArmy(ctx, id)?.owner === owner);
+    if (leader !== undefined && !ids.includes(leader)) ids.push(leader);
+  }
+
   for (const id of ids) {
     const a = findArmy(ctx, id);
     if (!a || a.owner !== owner || a.stance === 'rout') continue;
@@ -171,6 +196,54 @@ export function assignCorps(ctx: SimContext, owner: number, key: number, ids: nu
   const corps = { id: newId(w), owner, name: String(key), key, armyIds: valid, order: emptyOrder() };
   w.corps.push(corps);
   for (const i of valid) findArmy(ctx, i)!.corps = corps.id;
+}
+
+
+/**
+ * Drive one army's behaviour as a member of its corps.
+ *
+ * The leader (the first living member) carries the formation order. Every other member paths to the
+ * leader instead of to the order's target, so the formation moves as a body — a member that took a
+ * different route converges on the leader rather than fighting its own war. A member that falls past
+ * `dropLag` is detached so the corps can never be stalled by one straggler.
+ */
+function applyCorpsOrder(ctx: SimContext, a: Army): void {
+  const w = ctx.world;
+  const corps = w.corps.find((c) => c.id === a.corps);
+  if (!corps) {
+    a.corps = -1;
+    return;
+  }
+  if (!corps.armyIds.includes(a.id)) {
+    a.corps = -1;
+    return;
+  }
+  if (corps.order.kind === 'none') return;
+
+  // The leader is the first member still in the field; if that is us, the order is already ours.
+  const lead = corps.armyIds.map((id) => findArmy(ctx, id)).find((m) => m && m.owner === a.owner);
+  if (!lead) return;
+  if (lead.id === a.id) {
+    // The leader executes the order; the members converge on the leader. `runOrder` is what turns a
+    // kind+target into a path, and it is throttled like any autonomous order.
+    if ((w.tick + a.id) % 10 === 0 && a.stance !== 'rout' && a.siege < 0) runOrder(ctx, a);
+    return;
+  }
+
+  const gap = Math.hypot(a.x - lead.x, a.z - lead.z);
+  if (gap > CORPS_BALANCE.dropLag) {
+    // Cut loose rather than stall the corps for ever. It keeps its own order and rejoins on regroup.
+    a.corps = -1;
+    corps.armyIds = corps.armyIds.filter((id) => id !== a.id);
+    return;
+  }
+  if (gap <= CORPS_BALANCE.maxLag) return;
+  // Too far behind: head for the leader. This re-plans every tick on purpose — the leader is moving,
+  // and a per-army `(tick + id) % 10` throttle would leave a follower standing still for up to ten
+  // ticks while the gap grew. The corpus stays a formation only if it closes the gap immediately.
+  const p = planPath(ctx, a, lead.x, lead.z, 'fastest');
+  if (p) a.path = p;
+  a.stance = a.stance === 'camp' || a.stance === 'ambush' ? a.stance : 'march';
 }
 
 export function removeArmy(ctx: SimContext, id: number): void {
@@ -458,6 +531,11 @@ export function tickArmies(ctx: SimContext): void {
         if (p) a.path = p;
       }
     }
+    // Corps orders: a corps is a formation, so one order drives every member. The leader's order is
+    // the formation's order; the others path to the leader and are held back only when they would
+    // straggle for ever. Nothing read `corps.order` before this, which is why grouping armies felt
+    // like bookkeeping rather than command.
+    if (a.corps >= 0) applyCorpsOrder(ctx, a);
     // autonomous orders
     if (a.order.kind !== 'none' && (w.tick + a.id) % 10 === 0 && a.stance !== 'rout' && a.siege < 0) runOrder(ctx, a);
     if (a.path.length > 0 && a.stance !== 'camp' && a.stance !== 'ambush') {

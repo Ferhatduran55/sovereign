@@ -470,6 +470,14 @@ function besiegingArmies(ctx: SimContext, s: Siege): Army[] {
     // otherwise it kept the siege alive on paper from the road and the garrison never recovered
     if (isPassingThrough(a, s.province)) return false;
     if (a.siege === s.id) return true;
+    // A corps member converging on its leader is on the road, not at the walls. Without this, a
+    // formation order spread `besiege` onto members still riding towards the leader, and each of them
+    // held the siege open from a distance — the province stayed frozen after its besiegers died.
+    if (a.corps >= 0) {
+      const corps = w.corps.find((c) => c.id === a.corps);
+      const lead = corps?.armyIds.map((id) => w.armies.find((x) => x.id === id)).find((m) => m && m.owner === a.owner);
+      if (lead && lead.id !== a.id && lead.siege !== s.id) return false;
+    }
     return a.order.kind === 'besiege' && a.order.province === s.province;
   });
 }

@@ -31,3 +31,20 @@ export const DOCTRINE_BALANCE: DoctrineBalance = {
   shieldWallDefMul: 1.3,
   shieldWallAtkMul: 0.85,
 };
+
+/**
+ * Corps cohesion.
+ *
+ * A corps is a formation, not a folder: the leader's order is everyone's order, but members only
+ * follow if they can keep up. These numbers decide how far a member may fall behind before the
+ * formation waits, and when it is cut loose — the alternative (never dropping a straggler) deadlocks
+ * a corps behind one exhausted unit for ever.
+ */
+export const CORPS_BALANCE = {
+  /** How far a member may trail the leader before the formation waits for it, in map units. */
+  maxLag: 26,
+  /** Beyond this the member is detached instead of stalling the whole corps for ever. */
+  dropLag: 90,
+  /** Speed bonus a member gets while catching up, so the gap closes instead of oscillating. */
+  catchUpMul: 1.35,
+} as const;

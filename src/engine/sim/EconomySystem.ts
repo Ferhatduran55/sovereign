@@ -35,7 +35,15 @@ export function projectedYield(ctx: SimContext, p: ProvinceState, f: number): nu
   return Math.max(0, p.prosperity * f * eff * (p.population / E.yieldPopDivisor) * heat * E.yieldScalar * admin);
 }
 
-/** Extract gold from the province's wealth pool (diminishing returns when over-taxed). */
+/**
+ * Assess tax in a province: drain its wealth pool, heat it, and park the yield in `heldTax`.
+ *
+ * This deliberately does **not** credit the treasury. A province on the far side of the map cannot
+ * pay from there — the money has to be carried. `realm.gold` only grows when a tax caravan arrives
+ * (see `deliverTax`), which is what makes the caravan on the screen mean something.
+ *
+ * Returns the amount assessed, which is now the same number that lands in `heldTax`.
+ */
 export function collectTax(ctx: SimContext, realmId: number, provId: number, manual: boolean): number {
   const p = ctx.world.provinces[provId];
   const realm = ctx.world.realms[realmId];
@@ -48,8 +56,49 @@ export function collectTax(ctx: SimContext, realmId: number, provId: number, man
     p.unrest = Math.min(100, p.unrest + E.manualUnrest);
     p.loyalty = Math.max(0, p.loyalty - E.manualLoyaltyLoss);
   }
+  p.heldTax += gold;
+  return gold;
+}
+
+/**
+ * Move `heldTax` out of the provinces into a caravan's cargo.
+ *
+ * `perProvince` is the share a single caravan takes from each province. Taking everything at once
+ * would empty the province into one wagon and leave nothing for the next one; taking a share keeps
+ * a steady flow and lets several caravans coexist.
+ */
+export function loadTax(ctx: SimContext, realmId: number, provIds: readonly number[], perProvince = 1): number {
+  let loaded = 0;
+  for (const id of provIds) {
+    const p = ctx.world.provinces[id];
+    if (!p || p.owner !== realmId) continue;
+    const take = Math.min(p.heldTax, p.heldTax * perProvince);
+    if (take <= 0) continue;
+    p.heldTax -= take;
+    loaded += take;
+  }
+  return loaded;
+}
+
+/**
+ * Credit a delivered caravan to the treasury.
+ *
+ * The only place tax reaches `realm.gold` on a normal month. Returns the amount credited so the
+ * caller can emit an event with the real figure.
+ */
+export function deliverTax(ctx: SimContext, realmId: number, amount: number): number {
+  const realm = ctx.world.realms[realmId];
+  if (!realm || amount <= 0) return 0;
+  const gold = Math.round(amount);
   realm.gold += gold;
   return gold;
+}
+
+/** Total tax assessed but not yet in the treasury — what the player sees as "in transit". */
+export function heldTaxTotal(ctx: SimContext, realmId: number): number {
+  let sum = 0;
+  for (const p of ctx.world.provinces) if (p.owner === realmId && p.controller === realmId) sum += p.heldTax;
+  return sum;
 }
 
 export function collectAll(ctx: SimContext, realmId: number, manual: boolean): number {
@@ -166,9 +215,10 @@ export function monthlyEconomy(ctx: SimContext): void {
   const w = ctx.world;
   for (const r of w.realms) {
     if (!r.alive) continue;
-    const before = r.gold;
-    let collected = 0;
-    for (const p of w.provinces) if (p.owner === r.id && p.controller === r.id) collected += collectTax(ctx, r.id, p.id, false);
+    // Assessment only: the yield is parked in each province's heldTax and reaches the treasury via
+    // a caravan (TaxSystem). Crediting it here is what made the wagon decorative.
+    let assessed = 0;
+    for (const p of w.provinces) if (p.owner === r.id && p.controller === r.id) assessed += collectTax(ctx, r.id, p.id, false);
     const upkeep = upkeepOf(ctx, r.id);
     r.gold -= upkeep;
     r.manpower = Math.min(r.manpowerMax, r.manpower + r.manpowerRate);
@@ -177,8 +227,10 @@ export function monthlyEconomy(ctx: SimContext): void {
       for (const a of w.armies) if (a.owner === r.id) a.morale = Math.max(0.1, a.morale - E.bankruptMoraleLoss);
       r.gold = Math.max(E.bankruptGoldFloor, r.gold);
     }
-    r.income = Math.round(r.gold - before);
-    void collected;
+    // `income` is the realm's *earning rate*, not the treasury delta: with tax in transit the delta
+    // would read negative every month the wagons are on the road, which is not what the HUD means.
+    // Upkeep is included because the player thinks in net terms.
+    r.income = Math.round(assessed - upkeep);
     r.score = 0;
   }
   recalcRealms(ctx);

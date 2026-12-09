@@ -210,8 +210,13 @@ export class HudOverlay {
       statValue({ glyph: glyphName, label: tip, value: val, sub, low });
     const net = realm.income;
     const head = div('dynasty', portrait, crest, div('names', div('kname', realm.name), div('rname', `${t('court.house', { name: realm.dynasty })} · ${realm.ruler.name} (${realm.ruler.age})`)));
+    // Tax is assessed into the provinces and only lands here when a caravan arrives, so the gold
+    // column shows what is still out there. Otherwise the player sees a healthy rate but a frozen
+    // treasury and has no way to learn that the wagons are the missing link.
+    const held = cw.provinces.reduce((a, p) => (p.owner === cw.playerRealm ? a + (p.heldTax ?? 0) : a), 0);
+    const goldSub = held >= 1 ? `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')} · ${t('hud.heldTax', { gold: fmtNum(held) })}` : `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')}`;
     const stats = div('stats',
-      stat('coin', fmtNum(realm.gold), `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')}`, t('hud.gold'), net < 0),
+      stat('coin', fmtNum(realm.gold), goldSub, t('hud.gold'), net < 0),
       stat('manpower', fmtNum(realm.manpower), `+${fmtNum(realm.manpowerRate)}`, t('hud.manpower'), realm.manpower < 500),
       stat('supply', fmtNum(realm.supplies), '', t('hud.supplies')),
       stat('stability', `${Math.round(realm.stability)}`, '', t('hud.stability'), realm.stability < 0),

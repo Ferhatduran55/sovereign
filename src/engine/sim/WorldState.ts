@@ -236,6 +236,7 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
       provinceCount: 0,
       vassalOf: -1,
       lastCollect: 0,
+      taxCaravanTimer: 0,
       divan: { province: capId, vizier, focus: 'balanced', autoTax: false, autoBuild: true, autoRecruit: false, budgetReserve: 150 },
     };
     w.realms.push(realm);
@@ -258,6 +259,7 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
       loyalty: 68 + rng.int(0, 10) + (owner >= 0 && g.id === w.realms[owner]!.capital ? 15 : 0),
       unrest: 0,
       taxHeat: 0,
+      heldTax: 0,
       buildings: { irrigation: 0, roads: 0, walls: g.settlement === 'city' ? 1 : g.settlement === 'castle' ? 2 : 0, watchtower: g.settlement === 'castle' ? 1 : 0, market: g.settlement === 'city' ? 1 : 0 },
       garrison: g.settlement === 'city' ? 300 : g.settlement === 'castle' ? 400 : g.settlement === 'village' ? 80 : 0,
       governor: -1,
