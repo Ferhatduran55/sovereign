@@ -28,6 +28,8 @@ export interface WorldState {
    * open councils. They are part of the world now.
    */
   councils: Record<number, CouncilSession>;
+  /** Opening organization for every army in an active battle, keyed by army id. */
+  battleStartOrg: Record<number, number>;
   nextEventId: number;
   playerRealm: number;
   realms: Realm[];

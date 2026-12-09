@@ -4,8 +4,9 @@
 > agent reads this first, then moves to `AGENTS.md` and the relevant skill file.
 
 **Last updated:** 2026-12-09
-**Active phase:** Phase 3 — 3.1–3.9 **complete** · Phase 2 — 2.1–2.13 complete, 2.7–2.8 (worker split + shim) still open
-**Branch:** `arena/4fb09bfc-sovereign`
+**Active phase:** No open phase in the approved plan — Phase 2.8 is now closed; Phases 0–3 are complete. A new phase needs a scoped roadmap entry before implementation.
+**Branch:** `arena/078f1f2f-sovereign`
+**Save format:** v9 — `WORLD_VERSION` references the shared `CURRENT_SAVE_VERSION`.
 **Documentation language:** every instruction and documentation file is English, including code comments
 and the skill contracts. The only Turkish text in the tree is the `tr` locale
 (`src/shared/i18n/locales/tr.ts`) and the Turkish name tables (`src/shared/util/names.ts`) — both are game
@@ -19,8 +20,8 @@ content, not documentation.
 |---|---|---|---|
 | 0 | AGENTS.md, skills, ADR, verify/determinism/arch, baseline | ✅ **Complete** | `verify` PASS |
 | 1 | Data & balance extraction (registry, `data/`, `content/balance/`) | ✅ **Complete** | hash `7e6ce0bb…` unchanged |
-| 2 | Directory/layer refactor (shared, render, bridge, shim removal) | 🟡 2.1–2.13 ✅ · 2.7–2.8 still open | hash/arch PASS |
-| 3 | 5 gameplay moves + P1 | ✅ **3.1–3.9 complete** | `verify` + benchmarks 0003–0009 |
+| 2 | Directory/layer refactor (shared, render, worker bridge, shim removal) | ✅ **2.1–2.9 complete** | `verify`, determinism, architecture, migration and battle-resume probes PASS · [benchmark 0021](../benchmarks/0021-phase2-worker-bridge.md) |
+| 3 | 5 gameplay moves + P1 | ✅ **3.1–3.9 complete**; follow-ups 0018–0020 delivered | `verify` + benchmarks 0003–0009 |
 
 ## Phase 0 outputs
 
@@ -41,10 +42,10 @@ content, not documentation.
 ### Verification commands (new)
 
 ```bash
-npm run verify        # everything: tsc → build → arch → determinism → 4 benchmarks
-npm run verify -- --fast   # fast: tsc → build → arch → determinism (~20 s)
-npm run arch          # layer audit only
-npm run determinism   # determinism only (default 5 years / 123456)
+npm run verify             # full gate: types, build, arch, boot/scene smoke, determinism, balance + probes
+npm run verify -- --fast   # typecheck, build, arch, boot/scene smoke, determinism
+npm run arch               # layer audit only
+npm run determinism        # same seed twice, different seed once (default 5 years / 123456)
 ```
 
 > The `simprobe` script name was corrected: `tsx scripts/siegeprobe.ts` (the file is `siegeprobe.ts`,
@@ -56,12 +57,12 @@ npm run determinism   # determinism only (default 5 years / 123456)
 
 | # | Risk | Status | Planned fix |
 |---|---|---|---|
-| R1 | `WarCouncil.sessions` and `CombatResolver.startOrg` are module-level `Map`s | **Open** — `reloadprobe` did not catch it on this seed; save/load is broken while a council session is open | Phase 2.8 (move into state + a targeted test) |
+| R1 | `WarCouncil.sessions` and `CombatResolver.startOrg` were module state | **Closed (Phase 2.8)** — council sessions and active-battle opening organization are serialized in `WorldState`; a fresh-process mid-battle resume preserves the shattered verdict | v8 → v9 migration and `battleresumeprobe` are mandatory in `verify` |
 | R2 | `types/protocol.ts` → `engine/sim/WorldState` reverse dependency | **Closed (2.1)** | — |
 | R3 | `ClientWorld` in the wrong layer (`engine/render/`, zero three.js) | **Closed (2.3)** | — |
 | R4 | HUD did a full DOM rebuild at 4 Hz | **Closed (2.5)** — clock/mode/drawer moved to selector subscriptions; 60 ticks → 0 panel rebuilds | `hudprobe` counts it |
-| R5 | `engine/util/NameGenerator.rollName()` used `Math.random` inside the sim | **Accepted** (UI-side dice only; the sim never calls it) | ADR-0005 allowlist |
-| R6 | `WORLD_VERSION` is strict — any state change kills old saves | Open | `migrate()` + a version bump on every state change (Phase 1/2) |
+| R5 | `shared/util/names.ts` `rollName()` uses `Math.random` | **Accepted** (UI-side name dice only; the simulation never calls it) | ADR-0005 allowlist |
+| R6 | Save/world version constants had drifted (`WORLD_VERSION` 7 vs migration version 8) | **Closed (2026-12-09)** — engine version now derives from `CURRENT_SAVE_VERSION`; `migrateprobe` asserts the constants and new-world version agree | Keep the migration probe in `verify` |
 | R7 | Balance constants still inside system files (12 locations) | **Closed (Phase 1)** | — |
 
 ## Phase 1 outputs
@@ -74,12 +75,27 @@ npm run determinism   # determinism only (default 5 years / 123456)
 
 Details and the shim list: `docs/benchmarks/0002-phase1-data-extraction.md`.
 
-## Next step (Phase 2.7)
+## Phase 2.8 completion
 
-Add the aliases (`@shared`, `@data`, `@engine`, `@render`, `@ui`) to `tsconfig.paths` + `vite.config`,
-split `SimWorker` into `workerEntry` + `bridge/*` + `systemRegistry`, and move the remaining module
-state (`WarCouncil.sessions`, `CombatResolver.startOrg`) into `WorldState`. Both are the riskiest steps
-for call order and determinism; do them in order and in a single commit each.
+`WorldState.battleStartOrg` now stores the opening organization for every participating army, keyed by
+army id. `CombatResolver` records it when a battle starts or a reinforcement joins, then clears it when
+an army leaves battle or is removed. Council sessions remain in `world.councils`.
+
+Save format v9 adds the field. The v8 → v9 migration backfills active battles from each army's current
+organization—the old format did not retain the original value—and leaves idle armies untracked.
+`scripts/battleresumeprobe.ts` starts a real battle, joins an attached low-organization reinforcement,
+saves before the decisive round, and compares continuation against a fresh Node process. Both paths
+produce the same world hash; the reinforcement is overrun as shattered and all baseline entries clear.
+The canonical `advance.ts` system order is unchanged.
+
+Phase 2.7 remains complete: `workerEntry.ts` owns worker plumbing,
+`engine/bridge/{commands,delta,sandbox}.ts` own the message boundary, and
+`registry/systemRegistry.ts` is the sole ordered system registry.
+
+## Next roadmap step
+
+All steps in the approved Phase 0–3 plan are now complete. No Phase 4 is defined in the repository; add
+a scoped roadmap and acceptance gates before taking on further feature or balance work.
 
 ## Decision log (summary)
 
@@ -91,7 +107,7 @@ for call order and determinism; do them in order and in a single commit each.
 - **F** (`types/`): removed entirely in Phase 2.9
 
 
-## Phase 2 progress (partial)
+## Phase 2 progress (complete)
 
 | Step | Status | Note |
 |---|---|---|
@@ -101,11 +117,14 @@ for call order and determinism; do them in order and in a single commit each.
 | 2.4 `render/` layer | ✅ | `render/{scene,assets,camera,audio}`; `engine/render` removed |
 | 2.5 `ui/state` store + HUD diff | ✅ | `ui/state/{store,uiState}.ts`; HUD clock/mode/drawer on selector subscriptions (`hudprobe`) |
 | 2.6 `app/` (Game split, input) | ✅ | `game/`+`persistence/` → `app/`; selection rules in `app/input/selection.ts` |
-| 2.7 `SimWorker` → workerEntry + bridge | ⬜ | next |
-| 2.8 module state → WorldState | ⬜ | next (R1) |
-| 2.9 shim cleanup | ⬜ | after 2.6–2.8 |
+| 2.7 worker + registry split | ✅ | `workerEntry.ts`, `bridge/{commands,delta,sandbox}.ts`, and `registry/systemRegistry.ts`; deterministic hash unchanged at `8e048d81fa2dd252` |
+| 2.8 module state → WorldState | ✅ | `world.councils` and `world.battleStartOrg` are persisted; v8 → v9 migration and fresh-process battle-resume probe pass (R1) |
+| 2.9 shim cleanup | ✅ | `src/types/` removed; layer gate is mandatory |
 
-The determinism hash stayed fixed at `7e6ce0bb4e380b16` through every step.
+The 2.7 refactor preserved the 5-year hash `8e048d81fa2dd252`. The 2.7/v8 closeout hash was
+`b0a82208eff90ac6` after aligning `WORLD_VERSION` with the shared v8 migration format. Phase 2.8 then
+added the persisted field and advanced new worlds to v9; the current 5-year hash is `87c865124623331f`
+(repeatable), with alternate-seed hash `ce97b61b338b3a0d`.
 
 ## Phase 3 progress
 
@@ -135,8 +154,8 @@ The determinism hash stayed fixed at `7e6ce0bb4e380b16` through every step.
 | 3.6/3.7 | Peace recovery (devastation/unrest/prosperity/manpower) | rebels 8 → 2, unrest 18.3 → 4.8 |
 | 3.8/3.9 | Truce 1080 → 360 days, manpower refill 4.5% → 7% | battles 6 → 115, manpower 4-8% → 60-90% |
 | 2.9 | Phase-1 shims deleted, `shared/types` → `data/` banned | determinism bit-for-bit identical (`696f872e…`) |
-| 2.8 | Council sessions moved into `world.councils`, `WORLD_VERSION 3 → 4` + `migrateSave()` | old saves are upgraded, not rejected; `verify` 9 steps |
-| 2.7 | Single canonical step `engine/sim/advance.ts`; worker + 6 harnesses share the code | system order 6 places → 1, `run1 == run2` |
+| 2.8 | Council sessions and battle-opening organization moved into `WorldState`; save version v9 | v8 → v9 migration and fresh-process mid-battle resume probe pass; low-org reinforcement retains the shattered verdict |
+| 2.7 | Canonical scheduler plus worker/bridge split (`workerEntry`, delta, commands, sandbox, system registry) | worker and harnesses share the order; hash unchanged by the refactor (`8e048d81…`) |
 | 2.6 | `app/hotkeys.ts`: the keyboard resolver is a pure function, `Game` only applies the intent | `hotkeyprobe` 19 checks, `verify` 10 steps |
 | 2.6b | `game/` → `app/`, `persistence/` → `app/`, selection rules in `app/input/selection.ts` | 2 real selection bugs fixed; `selectionprobe` 23 checks |
 | 2.5 | `ui/state/{store,uiState}.ts`; HUD clock/mode/drawer on selector subscriptions | 60 ticks → 0 panel rebuilds (`hudprobe`) |
@@ -171,19 +190,39 @@ The determinism hash stayed fixed at `7e6ce0bb4e380b16` through every step.
   `scripts/smoke/scene.ts` enforce this permanently; `architecture-check.sh` guards the same contract
   with two new rules (`assets-not-generated`, `assets-no-canvas`). Detail: ADR-0006, benchmark 0016.
 
+### Current gameplay snapshot
+
+The latest full gate after the tax-caravan delivery measured the 30-year / seed `123456` world at:
+
+- 99 armies, 82 idle, 53 rebel armies; 30 occupied provinces.
+- End-state world treasury: 558,148 gold; average prosperity 38.6; average unrest 21.2.
+- `victoryprobe`: sovereignty at year 65.6, throne at year 15.7, no conquest within 150 years
+  (largest realm 157/307 provinces, six realms alive).
+
+These are the post-0020 values. The older Phase 3 timings (sovereignty 40.7 / throne 59.7) predate the
+tax-caravan economy and are not the current victory baseline. Benchmark 0020 did not capture victory
+pacing, so the new measurements are recorded here for follow-up.
+
 ### Known open points
 
-- `conquest` does not complete within 150 years (the largest realm reaches ~53%). If wanted, it can be
-  shortened by making `peaceMaxBorderClaims` or the peace thresholds more aggressive — the current
-  setting is a deliberate balance decision.
-- Phase 2.7–2.8 remain: the `SimWorker` split (`workerEntry` + `bridge/*` + `systemRegistry`) and moving
-  `WarCouncil.sessions` / `CombatResolver.startOrg` module state into `WorldState`. Both are the
-  riskiest steps for call order and determinism; do them in order and one commit at a time.
+- **Rebel churn:** the 12-year liveness probe saw 29,935 siege starts, 29,834 associated with rebels.
+  The 30-year world ends with 53 rebel armies and average unrest 21.2. Review how quickly suppressed
+  provinces can rebel again before further balance tuning.
+- `conquest` does not complete within 150 years (largest realm reaches 51%); shortening it by raising
+  `peaceMaxBorderClaims` or adjusting peace thresholds remains a balance choice.
 - `InfoBoxPanel.refresh()` still compares a signature every 0.5 s (Phase 2.5b follow-up).
-- `playerGraceDays` and `aiWarArmyBonus` are defined but unused — they belong to the AI army demand work.
-- `bootcheck` does not run a real GPU: the shader compile path is skipped on fake GL. If a compile error
-  happens on real hardware, the result is no longer a blank screen but the "3D view is not responding"
-  warning.
-- The old gate used `bash -c "… | tail"` and therefore lost `pipefail`; the **non-existent**
-  `scripts/simprobe.ts` showed "✓" for a long time. `run_ts` now returns the real exit code (the correct
-  file is `scripts/siegeprobe.ts`).
+- `aiWarArmyBonus` is defined but unused; decide whether to wire it into AI recruitment or remove it.
+- `bootcheck` does not run a real GPU: shader compilation is skipped on fake GL. If compilation fails
+  on real hardware, the app now shows a "3D view is not responding" warning rather than a blank screen.
+
+### Latest validation — 2026-12-09
+
+- `npm run verify`: **PASS, all 23 steps**. Build: 2,952.82 kB (975.23 kB gzip); architecture,
+  bootcheck (4 modes), frame-loop, scene smoke, determinism and all gameplay probes passed.
+- Determinism: `87c865124623331f` on repeated runs; alternate seed `ce97b61b338b3a0d`.
+- `migrateprobe`: engine/migration versions match at v9; new worlds start with an empty battle-baseline
+  registry; v3 → v9 and v8 → v9 migrations, idempotence and held-tax preservation pass.
+- `battleresumeprobe`: a fresh Node process resumed a mid-battle save with identical continuation hash,
+  produced the expected shattered overrun for the low-org reinforcement, and cleared all baseline entries.
+- The worker/registry split alone preserved the pre-existing hash `8e048d81fa2dd252`; the v8 and v9
+  follow-up hashes reflect serialized version/state shape. Details: [benchmark 0021](../benchmarks/0021-phase2-worker-bridge.md).

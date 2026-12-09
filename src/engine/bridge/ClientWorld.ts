@@ -1,4 +1,4 @@
-/** Main-thread mirror of the authoritative simulation, rebuilt from SimWorker delta packets. */
+/** Main-thread mirror of the authoritative simulation, rebuilt from worker delta packets. */
 import { DEFAULT_SANDBOX } from '../../shared/types/config';
 import type { NewGameConfig, SandboxState } from '../../shared/types/config';
 import type { Army, Battle, Corps, Courier, Siege } from '../../shared/types/entities';

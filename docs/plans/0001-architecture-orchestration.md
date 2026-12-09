@@ -427,7 +427,7 @@ KPI comparison at every step is mandatory. **Rollback:** revert a single file (t
 | 2.5 | `refactor(ui): split runtime + add state store` | `ui/runtime/*` moved; `ui/state/store.ts` + diff-based HUD update | medium (**measurable payoff**) |
 | 2.6 | `refactor(app): split Game orchestrator + input` | `Game.ts` 635 → ~250 + `app/input/*` + persistence | medium |
 | 2.7 | `refactor(sim): split worker + system registry` | `workerEntry` + `bridge/*` + `systemRegistry` (call order **preserved**) | **high** |
-| 2.8 | `fix(sim): move module state into WorldState` | `sessions`, `startOrg` → state; the War Council works after a load | medium |
+| 2.8 | `fix(sim): move module state into WorldState` | Council sessions and battle-opening organization → state; v8 → v9 migration + fresh-process battle-resume probe | medium |
 | 2.9 | `chore: remove shims + enable architecture-check` | `types/` deleted, the `verify.sh` architecture gate becomes mandatory | low |
 
 **Gate:** tsc/build/architecture-check green; `determinism.ts` the same hash; KPIs ±0; **HUD FPS

@@ -248,6 +248,7 @@ function applyCorpsOrder(ctx: SimContext, a: Army): void {
 
 export function removeArmy(ctx: SimContext, id: number): void {
   const w = ctx.world;
+  delete w.battleStartOrg[id];
   w.armies = w.armies.filter((a) => a.id !== id);
   for (const a of w.armies) {
     if (a.attachedTo === id) a.attachedTo = -1;

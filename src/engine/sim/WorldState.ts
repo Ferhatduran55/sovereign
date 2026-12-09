@@ -7,6 +7,7 @@ import type { EventKind, Severity } from '../../shared/types/events';
 import { DAYS_PER_YEAR, SEASONS, TICKS_PER_DAY, WEATHER_GRID } from '../../shared/types/world';
 import type { Character, CharacterRole, CultureId, Realm, Season, TraitId } from '../../shared/types/world';
 import type { WorldState } from '../../shared/types/worldState';
+import { CURRENT_SAVE_VERSION } from '../../shared/save/migrate';
 import { CULTURES, TRAITS } from '../../shared/types/world';
 import { DIFFICULTY_PROFILES } from '../content/balance/difficulty';
 import { VICTORY_BALANCE as V } from '../content/balance/victory';
@@ -22,8 +23,10 @@ import { armyPower, armyTotal, buildArmy, makeSlots } from '../combat/ArmyTempla
  * 4 -> 5: `Realm.lastWarTick` (post-war recovery can expire).
  * 5 -> 6 (siege liveness): a siege with no living besieger is dropped on load.
  * 6 -> 7 (river crossings): water is a barrier; stored army routes are dropped and re-planned.
+ * 7 -> 8 (tax caravans): held-tax pools and caravan timers are added to saved worlds.
+ * 8 -> 9 (battle resume): opening organization for active battles is persisted.
  */
-export const WORLD_VERSION = 7;
+export const WORLD_VERSION = CURRENT_SAVE_VERSION;
 
 export type { WorldState } from '../../shared/types/worldState';
 
@@ -156,6 +159,7 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
     paused: true,
     nextId: 1,
     councils: {},
+    battleStartOrg: {},
     nextEventId: 1,
     playerRealm: 0,
     realms: [],

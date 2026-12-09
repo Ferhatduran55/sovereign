@@ -20,6 +20,7 @@ import { generateWorld } from '../src/engine/map/WorldGenerator';
 import { setActiveHeightfield } from '../src/engine/map/TerrainHeightfield';
 import { Rng, hashString } from '../src/shared/util/math';
 import { migrateSave } from '../src/shared/save/migrate';
+import type { SaveGame } from '../src/shared/types/protocol';
 import { dailyEconomy, governorInvestments, monthlyEconomy, recalcRealms } from '../src/engine/sim/EconomySystem';
 import { dailySupply, monthlySupply } from '../src/engine/sim/SupplySystem';
 import { dailyGovernance, monthlyDivan, monthlyGovernance } from '../src/engine/sim/VassalGovernance';
@@ -85,14 +86,18 @@ if (mode === '--write') {
   };
   const geoSeed = parsed.geoSeed;
   let raw = parsed.world;
-  // v3 dumps predate `world.councils`; migrate them exactly like the worker does so the probe
-  // checks the same upgrade path a real save takes
-  if (parsed.save) {
-    raw = migrateSave(parsed.save as never).save.world as typeof raw;
-  } else if (!raw.councils) {
-    console.log('note: pre-v4 dump, applying empty war-council registry');
-    raw.councils = {};
-  }
+  // Older raw-world dumps are wrapped in the same shape the worker receives, then passed through the
+  // production migration chain. This keeps the reload probe current as persisted fields are added.
+  const save = (parsed.save as SaveGame | undefined) ?? {
+    version: raw.version,
+    name: 'reload-probe',
+    savedAt: 0,
+    checksum: 0,
+    config: raw.config,
+    world: raw,
+    client: null,
+  };
+  raw = migrateSave(save).save.world as typeof raw;
   const cfg = raw.config;
   const geo = geometryFor(cfg);
   if (geo.checksum !== undefined && geoSeed !== hashString(cfg.seed)) console.error('seed mismatch');

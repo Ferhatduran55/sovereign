@@ -1,34 +1,25 @@
 /**
  * Determinism gate: the same seed + same command sequence must produce a bit-identical world.
  *
- * Runs the full simulation pipeline (all systems, same order as SimWorker) twice in-process and
- * compares a sha256 of the serialized world. A third run with a different seed must differ — that
- * guards against a broken comparison (e.g. hashing a constant).
+ * Runs the full simulation through `advanceTick()` and its ordered system registry twice in-process,
+ * then compares a sha256 of the serialized world. A different seed must produce a different hash.
  *
  * Usage: npx tsx scripts/determinism.ts [years=5] [seed=123456]
  */
 import { createHash } from 'node:crypto';
 import { defaultNewGame } from '../src/shared/types/config';
 import { advanceTick } from '../src/engine/sim/advance';
-import { createWorldState, checkVictory } from '../src/engine/sim/WorldState';
+import { createWorldState } from '../src/engine/sim/WorldState';
 import type { SimContext, WorldState } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';
 import { setActiveHeightfield } from '../src/engine/map/TerrainHeightfield';
 import { Rng, hashString } from '../src/shared/util/math';
-import { dailyEconomy, governorInvestments, monthlyEconomy, recalcRealms } from '../src/engine/sim/EconomySystem';
-import { dailySupply, monthlySupply } from '../src/engine/sim/SupplySystem';
-import { dailyGovernance, monthlyDivan, monthlyGovernance } from '../src/engine/sim/VassalGovernance';
-import { checkRealmDeath, dailyDiplomacy, monthlyDiplomacy } from '../src/engine/sim/DiplomacySystem';
-import { monthlyDynasty, seasonTransition, updateWeather } from '../src/engine/sim/DynastySystem';
-import { tickAI } from '../src/engine/sim/AISystem';
-import { dailyArmies, monthlyArmies, tickArmies } from '../src/engine/combat/ArmyManager';
-import { tickCombat } from '../src/engine/combat/CombatResolver';
-import { tickCouriers } from '../src/engine/sim/CourierSystem';
+import { recalcRealms } from '../src/engine/sim/EconomySystem';
 
 const years = Number(process.argv[2] ?? 5);
 const seedStr = process.argv[3] ?? '123456';
 
-/** Mirrors SimWorker.daily()/step() ordering exactly — keep in sync when systems move. */
+/** The canonical scheduler keeps the harness and worker on the same system order. */
 
 function run(seed: string): WorldState {
   const cfg = { ...defaultNewGame(), seed, difficulty: 'normal' as const, rivals: 5, victory: 'endless' as const };

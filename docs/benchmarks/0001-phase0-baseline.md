@@ -16,9 +16,11 @@
 | Durations | — | run1 2272 ms, run2 1773 ms, other 1889 ms (the first run pays JIT warm-up) |
 | Save → resume **in a separate process** | `npm run reloadprobe -- --write 2 …` + `--continue 2 …` ×2 | **PASS** — two independent resumes give the same hash `f3e1c36211e8b0d7` (tick 14400) |
 
-> Note: the reload test passed on this seed. Module-level state (`WarCouncil.sessions`,
-> `CombatResolver.startOrg`) is still risky — the save/load scenario with a council session open will be
-> tested deliberately in Phase 2.8.
+> At this Phase 0 checkpoint, module-level state (`WarCouncil.sessions`, `CombatResolver.startOrg`)
+> remained a save/load risk scheduled for Phase 2.8.
+>
+> **Resolution (2026-12-09):** both values now live in `WorldState`; v8 → v9 migration and fresh-process
+> mid-battle resume coverage pass. See [benchmark 0010](0010-phase2-save-migration.md).
 
 ## 2. Balance KPIs — `npm run simcheck -- 30 123456 normal 5`
 

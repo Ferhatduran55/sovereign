@@ -1,5 +1,5 @@
-/** Game shell: boots the renderer, SimWorker, UI modules, input (selection, marquee, orders, hotkeys) and save/load flows. */
-import SimWorkerCtor from '../engine/sim/SimWorker?worker&inline';
+/** Game shell: boots the renderer, simulation worker, UI, input and save/load flows. */
+import SimWorkerCtor from '../engine/sim/workerEntry?worker&inline';
 import { setLanguage, t, tt } from '../shared/i18n';
 import type { SettingsConfig, NewGameConfig } from '../shared/types/config';
 import type { RouteMode } from '../shared/types/entities';

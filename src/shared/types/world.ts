@@ -144,7 +144,7 @@ export interface BridgeSite {
   roadId: number;
 }
 
-/** Transferable world geometry shipped from the SimWorker to the renderer. */
+/** Transferable world geometry shipped from the simulation worker to the renderer. */
 export interface GeometryPacket {
   seed: number;
   checksum: number;

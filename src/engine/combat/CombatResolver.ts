@@ -19,8 +19,6 @@ import { aiCouncil } from './WarCouncil';
 import { SIEGE_BALANCE as S } from '../content/balance/siege';
 import { DOCTRINE_BALANCE } from '../content/balance/doctrine';
 
-/** pre-battle organization (to judge "already shattered" when defeated) */
-const startOrg = new Map<number, number>();
 const IMMUNITY_TICKS = 40;
 const ROUT_TICKS = 150;
 
@@ -111,7 +109,7 @@ function startBattle(ctx: SimContext, atk: Army, def: Army): void {
     a.stance = 'battle';
     a.path = [];
     a.siege = -1;
-    startOrg.set(a.id, a.organization);
+    w.battleStartOrg[a.id] = a.organization;
   }
   const ra = w.realms[atk.owner];
   const rd = w.realms[def.owner];
@@ -124,6 +122,7 @@ function joinBattle(ctx: SimContext, inB: Army, nc: Army): void {
   const b = w.battles.find((x) => x.id === inB.battle);
   if (!b) {
     inB.battle = -1;
+    delete w.battleStartOrg[inB.id];
     return;
   }
   const inAtk = b.attacker.armyIds.includes(inB.id);
@@ -137,7 +136,7 @@ function joinBattle(ctx: SimContext, inB: Army, nc: Army): void {
     a.stance = 'battle';
     a.path = [];
     a.siege = -1;
-    startOrg.set(a.id, a.organization);
+    w.battleStartOrg[a.id] = a.organization;
   }
 }
 
@@ -304,11 +303,11 @@ function endBattle(ctx: SimContext, b: Battle, attackerWins: boolean): void {
     a.stance = a.order.kind === 'none' ? 'idle' : 'march';
     a.morale = clamp(a.morale + 0.1, 0, 1);
     for (const s of a.slots) s.xp = Math.min(1, s.xp + 0.05);
-    startOrg.delete(a.id);
+    delete w.battleStartOrg[a.id];
   }
   const g = ctx.geo.provinces[b.province]!;
   emit(ctx, 'battle', winOwner, { a: w.realms[winOwner]?.name ?? '', d: w.realms[loseOwner]?.name ?? '', province: g.name, phase: 'won', loss: lose.casualties + win.casualties }, winOwner === w.playerRealm ? 'good' : loseOwner === w.playerRealm ? 'bad' : 'info', { other: loseOwner, province: b.province });
-  for (const a of loseArmies) resolveDefeat(ctx, a, winArmies, outnumber, startOrg.get(a.id) ?? 1);
+  for (const a of loseArmies) resolveDefeat(ctx, a, winArmies, outnumber, w.battleStartOrg[a.id] ?? 1);
   dispatchReport(ctx, winOwner, b.province);
   dispatchReport(ctx, loseOwner, b.province);
 }
@@ -358,7 +357,7 @@ function resolveDefeat(ctx: SimContext, a: Army, winners: Army[], outnumber: num
   const w = ctx.world;
   const captor = winners[0]?.owner ?? -1;
   a.battle = -1;
-  startOrg.delete(a.id);
+  delete w.battleStartOrg[a.id];
   const retreat = findRetreat(ctx, a, winners);
   const cornered = !retreat;
   const wasShattered = preOrg < 0.15;
@@ -403,7 +402,6 @@ export function overrun(ctx: SimContext, victim: Army, captor: number, reason: s
   }
   const g = ctx.geo.provinces[Math.max(0, victim.lastProvince)]!;
   emit(ctx, 'overrun', victim.owner, { army: victim.commander.name || '—', reason, captured: captured ? 1 : 0, men: total, province: g.name }, 'bad', { other: captor });
-  startOrg.delete(victim.id);
   removeArmy(ctx, victim.id);
 }
 

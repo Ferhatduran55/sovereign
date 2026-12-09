@@ -44,20 +44,20 @@ worker (deterministic sim)  ──delta packets──▶  ClientWorld (mirror)  
 **Forbidden (under `engine/`):**
 - `Math.random()` — without exception. Randomness goes through `SimContext.rng` (the `Rng` class).
 - `Date.now()`, `new Date()`, `performance.now()` — sim time is `world.tick`. (Exception: the
-  `savedAt` field in `SimWorker` save metadata; it does not affect the simulation result.)
+  `savedAt` field in `engine/bridge/commands.ts` save metadata; it does not affect simulation results.)
 - `crypto.*`, `localStorage`, `fetch`, `WebSocket` — the sim performs no I/O.
 - Game decisions that depend on Map/Set iteration order (JS insertion order is deterministic, but
   `structuredClone`/JSON round-trips can reorder it). Use an ordered array.
 - **Module-level mutable state** (`let`, top-level `new Map`). All mutable sim state must live in
-  `WorldState`; otherwise behaviour changes after a save → load round-trip.
-  *(Known exceptions, to be fixed in Phase 2.8: `WarCouncil.sessions`, `CombatResolver.startOrg`.)*
+  `WorldState`; otherwise behaviour can change after a save → load round-trip. `CombatResolver` now
+  stores battle-opening organization in `world.battleStartOrg` (Phase 2.8, save v9).
 
 **Rules:**
-- If you added new sim state, raise `WORLD_VERSION` and write a migration step in
-  `sim/save/migrate.ts`.
+- If you add persisted sim state, increment `CURRENT_SAVE_VERSION` and add a migration step in
+  `shared/save/migrate.ts`; `WORLD_VERSION` aliases that shared constant.
 - `npm run determinism` must pass on every commit. If it fails, **commit nothing.**
-- The system call order (`SimWorker.daily()` / `step()`) is a contract; changing the order changes
-  balance. If the order changes, write an ADR and add a benchmark comparison.
+- The system call order in `engine/sim/registry/systemRegistry.ts`, scheduled by `advance.ts`, is a
+  contract; changing it changes balance. If the order changes, write an ADR and add a benchmark comparison.
 
 ---
 
@@ -65,14 +65,15 @@ worker (deterministic sim)  ──delta packets──▶  ClientWorld (mirror)  
 
 - TypeScript `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch` — all on.
 - **A system file is ≤ ~400 lines.** A new mechanic means a new system file plus a registration in
-  the day/tick order in `advance.ts` (single registration point, ADR-0004). Rather than growing an
-  existing system, open a new file.
-- **The system order lives in one place:** `engine/sim/advance.ts`. Do not write your own
-  `daily()`/`step()` loop in a harness or in the worker — use `advanceTick()` / `advanceDays()`.
+  `engine/sim/registry/systemRegistry.ts` (ADR-0004). Rather than growing an existing system, open a
+  new file.
+- **The system order lives in one place:** `registry/systemRegistry.ts`; `engine/sim/advance.ts`
+  schedules it. Do not write your own `daily()`/`step()` loop in a harness or in the worker — use
+  `advanceTick()` / `advanceDays()`.
 - **Keyboard input** is resolved as a pure function in `app/hotkeys.ts`; `Game` only applies the
   intent. A new shortcut means a case in the resolver plus a check in `hotkeyprobe`.
-- **If the save schema changes**, raise `WORLD_VERSION` and add a step to `shared/save/migrate.ts`;
-  an old save is upgraded, never rejected.
+- **If the save schema changes**, increment `CURRENT_SAVE_VERSION` and add a step to
+  `shared/save/migrate.ts`; `WORLD_VERSION` follows automatically and old supported saves are upgraded.
 - A function is ≤ ~80 lines; no more than 3 levels of nesting.
 - No magic numbers: a balance value goes in `engine/content/balance/*`, a game definition in `data/*`.
 - Naming: systems use a verb group (`dailyEconomy`, `tickSieges`), rules are pure functions
@@ -215,7 +216,8 @@ does not.**
 
 ## 9. Quick context (for an agent arriving fresh)
 
-- Game flow: `src/app/Game.ts` → `SimWorker` → `engine/bridge` (delta) → `ClientWorld` → `render`/`ui`.
+- Game flow: `src/app/Game.ts` → `engine/sim/workerEntry.ts` → `engine/sim/advance.ts` +
+  `engine/bridge/{commands,delta,sandbox}.ts` → `ClientWorld` → `render`/`ui`.
 - Doing balance work? [`.agents/skills/balance-and-simulation/skill.json`](.agents/skills/balance-and-simulation/skill.json).
 - Doing structure/moves? [`.agents/skills/architecture-boundaries/skill.json`](.agents/skills/architecture-boundaries/skill.json).
 - Active phase: [`docs/status/current-phase.md`](docs/status/current-phase.md).

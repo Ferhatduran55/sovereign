@@ -1,12 +1,12 @@
 /**
  * Save-migration probe: proves an old save is upgraded instead of rejected.
  *
- * Builds a v4 world, strips everything a v3 save could not have had (the war-council registry),
- * then runs the same migration the worker runs on load and asserts the transform is complete and
+ * Builds a current world, strips fields a v3 save could not have had, then runs the same migration
+ * the worker uses on load and asserts the transform is complete and
  * idempotent. Exits non-zero on failure so it can gate a phase.
  */
 import { defaultNewGame } from '../src/shared/types/config';
-import { createWorldState } from '../src/engine/sim/WorldState';
+import { WORLD_VERSION, createWorldState } from '../src/engine/sim/WorldState';
 import { generateWorld } from '../src/engine/map/WorldGenerator';
 import { setActiveHeightfield } from '../src/engine/map/TerrainHeightfield';
 import { hashString } from '../src/shared/util/math';
@@ -48,8 +48,19 @@ const check = (label: string, ok: boolean): void => {
   if (!ok) failures++;
 };
 
+check('engine and shared save versions are aligned', WORLD_VERSION === CURRENT_SAVE_VERSION);
+check('new worlds use the current save version', world.version === CURRENT_SAVE_VERSION);
+check('new worlds start with no active battle baselines', Object.keys(world.battleStartOrg).length === 0);
+
+const expectedVersions = Array.from(
+  { length: CURRENT_SAVE_VERSION - MIN_SUPPORTED_VERSION },
+  (_, index) => MIN_SUPPORTED_VERSION + index + 1,
+);
 const r1 = migrateSave(structuredClone(v3));
-check(`v3 -> v${CURRENT_SAVE_VERSION} applied (${r1.applied.join(' -> ')})`, r1.save.version === CURRENT_SAVE_VERSION && r1.applied.join(',') === [4, 5, 6, 7, 8].join(','));
+check(
+  `v3 -> v${CURRENT_SAVE_VERSION} applied (${r1.applied.join(' -> ')})`,
+  r1.save.version === CURRENT_SAVE_VERSION && r1.applied.join(',') === expectedVersions.join(','),
+);
 check('war-council registry created', typeof r1.save.world.councils === 'object' && r1.save.world.councils !== null);
 check('world version advanced', r1.save.world.version === CURRENT_SAVE_VERSION);
 // v4 -> v5: post-war recovery needs a war stamp; an old save must not get a free recovery window
@@ -61,6 +72,29 @@ const v8Provs = (r1.save.world.provinces ?? []) as { heldTax?: number; id: numbe
 check('v8 backfills heldTax on every province', v8Provs.length > 0 && v8Provs.every((p) => p.heldTax === 0));
 const v8Realms = (r1.save.world.realms ?? []) as { taxCaravanTimer?: number }[];
 check('v8 gives every realm a caravan timer', v8Realms.every((r) => r.taxCaravanTimer === 0));
+
+// v8 -> v9: the true opening org is unavailable in legacy saves, so active battles use their current
+// organization as the explicit best-effort baseline. Non-battling armies get no entry.
+const v8Battle = structuredClone(r1.save) as SaveGame & { world: Record<string, unknown> };
+v8Battle.version = 8;
+v8Battle.world.version = 8;
+delete v8Battle.world.battleStartOrg;
+const v8BattleWorld = v8Battle.world as unknown as typeof world;
+const activeArmy = v8BattleWorld.armies[0]!;
+activeArmy.battle = 901;
+activeArmy.organization = 0.12;
+const idleArmy = v8BattleWorld.armies.find((a) => a.id !== activeArmy.id)!;
+idleArmy.battle = -1;
+const v9Battle = migrateSave(v8Battle as SaveGame);
+const migratedBaselines = (v9Battle.save.world as unknown as { battleStartOrg: Record<number, number> }).battleStartOrg;
+check('v8 -> v9 initializes the battle baseline registry', v9Battle.applied.join(',') === '9' && typeof migratedBaselines === 'object');
+check('v9 backfills active battle org from the legacy army state', migratedBaselines[activeArmy.id] === 0.12);
+check('v9 does not add entries for armies outside battle', !(String(idleArmy.id) in migratedBaselines));
+const preseededBattle = structuredClone(v8Battle) as SaveGame & { world: Record<string, unknown> };
+preseededBattle.world.battleStartOrg = { [activeArmy.id]: 0.07 };
+const preservedBaseline = migrateSave(preseededBattle as SaveGame).save.world as unknown as { battleStartOrg: Record<number, number> };
+check('v9 preserves a valid opening baseline already present', preservedBaseline.battleStartOrg[activeArmy.id] === 0.07);
+
 // a save that somehow already carries a pool must not be reset: it is the player's money
 const withTax = structuredClone(r1.save) as SaveGame & { world: Record<string, unknown> };
 (withTax.world.provinces as { heldTax: number }[])[0]!.heldTax = 42;

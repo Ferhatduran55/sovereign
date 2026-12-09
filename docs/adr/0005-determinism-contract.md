@@ -22,10 +22,10 @@
   `crypto.*`, `localStorage`, `fetch`; game decisions that depend on Map/Set iteration order;
   module-level mutable state.
 - **Exceptions (justified, on the allowlist):**
-  - `engine/sim/SimWorker.ts` → `savedAt: Date.now()` (save metadata only; does not affect the
+  - `engine/bridge/commands.ts` → `savedAt: Date.now()` (save metadata only; does not affect the
     simulation result).
-  - `engine/util/NameGenerator.ts` → `rollName()` (the UI dice button, outside the sim; the call site
-    is `MainMenu`).
+  - `shared/util/names.ts` → `rollName()` (the UI name dice, outside the sim; the call site is
+    `ui/MainMenu.ts`).
 - **Consequences:**
   - Positive: the only real guarantee for a refactor; save compatibility and benchmark comparison stay
     meaningful; a silent balance drift is caught early.
