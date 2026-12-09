@@ -1,141 +1,140 @@
-# 0019 — Arayüz tasarım sistemi: EU4 diline geçiş, emoji'nin sonu
+# 0019 — The UI design system: moving to the EU4 language, the end of emoji
 
-Tarih: 2026-12-09 · Kapsam: `src/ui/design/*` (yeni), `src/ui/*` (11 dosya), `src/index.css`,
-`scripts/design/*` (yeni), `scripts/uidomprobe.ts` (yeni), `.agents/skills/*` (yeniden yazıldı),
+Date: 2026-12-09 · Scope: `src/ui/design/*` (new), `src/ui/*` (11 files), `src/index.css`,
+`scripts/design/*` (new), `scripts/uidomprobe.ts` (new), `.agents/skills/*` (rewritten),
 `scripts/architecture-check.sh`
 
-## Talep
+## Request
 
-> "Daha güzel stratejik tarihi bir oyun oynuyor hissini yaratması için daha estetik UI'lar olması
-> lazım. EU4 UI'ına benzer. Skillleri tam işlevli bir halde tool şablonlarını kullanarak yeniden
-> oluştur."
+> "The UI needs to be more aesthetic so it feels like playing a nicer strategic historical game.
+> Similar to the EU4 UI. Rebuild the skills fully functional using the tool templates."
 
-İki iş: (1) arayüzü tek kaynaklı bir tasarım sistemine geçirmek, (2) `.agents/skills`'i makale
-olmaktan çıkarıp çalıştırılabilir sözleşmeye çevirmek.
+Two jobs: (1) move the interface onto a design system with a single source, (2) turn `.agents/skills`
+from an essay into an executable contract.
 
-## Bu bir denge değişikliği mi?
+## Is this a balance change?
 
-**Hayır.** Simülasyon kodu değişmedi. Determinizm kapısı kanıtı:
+**No.** No simulation code changed. Proof from the determinism gate:
 
 ```
 seed=123456 years=5  run1=e9dc750842175f85  run2=e9dc750842175f85  other=a8b8945c0c9433b9
 ```
 
-Hash **değişmedi** — `e9dc750842175f85`, UI öncesiyle aynı. Dünya aynı dünya; yalnızca nasıl
-göründüğü değişti.
+The hash **did not change** — `e9dc750842175f85`, the same as before the UI work. The same world; only
+how it looks changed.
 
-## Ölçüm — dengeye dokunulmadığının kanıtı
+## Measurement — proof that balance was not touched
 
-`bench` aracı, 10 yıl / seed 123456 / normal / 5 rakip:
+The `bench` tool, 10 years / seed 123456 / normal / 5 rivals:
 
-| KPI | Değer | Not |
+| KPI | Value | Note |
 |---|---|---|
-| `siegeCompletionPct` | **2,7%** | `docs/benchmarks/` hedef bandı 1–3% — bant içinde |
-| `siegeStart` / `siegeEnd` | 37 / 1 | kuşatmalar hâlâ sonuçlanıyor |
-| `avgProsperity` | 35,1 | |
-| `avgUnrest` | 2,1 | |
+| `siegeCompletionPct` | **2.7%** | the `docs/benchmarks/` target band is 1–3% — inside the band |
+| `siegeStart` / `siegeEnd` | 37 / 1 | sieges still resolve |
+| `avgProsperity` | 35.1 | |
+| `avgUnrest` | 2.1 | |
 | `occupiedProvinces` | 6 | |
 | `idleArmies` | 15 / 54 | |
-| `worldGold` | 446.140 | |
+| `worldGold` | 446,140 | |
 
-Bunlar UI değişikliğinden **önce de sonra da** aynı; iki `bench` koşusu karşılaştırıldığında delta
-sıfır. `compare` aracı, farklı seed'lerle koşulduğunda temiz bir hüküm vermeyi reddediyor ve hangi
-parametrenin farklı olduğunu söylüyor — yani "ölçtüm" iddiası denetlenebilir.
+These are the same **before and after** the UI change; two `bench` runs compared give a delta of zero.
+The `compare` tool refuses to give a clean verdict when run with different seeds, and names which
+parameter differs — so the claim "I measured it" is auditable.
 
-## Ne değişti
+## What changed
 
-### 1. Emoji → glif (0 kaldı)
+### 1. Emoji → glyph (0 left)
 
-Arayüzde **105 renkli emoji** vardı. Emoji her işletim sisteminde başka çizilir, tema rengini almaz,
-bazı ortamlarda hiç çizilmez. Hepsi 49 gliflik bir kütüphaneye taşındı.
+The interface contained **105 colour emoji**. Emoji render differently on every operating system, ignore
+the theme colour, and in some environments do not render at all. All of them moved to a 49-glyph library.
 
-Üç tip vardı ve ayrım önemliydi:
+There were three kinds and the distinction mattered:
 
-| Tip | Örnek | Yapılan |
+| Kind | Example | What was done |
 |---|---|---|
-| Renkli emoji | `💰 ⚔ 🏛 👥 🏰` | glife çevrildi |
-| Tipografik işaret | `★ ✕ ⚠ ▸` | **bırakıldı** — font zaten `currentColor` ile çiziyor |
-| Karışık metin | `` `💰 1.240` `` | elle ayrıldı: `chip('coin', '1.240')` |
+| Colour emoji | `💰 ⚔ 🏛 👥 🏰` | converted to a glyph |
+| Typographic mark | `★ ✕ ⚠ ▸` | **left alone** — the font already draws them with `currentColor` |
+| Mixed text | `` `💰 1.240` `` | split by hand: `chip('coin', '1.240')` |
 
-Üçüncü satır bir hata dersidir: ilk denemede `✕` de takas tablosuna kondu ve `uidomprobe` şunu
-yakaladı — kapatma düğmesi zaten kendi `<svg>`'sini taşıyordu, üstüne ikinci bir glif bindi. 22
-kontrolden 3'ü kırmızıya döndü. Tipografik işaretler artık tabloda değil.
+The third row is a lesson in error: the first attempt also put `✕` in the substitution table, and
+`uidomprobe` caught this — the close button already carried its own `<svg>`, so a second glyph was drawn
+on top of it. 3 of 22 checks went red. Typographic marks are no longer in the table.
 
-### 2. Tek renk kaynağı
+### 2. A single colour source
 
-`#5fbf6a`, `#d9b84a`, `#ff5a4a` gibi literal renkler 4 yerde duruyordu (`format.ts`, HUD minimap
-tuvali). Hepsi `tokens.ts`'e taşındı. Canvas için ayrı bir `CANVAS` nesnesi var, çünkü:
+Literal colours such as `#5fbf6a`, `#d9b84a`, `#ff5a4a` lived in 4 places (`format.ts`, the HUD minimap
+canvas). All moved to `tokens.ts`. There is a separate `CANVAS` object because:
 
 ```ts
-ctx.fillStyle = 'var(--gold)';   // sessizce çalışmaz — canvas custom property çözmez
+ctx.fillStyle = 'var(--gold)';   // silently does not work — canvas does not resolve custom properties
 ```
 
-Bu satır hiç hata vermez, sadece siyah çizer. Bu yüzden `CANVAS` gerçek hex tutar ve `uidomprobe`
-`var(` ile başlamadığını kontrol eder.
+That line never errors, it just draws black. So `CANVAS` holds real hex and `uidomprobe` checks that it
+does not start with `var(`.
 
-### 3. `IconName` artık türetilmiş
+### 3. `IconName` is now derived
 
-`IconName` elle yazılmış 40 isimlik bir birlikti ve `ICONS` nesnesinden bağımsızdı. Yeni bir glif
-eklemek onu `ICONS`'a koymak demekti ama *adlandırmak* ikinci bir yer düzenlemek demekti. Artık:
+`IconName` was a hand-written union of 40 names, independent of the `ICONS` object. Adding a new glyph
+meant adding it to `ICONS`, but *naming* it meant editing a second place. Now:
 
 ```ts
 export const ICONS = { … } as const satisfies Record<string, GlyphShape>;
 export type IconName = keyof typeof ICONS;
 ```
 
-Tek liste. `satisfies` hatalı glifi derleme anında reddeder.
+One list. `satisfies` rejects a malformed glyph at compile time.
 
-### 4. Beceriler (skills) yeniden yazıldı
+### 4. The skills were rewritten
 
-429 satır Türkçe düzyazı → 3 sözleşme + 8 çalışan araç.
+429 lines of Turkish prose → 3 contracts + 8 working tools.
 
 ```
 npx tsx .agents/skills/tools/skills.ts --run
 SKILLS: PASS · 8/8 tools ran
 ```
 
-Her araç `--run` ile gerçekten koşuluyor. Yükleyici inşa sırasında kendi hatasını buldu: `layers`
-diye bir araç ilan edilmiş ama yazılmamıştı. Düzyazı bu sınıf hatayı göstermez.
+Every tool really runs under `--run`. The loader found a defect of its own during construction: a tool
+named `layers` was declared but never written. Prose does not surface this class of error.
 
-### 5. Mimari kapıya iki kural
+### 5. Two rules added to the architecture gate
 
-| Kural | Ne yasaklar | Neden |
+| Rule | What it forbids | Why |
 |---|---|---|
-| `ui-hex-color` | `src/ui/design/` dışında `#rrggbb` | palet ikinci kez yazılırsa tema kayar |
-| `ui-emoji` | `src/ui/design/` dışında renkli emoji | emoji platforma göre değişir |
+| `ui-hex-color` | `#rrggbb` outside `src/ui/design/` | if the palette is written a second time the theme drifts |
+| `ui-emoji` | colour emoji outside `src/ui/design/` | emoji vary by platform |
 
-`scripts/design/check.py` içinde, çünkü Unicode aralıkları grep ile taşınabilir biçimde ifade
-edilemiyor.
+They live in `scripts/design/check.py`, because Unicode ranges cannot be expressed in a portable way
+with grep.
 
-### 6. `i18n-parity` gerçekten çalışıyor
+### 6. `i18n-parity` actually works
 
-Kabuktaki `i18n-parity` bloğu `src/i18n/locales/` yolunu grep'liyordu; o yol **yok**. Yani blok boş
-geçiyordu ve bunu kimse fark etmemişti. `data-driven-assets/tools/validate.ts` artık iki sözlüğü
-`import` edip karşılaştırıyor:
+The `i18n-parity` block in the shell grepped `src/i18n/locales/` — a path that **does not exist**. So the
+block was a no-op and nobody had noticed. `data-driven-assets/tools/validate.ts` now `import`s both
+dictionaries and compares them:
 
 ```
 ✓ 774 keys, identical in both locales
 ```
 
-## Doğrulama
+## Verification
 
-| Kanal | Komut | Sonuç |
+| Channel | Command | Result |
 |---|---|---|
-| Tip | `npx tsc --noEmit` | temiz |
-| Mimari | `npm run arch` | 16 kural, ihlal yok |
+| Types | `npx tsc --noEmit` | clean |
+| Architecture | `npm run arch` | 16 rules, no violations |
 | DOM | `npm run uidomprobe` | 22/22 |
-| Galeri | `npm run design:gallery` + `design:audit` | 7 bölüm, 89 svg, 57 sınıf, hepsinin kuralı var |
-| Plakalar | `npm run design:plates` | 6 PNG + 6 SVG |
-| Beceriler | `skills.ts --run` | 8/8 |
-| Determinizm | `npm run determinism` | `e9dc750842175f85` **değişmedi** |
-| Tam kapı | `npm run verify` | PASS |
+| Gallery | `npm run design:gallery` + `design:audit` | 7 sections, 89 svg, 57 classes, every one has a rule |
+| Plates | `npm run design:plates` | 6 PNG + 6 SVG |
+| Skills | `skills.ts --run` | 8/8 |
+| Determinism | `npm run determinism` | `e9dc750842175f85` **unchanged** |
+| Full gate | `npm run verify` | PASS |
 
-## Bilinen sınırlar
+## Known limits
 
-- **Gerçek ekran görüntüsü yok.** Sandbox'ta tarayıcı yok (Chromium indirilemiyor). Görsel kanal
-  plakalar ve `preview.html`; ikisi de gerçek CSS'ten üretiliyor ama gerçek bir layout motorundan
-  geçmiyor. Bu yüzden `design:audit` her sınıfın bir kuralı olduğunu doğruluyor — "stilsiz kutu"
-  hatasını yakalayan tek şey bu.
-- Plaka 06'daki durum rozetlerinin glifi ~1 px yüksekte. Kozmetik; piksel ızgarası olmadan
-  düzeltmek tahmin olur.
-- `preview.html` 221 kB (fontlar gömülü). Depoya giriyor; `dist` değil, doküman.
+- **No real screenshot.** There is no browser in the sandbox (Chromium cannot be downloaded). The visual
+  channel is the plates and `preview.html`; both are generated from real CSS but do not go through a real
+  layout engine. That is why `design:audit` verifies that every class has a rule — it is the only thing
+  that catches the "unstyled box" error.
+- The status badges' glyph in plate 06 sits ~1 px high. Cosmetic; fixing it without a pixel grid would be
+  guesswork.
+- `preview.html` is 221 kB (fonts embedded). It goes into the repo; it is a document, not `dist`.
