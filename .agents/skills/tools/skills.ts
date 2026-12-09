@@ -24,7 +24,6 @@ type Skill = {
   id: string;
   version: number;
   title: string;
-  titleTr?: string;
   summary: string;
   triggers: string[];
   gates: Gate[];

@@ -3,7 +3,6 @@
   "id": "architecture-boundaries",
   "version": 2,
   "title": "Architecture boundaries",
-  "titleTr": "Mimari s\u0131n\u0131rlar ve katmanlar",
   "summary": "Decide where a new file belongs, and prove the layering still holds.",
   "triggers": [
     "moving or adding a source file",

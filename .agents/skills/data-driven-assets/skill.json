@@ -3,7 +3,6 @@
   "id": "data-driven-assets",
   "version": 2,
   "title": "Data-driven assets",
-  "titleTr": "Veri g\u00fcd\u00fcml\u00fc varl\u0131klar",
   "summary": "Add or change a thing that exists in the world \u2014 a unit, building, culture, terrain, or crest \u2014 as data, not as code.",
   "triggers": [
     "adding a unit, building, culture, edict, or doctrine",

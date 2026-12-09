@@ -14,8 +14,7 @@
       "description": "Must match the directory name."
     },
     "version": { "type": "integer", "minimum": 1 },
-    "title": { "type": "string", "description": "English. Docs may be Turkish; machine fields are English." },
-    "titleTr": { "type": "string" },
+    "title": { "type": "string", "description": "English. All fields in this contract are English." },
     "summary": {
       "type": "string",
       "description": "One sentence: when should an agent load this skill?"

@@ -1,8 +1,5 @@
 # Agent skills
 
-Her skill bir **sözleşme**dir, bir makale değil. `skill.json` makine tarafından okunur; her aracın
-gerçek bir dosyası vardır ve çalıştırılabilir.
-
 A skill is a **contract**, not an essay. `skill.json` is machine-read; every declared tool points at
 a real file and is executed by the loader.
 

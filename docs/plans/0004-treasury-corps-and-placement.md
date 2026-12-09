@@ -1,243 +1,248 @@
-# 0004 — Hazine kervanla gelir, kolordu tek emirle yürür, yol/köprüyü sen çizersin
+# 0004 — The treasury arrives by caravan, a corps moves on one order, you draw the road and bridge
 
-Tarih: 2026-12-09 · Durum: plan · Kapsam: `src/engine/sim/{EconomySystem,CourierSystem,
+Date: 2026-12-09 · Status: plan · Scope: `src/engine/sim/{EconomySystem,CourierSystem,
 VassalGovernance}.ts`, `src/engine/combat/ArmyManager.ts`, `src/engine/map/Pathfinder.ts`,
 `src/shared/types/world.ts`, `src/ui/*`, `docs/benchmarks/0020`
 
-## Üç şikâyet
+## Three complaints
 
-> "Para vergi ve herhangi bir şey ulak gittikten sonra anında oluyor, vergilerin vade kervanlar ile
-> başkente belirli aralıklarla başkente yada istendiğinde başkente, eğer başkent mümkün değilse
-> krala gitmeli."
+> "Money, tax and anything else happens instantly after a courier goes; taxes should go to the capital by
+> caravans at set intervals ... or on demand to the capital, and if the capital is not possible, to the king."
 >
-> "Korpu ve yol yapma mantığı düz hesap ve kendi istediğimiz yerlerden yol ve köprü yaptiramiyoruz.
-> Kendi yok ve köprümüzü eyaletteki istediğimiz yere yapabilmeliyiz."
+> "The logic for corps and road building is flat and we cannot build roads and bridges where we want. We
+> should be able to build our own road and bridge anywhere we want in the province."
 >
-> "Her bölgeye Divan kur diye birşey var ancak hiçbir işe yaramıyor. Boş olan bir araziye bu
-> işlevlerin bir köy,kale, şehir yerleşimi yoksa bir anlamı olmuyor."
+> "There is something called 'establish Divan' for every region but it does nothing. On empty land, if
+> there is no village, castle or city settlement for these functions, it has no meaning."
 
-Üçü de doğru teşhis. Aşağıda her birinin koddaki kanıtı ve düzeltmesi var.
+All three are correct diagnoses. Below is the evidence in the code for each and the fix.
 
 ---
 
-## 1. Vergi: para kervanla gelmeli, anında değil
+## 1. Tax: money should arrive by caravan, not instantly
 
-### Bugün
+### Today
 
-`EconomySystem.collectTax` parayı **çağrıldığı anda** hazineye yazıyor:
+`EconomySystem.collectTax` writes the money into the treasury **the moment it is called**:
 
 ```ts
-realm.gold += gold;   // satır 51 — ulak nerede olursa olsun, anında
+realm.gold += gold;   // line 51 — instantly, wherever the courier is
 ```
 
-Bu üç yerden çağrılıyor ve üçü de farklı davranıyor:
+It is called from three places and all three behave differently:
 
-| Çağıran | Ne zaman | Para nereye |
+| Caller | When | Where the money goes |
 |---|---|---|
-| `monthlyEconomy` | her ay, `taxFractionAuto` | doğrudan `realm.gold` |
-| `CourierSystem` `collectTax` görevi | ulak varınca | doğrudan `realm.gold` |
-| `AISystem` | AI kararı | doğrudan `realm.gold` |
+| `monthlyEconomy` | every month, `taxFractionAuto` | straight to `realm.gold` |
+| `CourierSystem` `collectTax` task | when the courier arrives | straight to `realm.gold` |
+| `AISystem` | an AI decision | straight to `realm.gold` |
 
-Yani ulak **görsel bir gecikme**, ekonomik bir gecikme değil: kervan yoldayken vergi zaten harcanmış
-oluyor. Oyuncunun gördüğü şey ile motorun yaptığı şey ayrı.
+So the courier is a **visual delay**, not an economic one: while the caravan is on the road the tax has
+already been spent. What the player sees and what the engine does are two different things.
 
-### Doğrusu
+### The right way
 
-Vergi bir **alacak**tır: eyalette tahakkuk eder, kervanla taşınır, hazineye varınca girer.
+Tax is a **receivable**: it accrues in the province, it is carried by caravan, and it enters the treasury on
+arrival.
 
 ```
-tahakkuk (mülk)  →  kervan (yolda)  →  hazine (harcanabilir)
-   province.heldTax     courier.cargo      realm.gold
+accrual (property)  →  caravan (in transit)  →  treasury (spendable)
+  province.heldTax          courier.cargo           realm.gold
 ```
 
-- `province.heldTax` — eyaletin kasasında bekleyen vergi. Tahsil edilebilir ama harcanamaz.
-- Kervan yola çıkınca `heldTax` düşer, `cargo` yükselir. Yolda soyulursa kaybolur.
-- Kervan varınca `realm.gold += cargo`.
+- `province.heldTax` — the tax waiting in the province's chest. Collectable but not spendable.
+- When the caravan departs `heldTax` falls and `cargo` rises. If it is robbed on the road, it is lost.
+- On arrival `realm.gold += cargo`.
 
-### Nereye varır: başkent, yoksa kral
+### Where it goes: the capital, or else the king
 
-Kullanıcının istediği kural:
+The rule the user asked for:
 
-1. **Başkent** varsa ve oyuncuya aitse → oraya.
-2. Başkent düşmüşse / kuşatma altındaysa / oyuncuya ait değilse → **kralın bulunduğu eyalet**.
-3. İkisi de yoksa (kral savaşta, eyalet işgal altında) → kervan en yakın **kontrollü** eyalete gider
-   ve orada bekler.
+1. If there is a **capital** and it belongs to the player → there.
+2. If the capital has fallen / is under siege / is not the player's → **the province where the king is**.
+3. If neither exists (the king is at war, the province is occupied) → the caravan goes to the nearest
+   **controlled** province and waits there.
 
-Bu bir fonksiyon: `taxDestination(ctx, realmId) → provinceId | -1`.
+This is a function: `taxDestination(ctx, realmId) → provinceId | -1`.
 
-### Sıklık
+### Frequency
 
-- **Otomatik**: her ay tahakkuk, kervan `ECONOMY_BALANCE.taxCaravanInterval` (varsayılan 90 gün) ile
-  yola çıkar. Böylece her ay küçük kervanlar değil, üç ayda bir dolu kervan olur.
-- **İstek üzerine**: oyuncu "Şimdi gönder" derse kervan hemen çıkar — ama yine **yolda** vakit geçirir.
-  Aciliyetin bedeli: `taxExpediteFee`.
+- **Automatic**: accrual every month, and a caravan departs at
+  `ECONOMY_BALANCE.taxCaravanInterval` (default 90 days). So instead of small caravans every month there is a
+  full one every three months.
+- **On demand**: if the player says "Send now" the caravan leaves immediately — but it still **spends time on
+  the road**. The price of urgency: `taxExpediteFee`.
 
-### Determinizm
+### Determinism
 
-`ctx.rng` kullanılır, `Date.now()` yok. Kervan varışı tick tabanlı olduğu için hash değişir — bu
-**beklenen** ve commit gövdesinde yeni hash yazılır.
+`ctx.rng` is used, no `Date.now()`. Because caravan arrival is tick-based the hash changes — this is
+**expected**, and the new hash is written into the commit body.
 
 ---
 
-## 2. Kolordu: tek emir, tek yol
+## 2. Corps: one order, one route
 
-### Bugün
+### Today
 
-`Corps` tipinde bir `order` alanı var ve **hiçbir yerde okunmuyor**:
+The `Corps` type has an `order` field and it is **read nowhere**:
 
 ```ts
 // ArmyManager.assignCorps
 const corps = { id, owner, name, key, armyIds: valid, order: emptyOrder() };
 ```
 
-`emptyOrder()` her zaman boş. Kolordu oluşturmak yalnızca `a.corps = id` yazıyor; ordular hâlâ
-**tek tek** hareket ediyor. "Kolordu" bir etiket, bir birlik değil.
+`emptyOrder()` is always empty. Creating a corps only writes `a.corps = id`; the armies still move
+**individually**. A "corps" is a label, not a formation.
 
-### Doğrusu
+### The right way
 
-Kolordu bir **oluşum**tur: emri bir kez alır, üyeleri onu izler.
+A corps is a **formation**: it takes an order once and its members follow it.
 
-- `corps.order` gerçekten kullanılır: `moveTo` verildiğinde **lider ordu** yol alır (pathfinding bir
-  kez, lider için).
-- Diğer üyeler lidere `follow` eder: `ECONOMY_BALANCE.corpsCohesion` yarıçapı içinde kalırlar,
-  lidere yetişemeyen yavaşlar değil — lider bekler (`corpsMaxLag`).
-- Kolordu emri `moveTo`, `stance`, `halt` olabilir. `halt` hepsini durdurur.
+- `corps.order` is really used: when given `moveTo` the **leader army** computes the route (pathfinding once,
+  for the leader).
+- Other members `follow` the leader: they stay within the `ECONOMY_BALANCE.corpsCohesion` radius; the fast
+  members do not outrun the slow ones — the leader waits (`corpsMaxLag`).
+- A corps order can be `moveTo`, `stance` or `halt`. `halt` stops all of them.
 
-Böylece "kolordu" 12 orduya 12 ayrı tıklama değil, **bir** tıklama olur.
+So "corps" becomes **one** click for 12 armies instead of 12 clicks.
 
-### Neden düz hesap
+### Why it felt flat
 
-Kullanıcı "düz hesap" diyor — haklı: şu an kolordu kurunca hiçbir şey değişmiyor, sadece
-`a.corps` alanı doluyor. Düzeltme, alanı **okumaya** başlamak.
-
----
-
-## 3. Yol ve köprü: istediğin yere
-
-### Bugün
-
-`constructRoad(ctx, realmId, fromId, toId)` — **iki eyalet merkezi** arasında yol çizer. Araziye
-serbest bir çizgi çizmek mümkün değil. Köprü ise yolun **yan etkisi**: `flush()` fonksiyonu nehir
-geçişinde otomatik köprü yerleştiriyor, oyuncunun seçimi yok.
-
-Yani ekranda "yol yap" düğmesi var ama oyuncu **nereye** yapacağını seçemiyor.
-
-### Doğrusu
-
-İki ayrı araç:
-
-1. **Yol**: oyuncu iki nokta seçer (`x,z`), motor `findPath(..., {buildRoad:true})` ile araziyi
-   izleyen bir çizgi üretir. Maliyet **uzunluğa** bağlı, düz hesap değil:
-   `cost = ECONOMY_BALANCE.roadCostPerUnit × uzunluk × arazi zorluğu`.
-2. **Köprü**: oyuncu nehir üzerinde bir nokta seçer. Motor orada su genişliğini ölçer
-   (`flowAngleAt` + `riverStrength`), köprü açısını ve uzunluğunu **oradan** hesaplar.
-   Maliyet uzunlukla artar; geniş nehir pahalı.
-
-Böylece "kendi yolunu çiz" gerçekten mümkün olur. Eski eyalet-merkezli yol düğmesi kalır (hızlı
-seçenek), ama artık bir *kısayol*, tek yol değil.
-
-### Veri
-
-`world.dynamicRoads` zaten var. Yeni: yol bir **çizgi** olarak saklanır (`RoadPath`), önceden
-hesaplanmış düğüm listesiyle. Böylece kaydetme/yükleme aynı yolu yeniden üretir.
+The user says "flat" — rightly: today creating a corps changes nothing, it only fills the `a.corps` field. The
+fix is to start **reading** that field.
 
 ---
 
-## 4. Divan: yerleşim yoksa anlamı yok
+## 3. Road and bridge: wherever you want
 
-### Bugün
+### Today
 
-`establishDivan` yalnızca `city` veya `castle` yerleşimi olan eyalette çalışıyor:
+`constructRoad(ctx, realmId, fromId, toId)` — draws a road between **two province centres**. Drawing a free
+line across the terrain is not possible. A bridge is a **side effect** of the road: the `flush()` function
+places a bridge automatically at a river crossing, with no player choice.
+
+So there is a "build road" button on screen but the player cannot choose **where**.
+
+### The right way
+
+Two separate tools:
+
+1. **Road**: the player picks two points (`x,z`) and the engine produces a line that follows the terrain with
+   `findPath(..., {buildRoad:true})`. The cost depends on **length**, not a flat fee:
+   `cost = ECONOMY_BALANCE.roadCostPerUnit × length × terrain difficulty`.
+2. **Bridge**: the player picks a point on a river. The engine measures the water width there
+   (`flowAngleAt` + `riverStrength`) and computes the bridge angle and length **from that**. The cost grows
+   with length; a wide river is expensive.
+
+That makes "draw your own road" genuinely possible. The old province-centre road button stays (a fast
+option), but it is now a *shortcut*, not the only way.
+
+### Data
+
+`world.dynamicRoads` already exists. New: a road is stored as a **line** (`RoadPath`) with a precomputed node
+list. That way save/load reproduces the same road.
+
+---
+
+## 4. Divan: meaningless without a settlement
+
+### Today
+
+`establishDivan` only works in a province with a `city` or `castle` settlement:
 
 ```ts
 if (g.settlement !== 'city' && g.settlement !== 'castle') return false;
 ```
 
-Ama UI **her** eyalet kartında "Divan kur" düğmesini gösteriyor. Oyuncu boş araziye basıyor, hiçbir
-şey olmuyor, hiçbir açıklama da yok. Kullanıcının gördüğü tam olarak bu.
+But the UI shows the "establish Divan" button on **every** province card. The player clicks on empty land,
+nothing happens, and there is no explanation. That is exactly what the user sees.
 
-### Doğrusu — iki seçenek
+### The right way — two options
 
-**(a) Düğmeyi gizle.** Boş arazide "Divan kur" hiç görünmesin.
+**(a) Hide the button.** "Establish Divan" never appears on empty land.
 
-**(b) Divan boş arazide de işe yarasın.** Divan bir *yönetim* kurumudur, bir bina değil. Boş arazide
-de kurulabilir ve şunu yapar: eyaleti **yerleşime hazırlar** — nüfus toplar, refahı artırır ve
-belirli bir eşikte otomatik olarak köy kurar.
+**(b) Make the Divan useful on empty land too.** A Divan is a *governance* institution, not a building. It can
+also be pitched on empty land, and it does this: **prepares the province for settlement** — gathers
+population, raises prosperity, and at a certain threshold founds a village automatically.
 
-Kullanıcı "bir anlamı olmuyor" diyor, yani **(b)** istiyor: boş araziye Divan kurmak anlamlı olsun.
+The user says "it has no meaning", i.e. they want **(b)**: pitching a Divan on empty land should mean
+something.
 
-Karar: **(b)**, çünkü (a) özelliği silmek olur, kullanıcı ise özelliğin çalışmasını istiyor. Ama
-yanlış beklenti yaratmamak için metin de değişmeli: boş arazide "Divan kur (yerleşim hazırlar)"
-denir ve kurulum **ne yapacağını** söyler.
+Decision: **(b)**, because (a) would delete the feature while the user wants it to work. But to avoid creating
+a wrong expectation the text must change too: on empty land it says "Pitch Divan (prepares a settlement)" and
+the tooltip says **what it will do**.
 
 ---
 
-## Uygulama sırası (7 commit)
+## Implementation order (7 commits)
 
-1. `feat(economy): hold tax in the province until a caravan carries it` — `province.heldTax`,
-   `collectTax` hazineye yazmaz; tip + migration.
-2. `feat(economy): send tax caravans to the capital or to the king` — `taxDestination`,
-   `taxCaravanInterval`, kervan yükü; UI'da "Şimdi gönder".
-3. `feat(army): make a corps follow its order` — `corps.order` okunur, lider yürür, üyeler izler.
-4. `feat(map): draw a road between two points the player picks` — serbest çizgi, uzunluğa bağlı
-   maliyet; mevcut eyalet-merkezli yol kısayol olarak kalır.
-5. `feat(map): place a bridge where the player picks` — nehir genişliği ölçümü, uzunluğa bağlı
-   maliyet.
-6. `feat(governance): let the Divan prepare unsettled land` — boş arazide Divan, yerleşim hazırlığı.
+1. `feat(economy): hold tax in the province until a caravan carries it` — `province.heldTax`, `collectTax`
+   does not write to the treasury; type + migration.
+2. `feat(economy): send tax caravans to the capital or to the king` — `taxDestination`, `taxCaravanInterval`,
+   caravan load; "Send now" in the UI.
+3. `feat(army): make a corps follow its order` — `corps.order` is read, the leader moves, members follow.
+4. `feat(map): draw a road between two points the player picks` — a free line, a length-based cost; the
+   existing province-centre road remains as a shortcut.
+5. `feat(map): place a bridge where the player picks` — river width measurement, a length-based cost.
+6. `feat(governance): let the Divan prepare unsettled land` — a Divan on empty land, settlement preparation.
 7. `test(sim): probe the three loops` — `scripts/treasuryprobe.ts`, `scripts/corpsprobe.ts`,
    `scripts/placementprobe.ts`, benchmark 0020.
 
-## Kabul kriterleri
+## Acceptance criteria
 
-- **Vergi**: eyalet vergisi tahakkuk ettiği anda hazinede **değil**; kervan varınca girer. Kervan
-  yolda soyulursa para kaybolur. Kervan rotası: başkent → kral → en yakın kontrollü eyalet.
-- **Kolordu**: kurulduktan sonra tek emirle **birlikte** hareket eder; lider yolu hesaplar, üyeler
-  izler; kopan üye lidere yetişir veya düşer (savaşta yenilmiş sayılır).
-- **Yol/köprü**: oyuncu iki nokta seçip yol çizebilir; nehir üzerinde köprü yerleştirebilir. Maliyet
-  uzunluğa bağlıdır, sabit değil.
-- **Divan**: boş arazide kurulabilir ve yerleşim hazırlar; metin ne yaptığını söyler.
-- `npm run verify` PASS, `npm run arch` PASS, yeni probe'lar PASS.
-- Determinizm: hash **değişir** (ekonomi davranışı değişiyor). Yeni hash commit gövdesinde ve
-  benchmark 0020'de yazılır. Bu bir *simülasyon* değişikliğidir, UI değişikliği değil.
+- **Tax**: a province's tax is **not** in the treasury the moment it accrues; it enters when the caravan
+  arrives. If the caravan is robbed on the road the money is lost. Caravan route: capital → king → nearest
+  controlled province.
+- **Corps**: once created it moves **together** on one order; the leader computes the route, members follow;
+  a detached member catches up or is dropped (counted as defeated in battle).
+- **Road/bridge**: the player can pick two points and draw a road; can place a bridge over a river. The cost
+  depends on length, not a constant.
+- **Divan**: can be pitched on empty land and prepares a settlement; the text says what it does.
+- `npm run verify` PASS, `npm run arch` PASS, the new probes PASS.
+- Determinism: the hash **changes** (economic behaviour changes). The new hash is written into the commit body
+  and benchmark 0020. This is a *simulation* change, not a UI change.
 
-## Riskler
+## Risks
 
-- **Ekonomi patlaması.** Vergi gecikirse hazine geçici olarak düşer; AI iflas edebilir. Önlem:
-  `heldTax` AI için de var ama AI kervansız tahsil eder (basitleştirme, belgelenir).
-- **Kervan fırtınası.** Her ay bir kervan çıkarsa harita kervan dolar. Önlem: aralık (90 gün) +
-  eyalet başına tek kervan sınırı.
-- **Kolordu takılması.** Üyeler nehir/dağ geçişinde kopabilir. Önlem: `corpsMaxLag` ve lider bekleme
-  eşiği; kopan üye `corps` alanını kaybeder ve tek başına devam eder (kilitlenme yok).
-- **Save uyumu.** `heldTax`, `corps.order`, serbest yol verisi eski kayıtlarda yok. Varsayılan 0 /
-  boş; migration'da türetilir.
+- **Economy explosion.** If tax is delayed the treasury temporarily drops; the AI may go bankrupt. Mitigation:
+  `heldTax` exists for the AI too, but the AI collects without caravans (a simplification, documented).
+- **Caravan storm.** A caravan every month would fill the map with caravans. Mitigation: the interval (90
+  days) + one caravan per province.
+- **Corps getting stuck.** Members can detach at a river/mountain crossing. Mitigation: `corpsMaxLag` and the
+  leader's wait threshold; a detached member loses its `corps` field and continues alone (no deadlock).
+- **Save compatibility.** `heldTax`, `corps.order` and free road data do not exist in old saves. Default 0 /
+  empty; derived in the migration.
 
 ---
 
-## Uygulama notu — ne oldu, plandan nerede ayrıldı
+## Implementation note — what happened, where it departed from the plan
 
-Plan 7 commit'lik bir sıra öngörüyordu; dördü tek mantıksal bütün olarak **tek commit** hâlinde
-(`50504d2`) indi. Gerekçe: `collectTax`'in imzası ve `heldTax` alanı vergi, korp ve yol işlerinin
-hepsinde aynı anda tsc kırdığı için ayrık commit'ler derlenmeyen ara durumlar bırakacaktı. Kalan
-plan maddeleri ayrı bir "docs" commit'inde (bu dosya + benchmark 0020 + AGENTS §7.2).
+The plan foresaw a 7-commit sequence; four of them landed as **one commit** (`50504d2`) as a single logical
+whole. Reason: `collectTax`'s signature and the `heldTax` field broke tsc in the tax, corps and road work at
+the same time, so separate commits would have left intermediate states that do not compile. The remaining
+plan items went into a separate "docs" commit (this file + benchmark 0020 + AGENTS §7.2).
 
-**Plandan sapan üç karar:**
+**Three decisions that deviate from the plan:**
 
-1. **Korp emri üyelere yayılmıyor.** Plan "tek emirle birlikte hareket" diyordu; ilk uygulama emri
-   her üyeye yazdı. Bu, liderden uzaktaki bir üyeye de `besiege` emri verdi ve `besiegingArmies` o
-   emri kuşatma saydığı için **kuşatmacılar ölüyken kuşatma açık kaldı** — `siegeholdprobe` iki
-   kontrolle yakaladı. Doğru model: emir **liderde**, üyeler lidere gider. İkinci deneme bu.
-2. **`realm.income` yeniden tanımlandı.** Plan bunu öngörmemişti ama kervan yoldayken hazine deltası
-   iyi bir ayda bile negatif okunuyordu. `income` artık **kazanç oranı** (assessment − upkeep), hazine
-   deltası değil.
-3. **AI de gecikmeyi yaşıyor.** Plandaki "AI kervansız tahsil eder" basitleştirmesi **uygulanmadı**:
-   aynı `deliverTax` kapısından geçiyor. Ayrı bir yol, AI'yı oyuncudan farklı kurallarla oynatır ve
-   bakımı ikiye katlardı. `bench` 30 yılı temiz geçti (558k altın, 30 işgal, %38,6 refah).
+1. **The corps order is not broadcast to members.** The plan said "moves together on one order"; the first
+   implementation wrote the order to every member. That gave a member far from the leader a `besiege` order
+   too, and because `besiegingArmies` counted that order as a siege, **the siege stayed open while the
+   besiegers were dead** — `siegeholdprobe` caught it with two checks. The correct model: the order lives with
+   the **leader**, members go to the leader. This is the second attempt.
+2. **`realm.income` was redefined.** The plan did not foresee this, but with caravans on the road the treasury
+   delta read negative even in a good month. `income` is now the **earning rate** (assessment − upkeep), not
+   the treasury delta.
+3. **The AI experiences the delay too.** The plan's "the AI collects without caravans" simplification was
+   **not implemented**: it goes through the same `deliverTax` gate. A separate path would have the AI play by
+   different rules from the player and would double the maintenance. `bench` ran 30 years clean (558k gold, 30
+   occupations, 38.6% prosperity).
 
-**Planda olmayan iki bulgu** (kapsam dışı değil, aynı hatanın devamı):
+**Two findings not in the plan** (not out of scope — the same bug continuing):
 
-- **`siegeholdprobe` senaryosu ölçmüyordu.** Koşu sonunda `world.sieges[0]` alıyordu; dünya son
-  tick'te barıştaysa (bu tohumda öyle: `besiegedProvinces 0`) test *konu yokluğundan* kırmızı
-  veriyordu. Kuşatma artık koşu sırasında yakalanıyor, gerekirse sahne yeniden kuruluyor.
-- **UI kapısı motoru kopyalıyordu.** `establishDivan` boş arazide `false` dönüyordu **ve** buton
-  `city|castle` bloğunda gizliydi. İkisi ayrı ayrı "hiçbir işe yaramıyor" hissini üretiyordu. Kural
-  AGENTS §7.2'ye yazıldı: kabul edilen eylemi UI gizlemez.
+- **The `siegeholdprobe` scenario was not measuring anything.** At the end of the run it took
+  `world.sieges[0]`; if the world was at peace on the last tick (it is in this seed: `besiegedProvinces 0`) the
+  test went red for the **absence of a subject**. It now captures a siege during the run and rebuilds the
+  scene if needed.
+- **The UI gate was copying the engine.** `establishDivan` returned `false` on empty land **and** the button
+  was hidden inside the `city|castle` block. Each of those produced the "it does nothing" feeling separately.
+  The rule was written into AGENTS §7.2: the UI does not hide an action the engine accepts.

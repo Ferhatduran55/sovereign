@@ -3,7 +3,6 @@
   "id": "balance-and-simulation",
   "version": 2,
   "title": "Balance and simulation",
-  "titleTr": "Denge ve sim\u00fclasyon",
   "summary": "Change a number that affects the simulated world, and prove the change with a measurement.",
   "triggers": [
     "editing anything under src/engine/content/balance/",

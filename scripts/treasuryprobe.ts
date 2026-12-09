@@ -1,7 +1,8 @@
 /**
  * Treasury probe: prove tax is never instant, and that the money is actually conserved.
  *
- * The complaint was "para vergi ... anında oluyor": gold appeared the moment a courier was sent.
+ * The complaint was that gold appeared the moment a courier was sent, instead of arriving with
+ * the caravan.
  * These checks pin the fixed loop — assessed, held in the province, carried by a wagon, credited on
  * arrival, lost with the wagon if it dies — and prove no step invents or destroys gold.
  *
