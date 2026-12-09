@@ -1,33 +1,35 @@
-# 0005 — Determinizm sözleşmesi ve zorunlu doğrulama kapısı
+# 0005 — The determinism contract and the mandatory verification gate
 
-- **Durum:** Kabul
-- **Tarih:** 2025-12-08
-- **Bağlam:** Simülasyon worker'da çalışır, kayıt/yükleme yapılır, benchmark'lar aynı seed ile
-  tekrar koşulur. Bu üç şeyin hepsi **aynı seed → aynı dünya** varsayımına dayanır. Bugün bu
-  varsayım ölçüldü ve geçti (5 yıl, 2 koşum, aynı sha256; ayrı süreçte kayıt→devam da aynı).
-  Ancak koruyan hiçbir otomatik test yok; refactor sırasında sessizce bozulabilir.
-- **Seçenekler:**
-  1. Hiç test yok (mevcut durum).
-  2. Determinizm testi var ama uyarı verir (CI geçer).
-  3. **Determinizm testi zorunlu kapı:** farklıysa `npm run verify` fail eder.
-- **Karar:** **3.** `scripts/determinism.ts`:
-  - Aynı seed ile simülasyonu iki kez tam pipeline olarak koşar (5 yıl), `WorldState`'in
-    `JSON.stringify` sha256'sını karşılaştırır.
-  - Farklı seed ile üçüncü koşum **farklı** olmalı (karşılaştırmanın bozuk olmadığını doğrular).
-  - Hata durumunda ilk farklılaşan üst düzey anahtarı yazar (`MISMATCH first differing key: "armies"`).
-  - `scripts/reloadprobe.ts`: kayıt → **ayrı süreçte** devam → hash. Modül seviyesi state
-    sızıntısını (Kurultay oturumları gibi) yakalamak için kullanılır.
-- **Kural listesi (engine/ altında yasak):** `Math.random`, `Date.now`, `new Date`,
-  `performance.now`, `crypto.*`, `localStorage`, `fetch`; Map/Set iterasyon sırasına dayanan oyun
-  kararı; modül seviyesinde mutable state.
-- **İstisnalar (gerekçeli, allowlist'te):**
-  - `engine/sim/SimWorker.ts` → `savedAt: Date.now()` (yalnız kayıt metadata'sı, simülasyon
-    sonucunu etkilemez).
-  - `engine/util/NameGenerator.ts` → `rollName()` (UI zar atma butonu, sim dışı; çağrı yeri
-    `MainMenu`).
-- **Sonuçlar:**
-  - Olumlu: refactor'ün tek gerçek güvencesi; save uyumluluğu ve benchmark karşılaştırması anlamlı
-    kalır; sessiz denge kayması erken yakalanır.
-  - Olumsuz: `verify` süresi ~15 sn artar (3 koşum). Kabul edildi; yerel geliştirmede
-    `--years 2` ile hızlı mod var.
-  - Geri alma: düşük — biz testi gevşetmek istemedikçe sorun çıkmaz; gevşetme ADR değişikliği gerektirir.
+- **Status:** Accepted
+- **Date:** 2025-12-08
+- **Context:** The simulation runs in a worker, saves and loads are made, and benchmarks are re-run
+  with the same seed. All three depend on **same seed → same world**. Today that assumption was
+  measured and passed (5 years, 2 runs, the same sha256; save → resume in a separate process is also
+  identical). But nothing automatic guards it; it can break silently during a refactor.
+- **Options:**
+  1. No test at all (the current state).
+  2. A determinism test exists but only warns (CI passes anyway).
+  3. **The determinism test is a mandatory gate:** if it differs, `npm run verify` fails.
+- **Decision:** **3.** `scripts/determinism.ts`:
+  - Runs the simulation twice with the same seed through the full pipeline (5 years) and compares the
+    sha256 of the `WorldState` `JSON.stringify`.
+  - A third run with a different seed **must** differ (it proves the comparison is not broken).
+  - On failure it prints the first top-level key that differed
+    (`MISMATCH first differing key: "armies"`).
+  - `scripts/reloadprobe.ts`: save → resume **in a separate process** → hash. Used to catch
+    module-level state leaks (such as council sessions).
+- **Rule list (forbidden under `engine/`):** `Math.random`, `Date.now`, `new Date`, `performance.now`,
+  `crypto.*`, `localStorage`, `fetch`; game decisions that depend on Map/Set iteration order;
+  module-level mutable state.
+- **Exceptions (justified, on the allowlist):**
+  - `engine/sim/SimWorker.ts` → `savedAt: Date.now()` (save metadata only; does not affect the
+    simulation result).
+  - `engine/util/NameGenerator.ts` → `rollName()` (the UI dice button, outside the sim; the call site
+    is `MainMenu`).
+- **Consequences:**
+  - Positive: the only real guarantee for a refactor; save compatibility and benchmark comparison stay
+    meaningful; a silent balance drift is caught early.
+  - Negative: `verify` takes ~15 s longer (3 runs). Accepted; there is a fast mode with `--years 2` for
+    local development.
+  - Reversal: low — nothing goes wrong unless we want to loosen the test, and loosening it requires an
+    ADR change.
