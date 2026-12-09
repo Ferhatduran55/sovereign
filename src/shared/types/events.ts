@@ -24,6 +24,7 @@ export type EventKind =
   | 'defeat'
   | 'court'
   | 'tax'
+  | 'taxSent'
   | 'offer'
   | 'recruit'
   | 'unreachable'

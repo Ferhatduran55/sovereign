@@ -71,7 +71,8 @@ Run on the current tree:
   documented 1–3% target band.
 - `compare` — refused to give a clean verdict when its two records came from different seeds, and
   named the mismatched parameter.
-- `determinism` — `e9dc750842175f85` still holds after the whole UI rewrite.
+- `determinism` — the hash the newest `docs/benchmarks/` record states is still produced; the
+  baseline lives there, not in the tool, so moving it is a data change.
 - `validate` — 774 i18n keys, identical in both locales; the shell gate's own `i18n-parity` block was
   inert (it greps a path that does not exist), so this is the first real parity proof.
 - `catalog` — 37 entries across 5 catalogues, read through the live registries rather than parsed.

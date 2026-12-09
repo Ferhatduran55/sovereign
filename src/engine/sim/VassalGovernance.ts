@@ -9,6 +9,7 @@ import { buildingCost, collectTax, tryInvest } from './EconomySystem';
 import { ECONOMY_BALANCE as E } from '../content/balance/economy';
 import { emit, makeCharacter, newId, seasonOf } from './WorldState';
 import type { SimContext } from './WorldState';
+import { generateName } from '../../shared/util/names';
 
 export function toggleEdict(ctx: SimContext, realmId: number, id: EdictId, enable: boolean): boolean {
   const w = ctx.world;
@@ -33,8 +34,9 @@ export function appointGovernor(ctx: SimContext, realmId: number, provId: number
   const w = ctx.world;
   const r = w.realms[realmId];
   const p = w.provinces[provId];
-  if (!r || !p || p.owner !== realmId || p.governor >= 0 || r.gold < 50) return false;
-  r.gold -= 50;
+  const cost = E.baliffCost;
+  if (!r || !p || p.owner !== realmId || p.governor >= 0 || r.gold < cost) return false;
+  r.gold -= cost;
   const c = makeCharacter(w, ctx.rng, 'bailiff', r.culture);
   c.province = provId;
   p.governor = c.id;
@@ -127,7 +129,10 @@ export function establishDivan(ctx: SimContext, realmId: number, provId: number)
   const p = w.provinces[provId];
   const g = ctx.geo.provinces[provId];
   if (!r || !p || !g || p.owner !== realmId || p.controller !== realmId) return false;
-  if (g.settlement !== 'city' && g.settlement !== 'castle') return false;
+  // Unsettled land is allowed on purpose: a Divan there *prepares* a settlement instead of hosting
+  // one, which is the whole point of pitching one on the frontier. `monthlyDivan` grows it.
+  const buildable = g.settlement === 'none' || g.settlement === 'village';
+  r.divan.founding = buildable ? (r.divan.founding ?? 0) : undefined;
   r.divan.province = provId;
   if (!r.divan.vizier) {
     r.divan.vizier = makeCharacter(w, ctx.rng, 'bailiff', r.culture);
@@ -156,6 +161,18 @@ export function setDivanDirective(
   return true;
 }
 
+/**
+ * Founding pace of a Divan on unsettled land.
+ *
+ * At this rate a village stands after roughly a year of settled administration — long enough that
+ * the player must actually protect the site, short enough to be a plan rather than a curiosity.
+ */
+const DIVAN_FOUND_RATE = 1 / 12;
+/** Ground that cannot hold a settlement erodes progress instead of growing it. */
+const DIVAN_FOUND_DECAY = 1 / 24;
+const DIVAN_FOUND_POP = 40;
+const DIVAN_FOUND_PROSPERITY = 1.5;
+
 const DIVAN_BUILD_PRIORITY: Record<DivanFocus, BuildingId[]> = {
   balanced: ['market', 'irrigation', 'walls', 'roads', 'watchtower'],
   economy: ['market', 'irrigation', 'roads', 'walls', 'watchtower'],
@@ -173,6 +190,39 @@ export function monthlyDivan(ctx: SimContext): void {
     if (!dp || dp.owner !== r.id || dp.controller !== r.id) continue;
     if (!r.divan.vizier) r.divan.vizier = makeCharacter(w, ctx.rng, 'bailiff', r.culture);
     const v = r.divan.vizier;
+    // A Divan on unsettled ground prepares one: it gathers people and capital until a village can
+    // stand there. Without this the option was useless exactly where it was most useful — the
+    // frontier — because the button silently did nothing.
+    if (r.divan.founding !== undefined) {
+      const g = ctx.geo.provinces[r.divan.province]!;
+      if (g.settlement !== 'none') {
+        r.divan.founding = undefined;
+      } else {
+        // Settlement is only possible on dry, reasonably fertile ground — the same bar a migrated
+        // village has to clear, so founding never creates a village in a lake or on a peak.
+        const viable = g.fertility >= 0.22 && ctx.geo.hf.getHeight(g.x, g.z) > 1.0 && ctx.geo.hf.waterDepth(g.x, g.z) <= 0.05;
+        if (!viable) {
+          r.divan.founding = Math.max(0, r.divan.founding - DIVAN_FOUND_DECAY);
+        } else {
+          r.divan.founding = Math.min(1, r.divan.founding + DIVAN_FOUND_RATE);
+          // The Divan's own presence draws settlers: a little population and prosperity each month.
+          dp.population = Math.min(Math.round(4500 * g.fertility), dp.population + DIVAN_FOUND_POP);
+          dp.prosperity = Math.min(dp.prosperityCap, dp.prosperity + DIVAN_FOUND_PROSPERITY);
+          if (r.divan.founding >= 1) {
+            g.settlement = 'village';
+            g.name = generateName(r.culture, 'village', ctx.rng);
+            dp.population = Math.max(120, dp.population);
+            dp.garrison = Math.max(dp.garrison, 60);
+            w.settlementChanges.push({ id: dp.id, settlement: 'village', x: g.x, z: g.z, name: g.name });
+            r.divan.founding = undefined;
+            emit(ctx, 'divan', r.id, { province: g.name, kind: 'founded' }, 'good', { province: dp.id });
+          } else if (r.isPlayer) {
+            emit(ctx, 'divan', r.id, { province: g.name, kind: 'founding' }, 'info', { province: dp.id });
+          }
+        }
+      }
+    }
+
     // Divan stability & loyalty aura in its host city
     dp.loyalty = Math.min(100, dp.loyalty + 1.5);
     dp.unrest = Math.max(0, dp.unrest - 1.2);

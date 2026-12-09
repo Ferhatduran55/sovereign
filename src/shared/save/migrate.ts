@@ -9,7 +9,7 @@ import type { SaveGame } from '../types/protocol';
 /** Oldest format we can still open. */
 export const MIN_SUPPORTED_VERSION = 3;
 /** Current format (mirrors `WORLD_VERSION` in the engine). */
-export const CURRENT_SAVE_VERSION = 7;
+export const CURRENT_SAVE_VERSION = 8;
 
 type MutableSave = SaveGame & { world: Record<string, unknown> & SaveGame['world'] };
 
@@ -79,11 +79,34 @@ function migrateV6toV7(save: MutableSave): void {
   }
 }
 
+/**
+ * v7 -> v8: tax stopped being instant. A province now holds its assessed tax (`heldTax`) and only a
+ * caravan turns it into treasury gold. A v7 save has no such field, so every province would read
+ * `undefined` and its tax would vanish on the first assessment — backfill it to zero, and give every
+ * realm a fresh caravan timer so the first wagon leaves on schedule rather than immediately.
+ *
+ * `divan.founding` is deliberately left `undefined`: that means "not founding", which is exactly the
+ * state a v7 save's Divan is in.
+ */
+function migrateV7toV8(save: MutableSave): void {
+  const provinces = save.world.provinces;
+  if (Array.isArray(provinces)) {
+    for (const p of provinces as { heldTax?: number }[]) {
+      if (p && typeof p.heldTax !== 'number') p.heldTax = 0;
+    }
+  }
+  const realms = save.world.realms as { taxCaravanTimer?: number }[] | undefined;
+  if (Array.isArray(realms)) {
+    for (const r of realms) if (r && typeof r.taxCaravanTimer !== 'number') r.taxCaravanTimer = 0;
+  }
+}
+
 const STEPS: { from: number; to: number; apply: (s: MutableSave) => void }[] = [
   { from: 3, to: 4, apply: migrateV3toV4 },
   { from: 4, to: 5, apply: migrateV4toV5 },
   { from: 5, to: 6, apply: migrateV5toV6 },
   { from: 6, to: 7, apply: migrateV6toV7 },
+  { from: 7, to: 8, apply: migrateV7toV8 },
 ];
 
 export interface MigrationResult {

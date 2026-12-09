@@ -64,13 +64,20 @@ for dir in src/ui src/render; do
 done
 
 # ---------------------------------------------------------------- i18n key parity (cheap, catches half-translated commits)
-if [ -f src/i18n/locales/en.ts ] && [ -f src/i18n/locales/tr.ts ]; then
-  en=$(grep -o "^  '[^']*':" src/i18n/locales/en.ts | sort)
-  tr=$(grep -o "^  '[^']*':" src/i18n/locales/tr.ts | sort)
+# The path used to be src/i18n/locales/, which does not exist — so this whole block was inert and
+# reported parity on a file it never read. Locale files live under src/shared/i18n/locales/.
+I18N_EN=src/shared/i18n/locales/en.ts
+I18N_TR=src/shared/i18n/locales/tr.ts
+if [ -f "$I18N_EN" ] && [ -f "$I18N_TR" ]; then
+  en=$(grep -o "^  '[^']*':" "$I18N_EN" | sort)
+  tr=$(grep -o "^  '[^']*':" "$I18N_TR" | sort)
   missing_tr=$(comm -23 <(echo "$en") <(echo "$tr"))
   missing_en=$(comm -13 <(echo "$en") <(echo "$tr"))
   [ -n "$missing_tr" ] && viol "i18n-parity" "tr.ts missing" "$missing_tr"
   [ -n "$missing_en" ] && viol "i18n-parity" "en.ts missing" "$missing_en"
+else
+  # A missing locale file must fail loudly, not skip: that is exactly how the block went dead.
+  viol "i18n-parity" "locale file not found" "expected $I18N_EN and $I18N_TR"
 fi
 
 # ---------------------------------------------------------------- assets are repo files, not runtime output

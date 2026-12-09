@@ -18,7 +18,7 @@ export function realmName(cw: ClientWorld, id: number): string {
 export const UNIT_ICON: Record<UnitType, string> = { spear: '🔱', infantry: '⚔', archer: '🏹', cavalry: '🐎', horseArcher: '🏇', siege: '☄' };
 export const STANCE_ICON: Record<Stance, string> = { idle: '⏸', march: '➤', camp: '⛺', siege: '🏰', ambush: '🌲', patrol: '⟳', rout: '🏳', battle: '⚔', defend: '🛡', hunt: '🎯', raid: '🔥', escort: '👥' };
 export const TITLE_ICON: Record<string, string> = { king: '👑', heir: '♕', marshal: '⚜', bailiff: '📜' };
-export const PAYLOAD_ICON: Record<CourierPayload, string> = { order: '📜', report: '📨', gold: '💰', reinforce: '🛡' };
+export const PAYLOAD_ICON: Record<CourierPayload, string> = { order: '📜', report: '📨', gold: '💰', reinforce: '🛡', tax: '💰' };
 export const WEATHER_ICON: Record<WeatherKind, string> = { clear: '☀', overcast: '☁', rain: '🌧', storm: '⛈', snow: '❄' };
 export const SEASON_ICON: Record<Season, string> = { spring: '🌱', summer: '☀', autumn: '🍂', winter: '❄' };
 

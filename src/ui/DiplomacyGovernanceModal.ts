@@ -9,6 +9,7 @@ import { armyTotal } from '../engine/combat/ArmyTemplate';
 import { fmtNum } from '../shared/util/math';
 import { bar, button, checkbox, clear, div, el, field, interactionGuard, select, slider, span } from './dom';
 import { iconButton, closeButton, chip, labelled, setLabelled, charIcon, headed } from './design/chrome';
+import { bound, edictPro, edictCon } from './i18n-bindings';
 import type { GameApi } from './GameApi';
 
 export type DiploTab = 'diplomacy' | 'court' | 'edicts';
@@ -264,7 +265,7 @@ export class DiplomacyGovernanceModal {
       body.append(div('hint', t('divan.none')));
     }
     body.append(el('h4', '', t('court.bailiffs')));
-    if (!r.bailiffs.length) body.append(div('hint', t('court.noBailiffs')));
+    if (!r.bailiffs.length) body.append(div('hint', bound('court.noBailiffs')));
     const list = div('bailiff-list');
     for (const b of r.bailiffs) {
       const row = div('bailiff-row', this.charCard(b, `${t('court.bailiff')} — ${geo.provinces[b.province]?.name ?? ''}`));
@@ -295,8 +296,9 @@ export class DiplomacyGovernanceModal {
         const card = div(`edict ${active ? 'active' : ''}`,
           div('e-head', el('h4', '', tt(`edict.${def.id}.name`)), span('chip', def.duration < 0 ? t('edict.toggle') : t('edict.timed', { d: def.duration }))),
           div('e-desc', tt(`edict.${def.id}.desc`)),
-          div('pro', `＋ ${tt(`edict.${def.id}.pro`)}`),
-          div('con', `－ ${tt(`edict.${def.id}.con`)}`),
+          // derived from def.effects, so "+50% manpower" cannot disagree with manpowerMul: 0.5
+          div('pro', `＋ ${edictPro(def.id)}`),
+          div('con', `－ ${edictCon(def.id)}`),
           div('e-foot', labelled('coin', `${def.cost}`, { className: 'cost' }), active && left >= 0 ? span('chip', t('edict.left', { d: left })) : null,
             button(active ? t('edict.revoke') : t('edict.enact'), () => this.api.send({ type: 'edict', id: def.id, enable: !active }), `btn small ${active ? '' : 'primary'}`)),
         );
