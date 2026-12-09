@@ -1,0 +1,283 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1348" viewBox="0 0 1600 1348">
+  <defs><linearGradient id="lg0" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#332a1c"/><stop offset="0.55" stop-color="#2b2318"/><stop offset="1" stop-color="#1b1610"/></linearGradient><pattern id="gr1" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(94)">
+    <line x1="0" y1="0" x2="0" y2="4" stroke="#ffffff" stroke-width="1" opacity="0.02"/></pattern><linearGradient id="lg2" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#332a1c"/><stop offset="0.55" stop-color="#2b2318"/><stop offset="1" stop-color="#1b1610"/></linearGradient><pattern id="gr3" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(94)">
+    <line x1="0" y1="0" x2="0" y2="4" stroke="#ffffff" stroke-width="1" opacity="0.02"/></pattern></defs>
+  <rect width="1600" height="1348" fill="#0c0a07"/>
+  <rect x="0" y="0" width="1600" height="1348" fill="#0c0a07"/>
+  <text x="60" y="66" font-family="Cinzel" font-size="30" fill="#f0d488" font-weight="600" letter-spacing="3">THE SOVEREIGN DESIGN SYSTEM</text>
+  <text x="60" y="88" font-family="Cinzel" font-size="9" fill="#b8a984" letter-spacing="2">TOKENS · TYPOGRAPHY · ICONOGRAPHY — GENERATED FROM src/ui/design/tokens.ts AND icons.ts</text>
+  <line x1="60" y1="112" x2="792" y2="112" stroke="#a8895a" stroke-width="1" opacity="0.6"/>
+  <line x1="808" y1="112" x2="1540" y2="112" stroke="#a8895a" stroke-width="1" opacity="0.6"/>
+  <path d="M796 112 L800 108 L804 112 L800 116 Z" fill="#d9b84a" opacity="0.85"/>
+  <text x="60" y="146" font-family="Cinzel" font-size="11" fill="#8a6d3b" letter-spacing="2.4">PALETTE</text>
+  <rect x="60" y="160" width="200" height="44" fill="#d9b84a" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="60" y="220" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">gold</text>
+  <text x="60" y="234" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#D9B84A</text>
+  <text x="60" y="246" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">CHROME · TITLES</text>
+  <rect x="274" y="160" width="200" height="44" fill="#f0d488" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="274" y="220" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">goldBright</text>
+  <text x="274" y="234" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#F0D488</text>
+  <text x="274" y="246" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">EMPHASIS</text>
+  <rect x="488" y="160" width="200" height="44" fill="#8a6d3b" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="488" y="220" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">goldDeep</text>
+  <text x="488" y="234" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#8A6D3B</text>
+  <text x="488" y="246" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">RULES</text>
+  <rect x="702" y="160" width="200" height="44" fill="#a8895a" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="702" y="220" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">brass</text>
+  <text x="702" y="234" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#A8895A</text>
+  <text x="702" y="246" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">SECOND TIER</text>
+  <rect x="916" y="160" width="200" height="44" fill="#efe3c8" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="916" y="220" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">ink</text>
+  <text x="916" y="234" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#EFE3C8</text>
+  <text x="916" y="246" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">BODY</text>
+  <rect x="1130" y="160" width="200" height="44" fill="#b8a984" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="1130" y="220" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">inkDim</text>
+  <text x="1130" y="234" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#B8A984</text>
+  <text x="1130" y="246" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">LABELS</text>
+  <rect x="1344" y="160" width="200" height="44" fill="#7d735c" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="1344" y="220" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">inkFaint</text>
+  <text x="1344" y="234" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#7D735C</text>
+  <text x="1344" y="246" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">DISABLED</text>
+  <rect x="60" y="252" width="200" height="44" fill="#b8452f" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="60" y="312" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">blood</text>
+  <text x="60" y="326" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#B8452F</text>
+  <text x="60" y="338" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">WAR</text>
+  <rect x="274" y="252" width="200" height="44" fill="#33587d" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="274" y="312" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">navy</text>
+  <text x="274" y="326" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#33587D</text>
+  <text x="274" y="338" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">DIPLOMACY</text>
+  <rect x="488" y="252" width="200" height="44" fill="#6f8f52" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="488" y="312" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">moss</text>
+  <text x="488" y="326" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#6F8F52</text>
+  <text x="488" y="338" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">GROWTH</text>
+  <rect x="702" y="252" width="200" height="44" fill="#dcae3e" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="702" y="312" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">warn</text>
+  <text x="702" y="326" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#DCAE3E</text>
+  <text x="702" y="338" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">THRESHOLD</text>
+  <rect x="916" y="252" width="200" height="44" fill="#e6d8b8" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="916" y="312" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">parch</text>
+  <text x="916" y="326" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#E6D8B8</text>
+  <text x="916" y="338" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">LETTERS</text>
+  <rect x="1130" y="252" width="200" height="44" fill="#2b2318" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <rect x="1130" y="252" width="200" height="44" fill="none" rx="4" stroke="#6d5734" stroke-width="1"/>
+  <text x="1130" y="312" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">leather</text>
+  <text x="1130" y="326" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#2B2318</text>
+  <text x="1130" y="338" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">SURFACE</text>
+  <rect x="1344" y="252" width="200" height="44" fill="#0a0806" rx="4" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <rect x="1344" y="252" width="200" height="44" fill="none" rx="4" stroke="#6d5734" stroke-width="1"/>
+  <text x="1344" y="312" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">night</text>
+  <text x="1344" y="326" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1">#0A0806</text>
+  <text x="1344" y="338" font-family="Cinzel" font-size="8" fill="#7d735c" letter-spacing="1">VEIL</text>
+  <text x="60" y="380" font-family="Cinzel" font-size="11" fill="#8a6d3b" letter-spacing="2.4">TYPOGRAPHY</text>
+  <rect x="60" y="396" width="900" height="300" fill="#0b0806" rx="7" opacity="0.55"/>
+  <rect x="60" y="396" width="900" height="300" fill="url(#lg0)" rx="7" stroke="#6d5734" stroke-width="1"/>
+  <rect x="60" y="396" width="900" height="300" fill="url(#gr1)" rx="7"/>
+  <rect x="63" y="399" width="894" height="294" fill="none" rx="5" stroke="#d9b84a" stroke-width="1" opacity="0.22"/>
+  <circle cx="65" cy="401" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="955" cy="401" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="65" cy="691" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="955" cy="691" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <text x="84" y="442" font-family="Cinzel" font-size="30" fill="#f0d488" font-weight="600" letter-spacing="2">Cinzel 600 · 30px</text>
+  <text x="84" y="462" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="2">DISPLAY — H1, DIALOG TITLES, THE DATE</text>
+  <text x="84" y="512" font-family="EB Garamond" font-size="15" fill="#efe3c8">EB Garamond 400 · 15px</text>
+  <text x="84" y="532" font-family="EB Garamond" font-size="15" fill="#b8a984">Body — panels, descriptions, hints. Oldstyle figures keep 1444 and 12.340 from jumping.</text>
+  <text x="84" y="578" font-family="EB Garamond" font-size="14" fill="#efe3c8" font-weight="600">EB Garamond 600 · 14px · tabular</text>
+  <text x="84" y="600" font-family="EB Garamond" font-size="14" fill="#f0d488" font-weight="600">  1.240      12.340      98.400      7</text>
+  <text x="84" y="632" font-family="EB Garamond" font-size="12" fill="#b8a984" font-style="italic">Numerals — every count, aligned in columns.</text>
+  <text x="84" y="666" font-family="Cinzel" font-size="10.5" fill="#b8a984" letter-spacing="1.5">CINZEL 400 · 10.5PX · 0.14EM · UPPERCASE</text>
+  <rect x="1000" y="396" width="540" height="300" fill="#0b0806" rx="7" opacity="0.55"/>
+  <rect x="1000" y="396" width="540" height="300" fill="url(#lg2)" rx="7" stroke="#6d5734" stroke-width="1"/>
+  <rect x="1000" y="396" width="540" height="300" fill="url(#gr3)" rx="7"/>
+  <rect x="1003" y="399" width="534" height="294" fill="none" rx="5" stroke="#d9b84a" stroke-width="1" opacity="0.22"/>
+  <circle cx="1005" cy="401" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1535" cy="401" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1005" cy="691" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1535" cy="691" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <text x="1024" y="430" font-family="Cinzel" font-size="9.5" fill="#8a6d3b" letter-spacing="2">HIERARCHY IN USE</text>
+  <text x="1024" y="470" font-family="Cinzel" font-size="24" fill="#f0d488" font-weight="600">Konya</text>
+  <text x="1024" y="490" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.4">OTTOMAN · CAPITAL OF ANADOLU</text>
+  <text x="1024" y="514" font-family="EB Garamond" font-size="13" fill="#efe3c8">The province holds 640 of 900 prosperity. Grain and cattle feed the</text>
+  <text x="1024" y="532.85" font-family="EB Garamond" font-size="13" fill="#efe3c8">2.400-strong garrison; the trade node funnels 34 ducats a month into the</text>
+  <text x="1024" y="551.7" font-family="EB Garamond" font-size="13" fill="#efe3c8">treasury.</text>
+  <line x1="1024" y1="596" x2="1262" y2="596" stroke="#a8895a" stroke-width="1" opacity="0.6"/>
+  <line x1="1278" y1="596" x2="1516" y2="596" stroke="#a8895a" stroke-width="1" opacity="0.6"/>
+  <path d="M1266 596 L1270 592 L1274 596 L1270 600 Z" fill="#d9b84a" opacity="0.85"/>
+  <text x="1024" y="620" font-family="EB Garamond" font-size="15" fill="#efe3c8" font-weight="600">640 / 900</text>
+  <rect x="1120" y="612" width="300" height="8" fill="#0a0806" rx="4" stroke="#ffffff" stroke-width="1" opacity="0.9"/>
+  <rect x="1120" y="612" width="213" height="8" fill="#8aa05c" rx="4"/>
+  <text x="1024" y="650" font-family="Cinzel" font-size="9" fill="#f6d98a" letter-spacing="1.4">LOW STOCK</text>
+  <rect x="1120" y="644" width="300" height="8" fill="#0a0806" rx="4" stroke="#ffffff" stroke-width="1" opacity="0.9"/>
+  <rect x="1120" y="644" width="66" height="8" fill="#dcae3e" rx="4"/>
+  <text x="1024" y="678" font-family="Cinzel" font-size="9" fill="#f2b1a2" letter-spacing="1.4">SIEGE</text>
+  <rect x="1120" y="672" width="300" height="8" fill="#0a0806" rx="4" stroke="#ffffff" stroke-width="1" opacity="0.9"/>
+  <rect x="1120" y="672" width="186" height="8" fill="#b8452f" rx="4"/>
+  <text x="60" y="750" font-family="Cinzel" font-size="11" fill="#8a6d3b" letter-spacing="2.4">ICONOGRAPHY · 24×24 · 1.5PX · CURRENTCOLOUR</text>
+  <rect x="60" y="770" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(112 782)"><circle cx="12" cy="12" r="8.2" fill="none" stroke="#f0d488" stroke-width="1.5"/><path d="M12 6.6v10.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.4 9.1c0-1 .9-1.6 2.6-1.6s2.7.7 2.7 1.8c0 2.7-5.4 1.5-5.4 4.2 0 1.1 1 1.8 2.7 1.8s2.6-.6 2.6-1.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="124" y="828" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">COIN</text>
+  <rect x="208" y="770" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(260 782)"><circle cx="12" cy="7" r="3.6" fill="none" stroke="#f0d488" stroke-width="1.5"/><path d="M9 20v-6.4a3 3 0 0 1 6 0V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 10.6a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="272" y="828" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">MANPOWER</text>
+  <rect x="356" y="770" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(408 782)"><path d="M4 9.5h16l-1.7 9.2a1.6 1.6 0 0 1-1.6 1.3H7.3a1.6 1.6 0 0 1-1.6-1.3Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5 9.5c0-3 1.5-5 3.5-5s3.5 2 3.5 5" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 13v3.5" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 13v3.5" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.5 13v3.5" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="420" y="828" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">SUPPLY</text>
+  <rect x="504" y="770" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(556 782)"><path d="M12 2.6v18.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 6.4h14.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.6 6.4 3.2 13h6.8Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.4 6.4 14 13h6.8Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 21h6.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="568" y="828" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">STABILITY</text>
+  <rect x="652" y="770" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(704 782)"><path d="M12 2.8l2.9 5.9 6.5.95-4.7 4.6 1.1 6.45L12 17.65l-5.8 3.05 1.1-6.45-4.7-4.6 6.5-.95Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="716" y="828" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">PRESTIGE</text>
+  <rect x="800" y="770" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(852 782)"><path d="M20.4 3.6 10.6 13.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.2 3.6h6.2v6.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 11.4l4 4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 13.6 3.6 16.4l4 4 2.8-2.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.4 17.6l-2.4 2.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="864" y="828" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">SWORD</text>
+  <rect x="948" y="770" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1000 782)"><path d="M12 2.6 4.4 5.6v7.1c0 4.4 3.2 7.5 7.6 8.7 4.4-1.2 7.6-4.3 7.6-8.7V5.6Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1012" y="828" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">SHIELD</text>
+  <rect x="1096" y="770" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1148 782)"><path d="M3.4 18.6h17.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 7.2l3.2 5 4.2-7 4.2 7 3.2-5" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.2 18.6l-1-9.4 4.4 3.4L12 3.8l3.4 8.8 4.4-3.4-1 9.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1160" y="828" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">CROWN</text>
+  <rect x="1244" y="770" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1296 782)"><path d="M6 4h11.4a2.6 2.6 0 0 1 0 5.2H8.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 4a2.6 2.6 0 0 0 0 5.2h2.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 9.2V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.4 9.2v8.2a2.6 2.6 0 0 0 2.6 2.6H8.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 20a2.6 2.6 0 0 1-2.6-2.6V9.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1308" y="828" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">SCROLL</text>
+  <rect x="1392" y="770" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1444 782)"><path d="M4.4 13.4h15.2l-2.1 5.4a2 2 0 0 1-1.9 1.3H8.4a2 2 0 0 1-1.9-1.3Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 3v10.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 5.6 6.8 11" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 5.6 17.2 11" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1456" y="828" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">SHIP</text>
+  <rect x="60" y="852" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(112 864)"><path d="M4 20V9.6h9.6V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 9.6 8.8 5H18v4.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.6 5V2.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 8.4l3.4-.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 20h16" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.4 13.4v3.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.6 13.4v3.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="124" y="910" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">SIEGE</text>
+  <rect x="208" y="852" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(260 864)"><path d="M4 8h13" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.6 4.4 17.2 8l-3.6 3.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 16H7" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.4 12.4 6.8 16l3.6 3.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="272" y="910" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">TRADE</text>
+  <rect x="356" y="852" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(408 864)"><path d="M8.8 4.2 3.4 12h11L9 4.2Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 12v6.4h8.4V12" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.4 6.4h6.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.4 3.2v6.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.4 20.2h6.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="420" y="910" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">DIPLOMACY</text>
+  <rect x="504" y="852" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(556 864)"><path d="M6.4 20v-5.6l5.6-3.6 5.6 3.6V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 20h11.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7.4a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.2 14.4V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.8 14.4V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="568" y="910" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">ARMY</text>
+  <rect x="652" y="852" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(704 864)"><path d="M3.6 20V11l4-2.6V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.6 20V6.4L12 3.6 16.4 6.4V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.4 20V8.4l4 2.6V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 20h16.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.2 20v-4.2h3.6V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="716" y="910" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">CITY</text>
+  <rect x="800" y="852" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(852 864)"><path d="M4 20V8.4h3.2V5.6h2.4v2.8h4.8V5.6h2.4v2.8H20V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 20h16" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.6 20v-5.2h4.8V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="864" y="910" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">FORT</text>
+  <rect x="948" y="852" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1000 864)"><path d="M3.4 20.4 9 8.2l4 6.6 3-4.4 4.6 10" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.6 20.4h12.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1012" y="910" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">MARCH</text>
+  <rect x="1096" y="852" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1148 864)"><path d="M3.4 7.2c2.8 0 2.8 3.2 5.6 3.2s2.8-3.2 5.6-3.2 2.8 3.2 5.6 3.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.4 14.4c2.8 0 2.8 3.2 5.6 3.2s2.8-3.2 5.6-3.2 2.8 3.2 5.6 3.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1160" y="910" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">RIVER</text>
+  <rect x="1244" y="852" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1296 864)"><path d="M2.8 19.4 9 6.6l4.2 8.2 2.6-4.4 5.4 9Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.2 11.2 9 6.6l1.8 3.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1308" y="910" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">MOUNTAIN</text>
+  <rect x="1392" y="852" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1444 864)"><path d="M12 3.4 6.4 12h11.2Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8.6 7.2 17.4h9.6Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 17.4V21" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1456" y="910" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">FOREST</text>
+  <rect x="60" y="934" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(112 946)"><path d="M2.8 19.4c3.2-4.6 6-4.6 9.2 0 3.2-4.6 6-4.6 9.2 0" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.6 4.4a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.6 2.6v1" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.6 11.8v1" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.2 7.8h-1" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 7.8h-1" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="124" y="992" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">DESERT</text>
+  <rect x="208" y="934" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(260 946)"><path d="M12 21V9.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 13.4 6.4 9.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 13.4 17.6 9.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 9.2V3.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.4 5.6c1.4-.9 2.6-.8 3.6 0" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.6 5.6c-1.4-.9-2.6-.8-3.6 0" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="272" y="992" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">FARM</text>
+  <rect x="356" y="934" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(408 946)"><path d="M3.4 20.6 14.4 9.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.2 14.8 6.4 12" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.6 3.4l5 5" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 6l5 5" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 3.4 20.6 6.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="420" y="992" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">MINE</text>
+  <rect x="504" y="934" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(556 946)"><path d="M4.2 15.6h15.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.2 15.6 6 20h12l1.8-4.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 3.4v8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 6.6 12 3.4l3.4 3.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 11.4v4.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="568" y="992" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">PORT</text>
+  <rect x="652" y="934" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(704 946)"><path d="M4 20V9.4h16V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 20h16" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.6 9.4 12 3.4l9.4 6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 20v-5.6h6.8V20" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 6.2v1" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="716" y="992" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">TEMPLE</text>
+  <rect x="800" y="934" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(852 946)"><path d="M12 3.4 2.8 8.2 12 13l9.2-4.8Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.2 10.6v5.2c0 1.8 2.6 3.2 5.8 3.2s5.8-1.4 5.8-3.2v-5.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M21.2 8.2v6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="864" y="992" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">UNIVERSITY</text>
+  <rect x="948" y="934" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1000 946)"><path d="M4 20c2.4-6 4.4-6 6.8 0" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.2 20c2.4-6 4.4-6 6.8 0" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 4.2 12 11.2l3.4-7" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1012" y="992" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">UNREST</text>
+  <rect x="1096" y="934" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1148 946)"><circle cx="12" cy="13" r="5.4" fill="none" stroke="#f0d488" stroke-width="1.5"/><path d="M12 3.4v2.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 20.4v2.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.4 13h2.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.4 13h2.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.9 6.1l1.6 1.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 18.3l1.6 1.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.1 6.1l-1.6 1.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 18.3l-1.6 1.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1160" y="992" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">PLAGUE</text>
+  <rect x="1244" y="934" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1296 946)"><path d="M12 3.4v17.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 5.6h10v11H7Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.6 8.6h4.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.6 11.4h4.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1308" y="992" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">TRUCE</text>
+  <rect x="1392" y="934" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1444 946)"><path d="M12 3.2v17.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8 6 4.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8l6-3.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 12.4 5.6 8.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 12.4l6.4-3.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 20.8 7.2 14h9.6Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1456" y="992" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">PEACE</text>
+  <rect x="60" y="1016" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(112 1028)"><circle cx="12" cy="17.2" r="0.95" fill="none" stroke="#f0d488" stroke-width="1.5"/><path d="M12 3.2 21.4 20H2.6Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 9.4v4.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="124" y="1074" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">ALERT</text>
+  <rect x="208" y="1016" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(260 1028)"><path d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.45L12 17.45l-5.8 3.05 1.1-6.45-4.7-4.6 6.5-.95Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="272" y="1074" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">STAR</text>
+  <rect x="356" y="1016" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(408 1028)"><circle cx="12" cy="12" r="8.4" fill="none" stroke="#f0d488" stroke-width="1.5"/><path d="M12 6.8V12l3.6 2.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="420" y="1074" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">CLOCK</text>
+  <rect x="504" y="1016" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(556 1028)"><circle cx="12" cy="17.6" r="1.2" fill="none" stroke="#f0d488" stroke-width="1.5"/><path d="M3.4 17.6a9.6 9.6 0 1 1 17.2 0" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 17.6 16.6 11" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="568" y="1074" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">SPEED</text>
+  <rect x="652" y="1016" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(704 1028)"><path d="M7 5h3.4v14H7Z" fill="#f0d488"/><path d="M13.6 5H17v14h-3.4Z" fill="#f0d488"/></g>
+  <text x="716" y="1074" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">PAUSE</text>
+  <rect x="800" y="1016" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(852 1028)"><path d="M7.4 4.6 19 12 7.4 19.4Z" fill="#f0d488"/></g>
+  <text x="864" y="1074" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">PLAY</text>
+  <rect x="948" y="1016" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1000 1028)"><path d="M5.6 5.6l12.8 12.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.4 5.6 5.6 18.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1012" y="1074" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">CLOSE</text>
+  <rect x="1096" y="1016" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1148 1028)"><path d="M12 6.6 20 16H4Z" fill="#f0d488"/></g>
+  <text x="1160" y="1074" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">CHEVRONUP</text>
+  <rect x="1244" y="1016" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1296 1028)"><path d="M12 17.4 4 8h16Z" fill="#f0d488"/></g>
+  <text x="1308" y="1074" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">CHEVRONDOWN</text>
+  <rect x="1392" y="1016" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1444 1028)"><circle cx="12" cy="12" r="3.1" fill="none" stroke="#f0d488" stroke-width="1.5"/><path d="M9.6 3.2h4.8l.6 2.4 2.1 1.2 2.4-.7 2.4 4.2-1.8 1.7v2.4l1.8 1.7-2.4 4.2-2.4-.7-2.1 1.2-.6 2.4H9.6l-.6-2.4-2.1-1.2-2.4.7L2.1 17l1.8-1.7v-2.4L2.1 11.2l2.4-4.2 2.4.7 2.1-1.2Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1456" y="1074" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">GEAR</text>
+  <rect x="60" y="1098" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(112 1110)"><circle cx="8.4" cy="8.4" r="1.15" fill="none" stroke="#f0d488" stroke-width="1.5"/><circle cx="15.6" cy="8.4" r="1.15" fill="none" stroke="#f0d488" stroke-width="1.5"/><circle cx="12" cy="12" r="1.15" fill="none" stroke="#f0d488" stroke-width="1.5"/><circle cx="8.4" cy="15.6" r="1.15" fill="none" stroke="#f0d488" stroke-width="1.5"/><circle cx="15.6" cy="15.6" r="1.15" fill="none" stroke="#f0d488" stroke-width="1.5"/><path d="M4.6 3.4h14.8a1.2 1.2 0 0 1 1.2 1.2v14.8a1.2 1.2 0 0 1-1.2 1.2H4.6a1.2 1.2 0 0 1-1.2-1.2V4.6a1.2 1.2 0 0 1 1.2-1.2Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="124" y="1156" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">DICE</text>
+  <rect x="208" y="1098" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(260 1110)"><path d="M6.4 10.4h11.2a1.2 1.2 0 0 1 1.2 1.2v8a1.2 1.2 0 0 1-1.2 1.2H6.4a1.2 1.2 0 0 1-1.2-1.2v-8a1.2 1.2 0 0 1 1.2-1.2Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 10.4V7.2a3.4 3.4 0 0 1 6.8 0v3.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 14.4v2.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="272" y="1156" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">LOCK</text>
+  <rect x="356" y="1098" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(408 1110)"><path d="M6.4 10.4h11.2a1.2 1.2 0 0 1 1.2 1.2v8a1.2 1.2 0 0 1-1.2 1.2H6.4a1.2 1.2 0 0 1-1.2-1.2v-8a1.2 1.2 0 0 1 1.2-1.2Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 10.4V7.2a3.4 3.4 0 0 1 6.2-2.1" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 14.4v2.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="420" y="1156" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">UNLOCK</text>
+  <rect x="504" y="1098" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(556 1110)"><path d="M4.4 12a7.6 7.6 0 1 0 3.2-6.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 3.8v4.6h4.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="568" y="1156" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">SELECT</text>
+  <rect x="652" y="1098" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(704 1110)"><path d="M7.4 4.6a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.6 4.6a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.4 9.8v3.4c0 2 1.6 3.6 3.6 3.6h2c2 0 3.6-1.6 3.6-3.6V9.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.6 17.4h4v4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="716" y="1156" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">MERGE</text>
+  <rect x="800" y="1098" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(852 1110)"><circle cx="6.2" cy="18.6" r="1.3" fill="none" stroke="#f0d488" stroke-width="1.5"/><circle cx="15.8" cy="18.6" r="1.3" fill="none" stroke="#f0d488" stroke-width="1.5"/><path d="M3.4 17.4V9.6l5.2-2.8v10.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 10.4h5.6v7" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.2 10.4l3.2-4.4h2.2v11.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.4 7.2h2.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.4 17.4h14.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="864" y="1156" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">CARAVAN</text>
+  <rect x="948" y="1098" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1000 1110)"><path d="M6.4 21V3.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 4.2h11.2l-2.4 3.4 2.4 3.4H6.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1012" y="1156" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">ROUT</text>
+  <rect x="1096" y="1098" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1148 1110)"><path d="M12 3.2 4.4 18.8h15.2Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8.6v4.6" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 15.4v.1" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 18.8h6.8" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1160" y="1156" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">COURT</text>
+  <rect x="1244" y="1098" width="128" height="76" fill="rgba(0,0,0,0.25)" rx="5" stroke="rgba(168,137,90,0.35)" stroke-width="1"/>
+  <g transform="translate(1296 1110)"><circle cx="12" cy="12" r="8.6" fill="none" stroke="#f0d488" stroke-width="1.5"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="#f0d488" stroke-width="1.5"/><path d="M12 6.2l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6Z" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1308" y="1156" font-family="Cinzel" font-size="7.5" fill="#b8a984" text-anchor="middle" letter-spacing="0.8">SEAL</text>
+  <text x="60" y="1256" font-family="Cinzel" font-size="11" fill="#8a6d3b" letter-spacing="2.4">TONES</text>
+  <rect x="140" y="1268" width="190" height="28" fill="#a8895a" rx="4" opacity="0.25"/>
+  <rect x="140" y="1268" width="190" height="28" fill="none" rx="4" stroke="#a8895a" stroke-width="1"/>
+  <text x="150" y="1287" font-family="Cinzel" font-size="9.5" fill="#f0d488" font-weight="600" letter-spacing="1.2">GOLD</text>
+  <rect x="354" y="1268" width="190" height="28" fill="#b8452f" rx="4" opacity="0.25"/>
+  <rect x="354" y="1268" width="190" height="28" fill="none" rx="4" stroke="#b8452f" stroke-width="1"/>
+  <text x="364" y="1287" font-family="Cinzel" font-size="9.5" fill="#f2b1a2" font-weight="600" letter-spacing="1.2">BLOOD</text>
+  <rect x="568" y="1268" width="190" height="28" fill="#33587d" rx="4" opacity="0.25"/>
+  <rect x="568" y="1268" width="190" height="28" fill="none" rx="4" stroke="#33587d" stroke-width="1"/>
+  <text x="578" y="1287" font-family="Cinzel" font-size="9.5" fill="#b9d3ee" font-weight="600" letter-spacing="1.2">NAVY</text>
+  <rect x="782" y="1268" width="190" height="28" fill="#6f8f52" rx="4" opacity="0.25"/>
+  <rect x="782" y="1268" width="190" height="28" fill="none" rx="4" stroke="#6f8f52" stroke-width="1"/>
+  <text x="792" y="1287" font-family="Cinzel" font-size="9.5" fill="#c9e0b0" font-weight="600" letter-spacing="1.2">MOSS</text>
+  <rect x="996" y="1268" width="190" height="28" fill="#dcae3e" rx="4" opacity="0.25"/>
+  <rect x="996" y="1268" width="190" height="28" fill="none" rx="4" stroke="#dcae3e" stroke-width="1"/>
+  <text x="1006" y="1287" font-family="Cinzel" font-size="9.5" fill="#f6d98a" font-weight="600" letter-spacing="1.2">WARN</text>
+  <rect x="1210" y="1268" width="190" height="28" fill="#6a5f4b" rx="4" opacity="0.25"/>
+  <rect x="1210" y="1268" width="190" height="28" fill="none" rx="4" stroke="#6a5f4b" stroke-width="1"/>
+  <text x="1220" y="1287" font-family="Cinzel" font-size="9.5" fill="#d9cfb6" font-weight="600" letter-spacing="1.2">NEUTRAL</text>
+</svg>

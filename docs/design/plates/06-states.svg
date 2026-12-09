@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs><linearGradient id="lg0" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#332a1c"/><stop offset="0.55" stop-color="#2b2318"/><stop offset="1" stop-color="#1b1610"/></linearGradient><pattern id="gr1" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(94)">
+    <line x1="0" y1="0" x2="0" y2="4" stroke="#ffffff" stroke-width="1" opacity="0.02"/></pattern><linearGradient id="lg2" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#332a1c"/><stop offset="0.55" stop-color="#2b2318"/><stop offset="1" stop-color="#1b1610"/></linearGradient><pattern id="gr3" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(94)">
+    <line x1="0" y1="0" x2="0" y2="4" stroke="#ffffff" stroke-width="1" opacity="0.02"/></pattern><linearGradient id="lg4" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#332a1c"/><stop offset="0.55" stop-color="#2b2318"/><stop offset="1" stop-color="#1b1610"/></linearGradient><pattern id="gr5" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(94)">
+    <line x1="0" y1="0" x2="0" y2="4" stroke="#ffffff" stroke-width="1" opacity="0.02"/></pattern><linearGradient id="lg6" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#332a1c"/><stop offset="0.55" stop-color="#2b2318"/><stop offset="1" stop-color="#1b1610"/></linearGradient><pattern id="gr7" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(94)">
+    <line x1="0" y1="0" x2="0" y2="4" stroke="#ffffff" stroke-width="1" opacity="0.02"/></pattern></defs>
+  <rect width="1600" height="900" fill="#0c0a07"/>
+  <rect x="0" y="0" width="1600" height="900" fill="#0c0a07"/>
+  <text x="60" y="66" font-family="EB Garamond" font-size="13" fill="#efe3c8" text-anchor="function anchor() { [native code] }">COMPONENT STATES</text>
+  <line x1="60" y1="92" x2="792" y2="92" stroke="#a8895a" stroke-width="1" opacity="0.6"/>
+  <line x1="808" y1="92" x2="1540" y2="92" stroke="#a8895a" stroke-width="1" opacity="0.6"/>
+  <path d="M796 92 L800 88 L804 92 L800 96 Z" fill="#d9b84a" opacity="0.85"/>
+  <text x="205" y="150" font-family="Cinzel" font-size="9" fill="#8a6d3b" text-anchor="middle" letter-spacing="2">DEFAULT</text>
+  <text x="495" y="150" font-family="Cinzel" font-size="9" fill="#8a6d3b" text-anchor="middle" letter-spacing="2">HOVER</text>
+  <text x="785" y="150" font-family="Cinzel" font-size="9" fill="#8a6d3b" text-anchor="middle" letter-spacing="2">ACTIVE</text>
+  <text x="1075" y="150" font-family="Cinzel" font-size="9" fill="#8a6d3b" text-anchor="middle" letter-spacing="2">DISABLED</text>
+  <text x="1365" y="150" font-family="Cinzel" font-size="9" fill="#8a6d3b" text-anchor="middle" letter-spacing="2">ALERT</text>
+  <text x="120" y="182" font-family="Cinzel" font-size="9" fill="#b8a984" letter-spacing="1.6">BUTTON</text>
+  <rect x="120" y="192" width="170" height="38" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="120" y="192" width="170" height="38" fill="#b98d2d" rx="5" stroke="#e8c765" stroke-width="1" opacity="1"/>
+  <rect x="121" y="193" width="168" height="17.1" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="205" y="215.5" font-family="EB Garamond" font-size="12.5" fill="#fff7dc" font-weight="600" text-anchor="middle" opacity="1">Send Army</text>
+  <rect x="410" y="192" width="170" height="38" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="410" y="192" width="170" height="38" fill="#b98d2d" rx="5" stroke="#e8c765" stroke-width="1" opacity="1"/>
+  <rect x="411" y="193" width="168" height="17.1" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="495" y="215.5" font-family="EB Garamond" font-size="12.5" fill="#fff7dc" font-weight="600" text-anchor="middle" opacity="1">Send Army</text>
+  <rect x="410" y="192" width="170" height="38" fill="none" rx="5" stroke="#f0d488" stroke-width="1.5" opacity="0.6"/>
+  <rect x="700" y="192" width="170" height="38" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="700" y="192" width="170" height="38" fill="#b98d2d" rx="5" stroke="#e8c765" stroke-width="1" opacity="1"/>
+  <rect x="701" y="193" width="168" height="17.1" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="785" y="215.5" font-family="EB Garamond" font-size="12.5" fill="#fff7dc" font-weight="600" text-anchor="middle" opacity="1">Send Army</text>
+  <rect x="990" y="192" width="170" height="38" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="990" y="192" width="170" height="38" fill="#b98d2d" rx="5" stroke="#e8c765" stroke-width="1" opacity="0.42"/>
+  <rect x="991" y="193" width="168" height="17.1" fill="#ffffff" rx="4" opacity="0.02"/>
+  <text x="1075" y="215.5" font-family="EB Garamond" font-size="12.5" fill="#fff7dc" font-weight="600" text-anchor="middle" opacity="0.6">Send Army</text>
+  <rect x="1280" y="192" width="170" height="38" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="1280" y="192" width="170" height="38" fill="#8f3a2f" rx="5" stroke="#c8604f" stroke-width="1" opacity="1"/>
+  <rect x="1281" y="193" width="168" height="17.1" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="1365" y="215.5" font-family="EB Garamond" font-size="12.5" fill="#efe3c8" font-weight="600" text-anchor="middle" opacity="1">Declare War</text>
+  <text x="120" y="268" font-family="Cinzel" font-size="9" fill="#b8a984" letter-spacing="1.6">STATUS</text>
+  <rect x="120" y="278" width="106.6" height="18" fill="#6f8f52" rx="9" opacity="0.28"/>
+  <rect x="120" y="278" width="106.6" height="18" fill="none" rx="9" stroke="#6f8f52" stroke-width="1"/>
+  <text x="144" y="290.5" font-family="Cinzel" font-size="9.5" fill="#c9e0b0" font-weight="600" letter-spacing="0.7">IN SUPPLY</text>
+  <g transform="translate(130 279)"><path d="M4 9.5h16l-1.7 9.2a1.6 1.6 0 0 1-1.6 1.3H7.3a1.6 1.6 0 0 1-1.6-1.3Z" fill="none" stroke="#c9e0b0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5 9.5c0-3 1.5-5 3.5-5s3.5 2 3.5 5" fill="none" stroke="#c9e0b0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 13v3.5" fill="none" stroke="#c9e0b0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 13v3.5" fill="none" stroke="#c9e0b0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.5 13v3.5" fill="none" stroke="#c9e0b0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <rect x="242.6" y="278" width="106.6" height="18" fill="#dcae3e" rx="9" opacity="0.28"/>
+  <rect x="242.6" y="278" width="106.6" height="18" fill="none" rx="9" stroke="#dcae3e" stroke-width="1"/>
+  <text x="266.6" y="290.5" font-family="Cinzel" font-size="9.5" fill="#f6d98a" font-weight="600" letter-spacing="0.7">LOW STOCK</text>
+  <g transform="translate(252.60000000000002 279)"><circle cx="12" cy="17.2" r="0.95" fill="none" stroke="#f6d98a" stroke-width="1.5"/><path d="M12 3.2 21.4 20H2.6Z" fill="none" stroke="#f6d98a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 9.4v4.8" fill="none" stroke="#f6d98a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <rect x="365.2" y="278" width="84.4" height="18" fill="#b8452f" rx="9" opacity="0.28"/>
+  <rect x="365.2" y="278" width="84.4" height="18" fill="none" rx="9" stroke="#b8452f" stroke-width="1"/>
+  <text x="389.2" y="290.5" font-family="Cinzel" font-size="9.5" fill="#f2b1a2" font-weight="600" letter-spacing="0.7">AT WAR</text>
+  <g transform="translate(375.20000000000005 279)"><path d="M20.4 3.6 10.6 13.4" fill="none" stroke="#f2b1a2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.2 3.6h6.2v6.2" fill="none" stroke="#f2b1a2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 11.4l4 4" fill="none" stroke="#f2b1a2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 13.6 3.6 16.4l4 4 2.8-2.8" fill="none" stroke="#f2b1a2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.4 17.6l-2.4 2.4" fill="none" stroke="#f2b1a2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <rect x="465.6" y="278" width="84.4" height="18" fill="#33587d" rx="9" opacity="0.28"/>
+  <rect x="465.6" y="278" width="84.4" height="18" fill="none" rx="9" stroke="#33587d" stroke-width="1"/>
+  <text x="489.6" y="290.5" font-family="Cinzel" font-size="9.5" fill="#b9d3ee" font-weight="600" letter-spacing="0.7">ALLIED</text>
+  <g transform="translate(475.6 279)"><path d="M8.8 4.2 3.4 12h11L9 4.2Z" fill="none" stroke="#b9d3ee" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 12v6.4h8.4V12" fill="none" stroke="#b9d3ee" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.4 6.4h6.2" fill="none" stroke="#b9d3ee" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.4 3.2v6.4" fill="none" stroke="#b9d3ee" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.4 20.2h6.2" fill="none" stroke="#b9d3ee" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="120" y="348" font-family="Cinzel" font-size="9" fill="#b8a984" letter-spacing="1.6">VALUE + TREND</text>
+  <rect x="120" y="358" width="260" height="52" fill="#0d0b08" rx="4" stroke="#6d5734" stroke-width="1"/>
+  <g transform="translate(130 369)"><circle cx="12" cy="12" r="8.2" fill="none" stroke="#8a6d3b" stroke-width="1.5"/><path d="M12 6.6v10.8" fill="none" stroke="#8a6d3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.4 9.1c0-1 .9-1.6 2.6-1.6s2.7.7 2.7 1.8c0 2.7-5.4 1.5-5.4 4.2 0 1.1 1 1.8 2.7 1.8s2.6-.6 2.6-1.6" fill="none" stroke="#8a6d3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="156" y="384" font-family="EB Garamond" font-size="16" fill="#efe3c8" font-weight="600">12.340</text>
+  <text x="156" y="398" font-family="Cinzel" font-size="7.5" fill="#b8a984" letter-spacing="1.2">GOLD</text>
+  <circle cx="342" cy="374" r="8" fill="rgba(111,143,82,0.22)"/>
+  <g transform="translate(338 370)"><path d="M12 6.6 20 16H4Z" fill="#c9e0b0"/></g>
+  <text x="342" y="396" font-family="EB Garamond" font-size="9" fill="#c9e0b0" text-anchor="middle">+182</text>
+  <rect x="410" y="358" width="260" height="52" fill="#0d0b08" rx="4" stroke="#6d5734" stroke-width="1"/>
+  <g transform="translate(420 369)"><circle cx="12" cy="7" r="3.6" fill="none" stroke="#8a6d3b" stroke-width="1.5"/><path d="M9 20v-6.4a3 3 0 0 1 6 0V20" fill="none" stroke="#8a6d3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 10.6a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2" fill="none" stroke="#8a6d3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="446" y="384" font-family="EB Garamond" font-size="16" fill="#efe3c8" font-weight="600">8.210</text>
+  <text x="446" y="398" font-family="Cinzel" font-size="7.5" fill="#b8a984" letter-spacing="1.2">MANPOWER</text>
+  <circle cx="632" cy="374" r="8" fill="rgba(184,69,47,0.22)"/>
+  <g transform="translate(628 370)"><path d="M12 17.4 4 8h16Z" fill="#f2b1a2"/></g>
+  <text x="632" y="396" font-family="EB Garamond" font-size="9" fill="#f2b1a2" text-anchor="middle">-42</text>
+  <rect x="700" y="358" width="260" height="52" fill="#0d0b08" rx="4" stroke="#b8452f" stroke-width="1"/>
+  <g transform="translate(710 369)"><path d="M4 9.5h16l-1.7 9.2a1.6 1.6 0 0 1-1.6 1.3H7.3a1.6 1.6 0 0 1-1.6-1.3Z" fill="none" stroke="#e08a72" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5 9.5c0-3 1.5-5 3.5-5s3.5 2 3.5 5" fill="none" stroke="#e08a72" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 13v3.5" fill="none" stroke="#e08a72" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 13v3.5" fill="none" stroke="#e08a72" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.5 13v3.5" fill="none" stroke="#e08a72" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="736" y="384" font-family="EB Garamond" font-size="16" fill="#f2b1a2" font-weight="600">4.905</text>
+  <text x="736" y="398" font-family="Cinzel" font-size="7.5" fill="#b8a984" letter-spacing="1.2">SUPPLY</text>
+  <circle cx="922" cy="374" r="8" fill="rgba(184,69,47,0.22)"/>
+  <g transform="translate(918 370)"><path d="M12 17.4 4 8h16Z" fill="#f2b1a2"/></g>
+  <text x="922" y="396" font-family="EB Garamond" font-size="9" fill="#f2b1a2" text-anchor="middle">-310</text>
+  <rect x="990" y="358" width="260" height="52" fill="#0d0b08" rx="4" stroke="#6d5734" stroke-width="1"/>
+  <g transform="translate(1000 369)"><path d="M12 2.6v18.8" fill="none" stroke="#8a6d3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 6.4h14.8" fill="none" stroke="#8a6d3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.6 6.4 3.2 13h6.8Z" fill="none" stroke="#8a6d3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.4 6.4 14 13h6.8Z" fill="none" stroke="#8a6d3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 21h6.8" fill="none" stroke="#8a6d3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1026" y="384" font-family="EB Garamond" font-size="16" fill="#efe3c8" font-weight="600">+1</text>
+  <text x="1026" y="398" font-family="Cinzel" font-size="7.5" fill="#b8a984" letter-spacing="1.2">STABILITY</text>
+  <rect x="1280" y="358" width="260" height="52" fill="#0d0b08" rx="4" stroke="#6d5734" stroke-width="1"/>
+  <g transform="translate(1290 369)"><path d="M12 2.8l2.9 5.9 6.5.95-4.7 4.6 1.1 6.45L12 17.65l-5.8 3.05 1.1-6.45-4.7-4.6 6.5-.95Z" fill="none" stroke="#8a6d3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="1316" y="384" font-family="EB Garamond" font-size="16" fill="#efe3c8" font-weight="600">3.190</text>
+  <text x="1316" y="398" font-family="Cinzel" font-size="7.5" fill="#b8a984" letter-spacing="1.2">PRESTIGE</text>
+  <circle cx="1502" cy="374" r="8" fill="rgba(111,143,82,0.22)"/>
+  <g transform="translate(1498 370)"><path d="M12 6.6 20 16H4Z" fill="#c9e0b0"/></g>
+  <text x="1502" y="396" font-family="EB Garamond" font-size="9" fill="#c9e0b0" text-anchor="middle">+72</text>
+  <text x="120" y="446" font-family="Cinzel" font-size="9" fill="#b8a984" letter-spacing="1.6">METERS · WITH THE 80% THRESHOLD TICK</text>
+  <text x="120" y="470" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.4">PROSPERITY</text>
+  <rect x="120" y="476" width="280" height="10" fill="#0a0806" rx="5" stroke="#ffffff" stroke-width="1" opacity="0.9"/>
+  <rect x="120" y="476" width="198.8" height="10" fill="#8aa05c" rx="5"/>
+  <line x1="344" y1="472" x2="344" y2="490" stroke="#f0d488" stroke-width="1" opacity="0.8"/>
+  <text x="410" y="486" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">640/900</text>
+  <text x="470" y="470" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.4">LOYALTY</text>
+  <rect x="470" y="476" width="280" height="10" fill="#0a0806" rx="5" stroke="#ffffff" stroke-width="1" opacity="0.9"/>
+  <rect x="470" y="476" width="218.4" height="10" fill="#8f6fc0" rx="5"/>
+  <line x1="694" y1="472" x2="694" y2="490" stroke="#f0d488" stroke-width="1" opacity="0.8"/>
+  <text x="760" y="486" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">78</text>
+  <text x="820" y="470" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.4">UNREST</text>
+  <rect x="820" y="476" width="280" height="10" fill="#0a0806" rx="5" stroke="#ffffff" stroke-width="1" opacity="0.9"/>
+  <rect x="820" y="476" width="33.6" height="10" fill="#c0603f" rx="5"/>
+  <line x1="1044" y1="472" x2="1044" y2="490" stroke="#f0d488" stroke-width="1" opacity="0.8"/>
+  <text x="1110" y="486" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">12</text>
+  <text x="1170" y="470" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.4">SIEGE</text>
+  <rect x="1170" y="476" width="280" height="10" fill="#0a0806" rx="5" stroke="#ffffff" stroke-width="1" opacity="0.9"/>
+  <rect x="1170" y="476" width="173.6" height="10" fill="#b8452f" rx="5"/>
+  <line x1="1394" y1="472" x2="1394" y2="490" stroke="#f0d488" stroke-width="1" opacity="0.8"/>
+  <text x="1460" y="486" font-family="EB Garamond" font-size="11" fill="#efe3c8" font-weight="600">62%</text>
+  <text x="120" y="536" font-family="Cinzel" font-size="9" fill="#b8a984" letter-spacing="1.6">SURFACE TIERS</text>
+  <rect x="120" y="546" width="430" height="132" fill="#0b0806" rx="7" opacity="0.55"/>
+  <rect x="120" y="546" width="430" height="132" fill="url(#lg0)" rx="7" stroke="#6d5734" stroke-width="1"/>
+  <rect x="120" y="546" width="430" height="132" fill="url(#gr1)" rx="7"/>
+  <circle cx="125" cy="551" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="545" cy="551" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="125" cy="673" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="545" cy="673" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <text x="140" y="574" font-family="Cinzel" font-size="10" fill="#f0d488" font-weight="600" letter-spacing="2">CHROME</text>
+  <text x="140" y="594" font-family="EB Garamond" font-size="11.5" fill="#b8a984">Permanent furniture: HUD bars, minimap, drawer frame.</text>
+  <text x="140" y="614" font-family="EB Garamond" font-size="11.5" fill="#7d735c" font-style="italic">One hairline, low shadow, no inner rule.</text>
+  <rect x="590" y="546" width="430" height="132" fill="#0b0806" rx="7" opacity="0.55"/>
+  <rect x="590" y="546" width="430" height="132" fill="url(#lg2)" rx="7" stroke="#6d5734" stroke-width="1"/>
+  <rect x="590" y="546" width="430" height="132" fill="url(#gr3)" rx="7"/>
+  <rect x="593" y="549" width="424" height="126" fill="none" rx="5" stroke="#d9b84a" stroke-width="1" opacity="0.22"/>
+  <circle cx="595" cy="551" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1015" cy="551" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="595" cy="673" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1015" cy="673" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <text x="610" y="574" font-family="Cinzel" font-size="10" fill="#f0d488" font-weight="600" letter-spacing="2">CARD</text>
+  <text x="610" y="594" font-family="EB Garamond" font-size="11.5" fill="#b8a984">Content that is created and destroyed: rows, unit cards.</text>
+  <text x="610" y="614" font-family="EB Garamond" font-size="11.5" fill="#7d735c" font-style="italic">Inner gold rule, hover glow, 5 px radius.</text>
+  <rect x="1060" y="546" width="460" height="132" fill="#0b0806" rx="7" opacity="0.55"/>
+  <rect x="1060" y="546" width="460" height="132" fill="url(#lg4)" rx="7" stroke="var-brass" stroke-width="1"/>
+  <rect x="1060" y="546" width="460" height="132" fill="url(#gr5)" rx="7"/>
+  <rect x="1063" y="549" width="454" height="126" fill="none" rx="5" stroke="#d9b84a" stroke-width="1" opacity="0.22"/>
+  <circle cx="1065" cy="551" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1515" cy="551" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1065" cy="673" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1515" cy="673" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <text x="1080" y="574" font-family="Cinzel" font-size="10" fill="#f0d488" font-weight="600" letter-spacing="2">DIALOG</text>
+  <text x="1080" y="594" font-family="EB Garamond" font-size="11.5" fill="#b8a984">One at a time, over a blurred veil, with a title rail.</text>
+  <text x="1080" y="614" font-family="EB Garamond" font-size="11.5" fill="#7d735c" font-style="italic">Deepest shadow, filigree corners, footer rule.</text>
+  <text x="120" y="714" font-family="Cinzel" font-size="9" fill="#b8a984" letter-spacing="1.6">ACCESSIBILITY</text>
+  <rect x="120" y="724" width="1400" height="150" fill="#0b0806" rx="7" opacity="0.55"/>
+  <rect x="120" y="724" width="1400" height="150" fill="url(#lg6)" rx="7" stroke="#6d5734" stroke-width="1"/>
+  <rect x="120" y="724" width="1400" height="150" fill="url(#gr7)" rx="7"/>
+  <rect x="123" y="727" width="1394" height="144" fill="none" rx="5" stroke="#d9b84a" stroke-width="1" opacity="0.22"/>
+  <circle cx="125" cy="729" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1515" cy="729" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="125" cy="869" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1515" cy="869" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <g transform="translate(140 742)"><path d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.45L12 17.45l-5.8 3.05 1.1-6.45-4.7-4.6 6.5-.95Z" fill="none" stroke="#d9b84a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="170" y="755" font-family="Cinzel" font-size="9" fill="#f0d488" font-weight="600" letter-spacing="1.4">COLOUR IS NEVER ALONE</text>
+  <text x="170" y="770" font-family="EB Garamond" font-size="10.5" fill="#b8a984">Every bad/warn/good state also carries a glyph and a word, so deuteranopia and monochrome both survive.</text>
+  <g transform="translate(840 742)"><path d="M12 3.4 2.8 8.2 12 13l9.2-4.8Z" fill="none" stroke="#d9b84a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.2 10.6v5.2c0 1.8 2.6 3.2 5.8 3.2s5.8-1.4 5.8-3.2v-5.2" fill="none" stroke="#d9b84a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M21.2 8.2v6" fill="none" stroke="#d9b84a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="870" y="755" font-family="Cinzel" font-size="9" fill="#f0d488" font-weight="600" letter-spacing="1.4">TABULAR NUMERALS</text>
+  <text x="870" y="770" font-family="EB Garamond" font-size="10.5" fill="#b8a984">Counts share a column width; the treasury and the army total can be compared at a glance.</text>
+  <g transform="translate(140 804)"><circle cx="12" cy="17.2" r="0.95" fill="none" stroke="#d9b84a" stroke-width="1.5"/><path d="M12 3.2 21.4 20H2.6Z" fill="none" stroke="#d9b84a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 9.4v4.8" fill="none" stroke="#d9b84a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="170" y="817" font-family="Cinzel" font-size="9" fill="#f0d488" font-weight="600" letter-spacing="1.4">REDUCED MOTION</text>
+  <text x="170" y="832" font-family="EB Garamond" font-size="10.5" fill="#b8a984">prefers-reduced-motion drops every transition to 0.001 ms; the interface still reads.</text>
+  <g transform="translate(840 804)"><path d="M12 2.6 4.4 5.6v7.1c0 4.4 3.2 7.5 7.6 8.7 4.4-1.2 7.6-4.3 7.6-8.7V5.6Z" fill="none" stroke="#d9b84a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="870" y="817" font-family="Cinzel" font-size="9" fill="#f0d488" font-weight="600" letter-spacing="1.4">CONTRAST &amp; FORCED COLOURS</text>
+  <text x="870" y="832" font-family="EB Garamond" font-size="10.5" fill="#b8a984">prefers-contrast and forced-colors both fall back to opaque rules and pure text.</text>
+</svg>

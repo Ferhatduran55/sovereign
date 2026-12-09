@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16303c"/><stop offset="1" stop-color="#0a1418"/></linearGradient><linearGradient id="land" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d4a30"/><stop offset="0.5" stop-color="#4a5636"/><stop offset="1" stop-color="#2c3826"/></linearGradient><linearGradient id="lg2" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#332a1c"/><stop offset="0.55" stop-color="#2b2318"/><stop offset="1" stop-color="#1b1610"/></linearGradient><pattern id="gr3" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(94)">
+    <line x1="0" y1="0" x2="0" y2="4" stroke="#ffffff" stroke-width="1" opacity="0.02"/></pattern><linearGradient id="lg4" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#332a1c"/><stop offset="0.55" stop-color="#2b2318"/><stop offset="1" stop-color="#1b1610"/></linearGradient><pattern id="gr5" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(94)">
+    <line x1="0" y1="0" x2="0" y2="4" stroke="#ffffff" stroke-width="1" opacity="0.02"/></pattern><linearGradient id="lg6" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#332a1c"/><stop offset="0.55" stop-color="#2b2318"/><stop offset="1" stop-color="#1b1610"/></linearGradient><pattern id="gr7" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(94)">
+    <line x1="0" y1="0" x2="0" y2="4" stroke="#ffffff" stroke-width="1" opacity="0.02"/></pattern></defs>
+  <rect width="1600" height="900" fill="#0c0a07"/>
+  <rect x="0" y="0" width="1600" height="900" fill="url(#sky)"/>
+  <path d="M0 900 L0 300 C120 250 210 330 330 290 C440 254 520 330 640 300 C760 268 860 340 980 305 C1100 272 1200 345 1320 310 C1440 276 1520 330 1600 300 L1600 900 Z" fill="url(#land)"/>
+  <path d="M0 300 C120 250 210 330 330 290 C440 254 520 330 640 300" fill="none" stroke="#7d8a5c" stroke-width="1.4" opacity="0.55"/>
+  <text x="24" y="34" font-family="Cinzel" font-size="19" fill="#f0d488" font-weight="600" letter-spacing="1.2">PROJECT SOVEREIGN</text>
+  <text x="24" y="52" font-family="Cinzel" font-size="10.5" fill="#b8a984" letter-spacing="1.6">design plate 04 — main menu and the new-game wizard (1600×900)</text>
+  <rect x="0" y="0" width="1600" height="900" fill="#060a0e" opacity="0.55"/>
+  <rect x="520" y="120" width="560" height="660" fill="#0b0806" rx="7" opacity="0.55"/>
+  <rect x="520" y="120" width="560" height="660" fill="url(#lg2)" rx="7" stroke="var-brass" stroke-width="1"/>
+  <rect x="520" y="120" width="560" height="660" fill="url(#gr3)" rx="7"/>
+  <rect x="523" y="123" width="554" height="654" fill="none" rx="5" stroke="#d9b84a" stroke-width="1" opacity="0.22"/>
+  <circle cx="525" cy="125" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1075" cy="125" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="525" cy="775" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1075" cy="775" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="800" cy="212" r="46" fill="#1b1610" stroke="#d9b84a" stroke-width="2"/>
+  <circle cx="800" cy="212" r="38" fill="none" stroke="#f0d488" stroke-width="0.7" opacity="0.55"/>
+  <g transform="translate(780 192)"><path d="M3.4 18.6h17.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 7.2l3.2 5 4.2-7 4.2 7 3.2-5" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.2 18.6l-1-9.4 4.4 3.4L12 3.8l3.4 8.8 4.4-3.4-1 9.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="800" y="292" font-family="Cinzel" font-size="27" fill="#f0d488" font-weight="600" text-anchor="middle" letter-spacing="4">PROJECT SOVEREIGN</text>
+  <text x="800" y="312" font-family="Cinzel" font-size="8.5" fill="#b8a984" text-anchor="middle" letter-spacing="2.4">A GRAND STRATEGY OF THE EARLY MODERN WORLD</text>
+  <rect x="590" y="350" width="420" height="42" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="590" y="350" width="420" height="42" fill="#b98d2d" rx="5" stroke="#e8c765" stroke-width="1" opacity="1"/>
+  <rect x="591" y="351" width="418" height="18.9" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="800" y="375.5" font-family="EB Garamond" font-size="12.5" fill="#fff7dc" font-weight="600" text-anchor="middle" opacity="1">New Game</text>
+  <rect x="590" y="402" width="420" height="42" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="590" y="402" width="420" height="42" fill="#40331f" rx="5" stroke="#8f7444" stroke-width="1" opacity="0.42"/>
+  <rect x="591" y="403" width="418" height="18.9" fill="#ffffff" rx="4" opacity="0.02"/>
+  <text x="800" y="427.5" font-family="EB Garamond" font-size="12.5" fill="#efe3c8" font-weight="600" text-anchor="middle" opacity="0.6">Continue</text>
+  <rect x="590" y="454" width="420" height="42" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="590" y="454" width="420" height="42" fill="#40331f" rx="5" stroke="#8f7444" stroke-width="1" opacity="1"/>
+  <rect x="591" y="455" width="418" height="18.9" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="800" y="479.5" font-family="EB Garamond" font-size="12.5" fill="#efe3c8" font-weight="600" text-anchor="middle" opacity="1">Load Game</text>
+  <rect x="590" y="506" width="420" height="42" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="590" y="506" width="420" height="42" fill="#40331f" rx="5" stroke="#8f7444" stroke-width="1" opacity="1"/>
+  <rect x="591" y="507" width="418" height="18.9" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="800" y="531.5" font-family="EB Garamond" font-size="12.5" fill="#efe3c8" font-weight="600" text-anchor="middle" opacity="1">Settings</text>
+  <rect x="590" y="558" width="420" height="42" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="590" y="558" width="420" height="42" fill="#40331f" rx="5" stroke="#8f7444" stroke-width="1" opacity="1"/>
+  <rect x="591" y="559" width="418" height="18.9" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="800" y="583.5" font-family="EB Garamond" font-size="12.5" fill="#efe3c8" font-weight="600" text-anchor="middle" opacity="1">How to Play</text>
+  <line x1="620" y1="626" x2="792" y2="626" stroke="#a8895a" stroke-width="1" opacity="0.6"/>
+  <line x1="808" y1="626" x2="980" y2="626" stroke="#a8895a" stroke-width="1" opacity="0.6"/>
+  <path d="M796 626 L800 622 L804 626 L800 630 Z" fill="#d9b84a" opacity="0.85"/>
+  <text x="800" y="656" font-family="Cinzel" font-size="8" fill="#7d735c" text-anchor="middle" letter-spacing="2">v0.9  ·  BUILT WITH THREE.JS</text>
+  <text x="800" y="674" font-family="Cinzel" font-size="8" fill="#7d735c" text-anchor="middle" letter-spacing="2">DESIGN PLATE 04</text>
+  <rect x="60" y="90" width="420" height="760" fill="#0b0806" rx="7" opacity="0.55"/>
+  <rect x="60" y="90" width="420" height="760" fill="url(#lg4)" rx="7" stroke="var-brass" stroke-width="1"/>
+  <rect x="60" y="90" width="420" height="760" fill="url(#gr5)" rx="7"/>
+  <rect x="63" y="93" width="414" height="754" fill="none" rx="5" stroke="#d9b84a" stroke-width="1" opacity="0.22"/>
+  <circle cx="65" cy="95" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="475" cy="95" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="65" cy="845" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="475" cy="845" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <text x="84" y="122" font-family="Cinzel" font-size="17" fill="#f0d488" font-weight="600" letter-spacing="1.6">NEW GAME</text>
+  <text x="84" y="140" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.8">HERALDRY &amp; REALM</text>
+  <line x1="84" y1="150" x2="456" y2="150" stroke="rgba(168,137,90,0.4)" stroke-width="1"/>
+  <rect x="84" y="164" width="120" height="84" rx="4" fill="#8f3a2f" stroke="#d9b84a" stroke-width="1.5"/>
+  <path d="M84 164h120v20l-60 22-60-22Z" fill="#f0d488" opacity="0.9"/>
+  <g transform="translate(124 190)"><circle cx="12" cy="12" r="8.6" fill="none" stroke="#fff4d6" stroke-width="1.5"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="#fff4d6" stroke-width="1.5"/><path d="M12 6.2l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6Z" fill="none" stroke="#fff4d6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="216" y="180" font-family="Cinzel" font-size="15" fill="#f0d488" font-weight="600">Kingdom of Rûm</text>
+  <text x="216" y="196" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.4">House of Selçuk</text>
+  <text x="216" y="216" font-family="EB Garamond" font-size="12" fill="#efe3c8" font-style="italic">Alp Arslan, 34</text>
+  <rect x="216" y="226" width="120" height="22" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="216" y="226" width="120" height="22" fill="#40331f" rx="5" stroke="#8f7444" stroke-width="1" opacity="1"/>
+  <rect x="217" y="227" width="118" height="9.9" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="276" y="241.5" font-family="EB Garamond" font-size="12.5" fill="#efe3c8" font-weight="600" text-anchor="middle" opacity="1">Roll Name</text>
+  <text x="84" y="274" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.4">PRIMARY COLOUR</text>
+  <circle cx="94" cy="296" r="12" fill="#8f3a2f" stroke="#fff" stroke-width="2"/>
+  <circle cx="128" cy="296" r="12" fill="#2f4f73" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <circle cx="162" cy="296" r="12" fill="#5d7a46" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <circle cx="196" cy="296" r="12" fill="#8a6d3b" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <circle cx="230" cy="296" r="12" fill="#5c3c6e" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <circle cx="264" cy="296" r="12" fill="#1f6f76" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <circle cx="298" cy="296" r="12" fill="#a8895a" stroke="rgba(0,0,0,0.5)" stroke-width="1"/>
+  <text x="84" y="336" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.4">EMBLEM</text>
+  <rect x="84" y="346" width="34" height="34" fill="rgba(0,0,0,0.25)" rx="4" stroke="#d9b84a" stroke-width="1"/>
+  <g transform="translate(93 355)"><path d="M3.4 18.6h17.2" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 7.2l3.2 5 4.2-7 4.2 7 3.2-5" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.2 18.6l-1-9.4 4.4 3.4L12 3.8l3.4 8.8 4.4-3.4-1 9.4" fill="none" stroke="#f0d488" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <rect x="124" y="346" width="34" height="34" fill="rgba(0,0,0,0.25)" rx="4" stroke="rgba(168,137,90,0.5)" stroke-width="1"/>
+  <g transform="translate(133 355)"><path d="M20.4 3.6 10.6 13.4" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.2 3.6h6.2v6.2" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 11.4l4 4" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 13.6 3.6 16.4l4 4 2.8-2.8" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.4 17.6l-2.4 2.4" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <rect x="164" y="346" width="34" height="34" fill="rgba(0,0,0,0.25)" rx="4" stroke="rgba(168,137,90,0.5)" stroke-width="1"/>
+  <g transform="translate(173 355)"><path d="M4.4 13.4h15.2l-2.1 5.4a2 2 0 0 1-1.9 1.3H8.4a2 2 0 0 1-1.9-1.3Z" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 3v10.4" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 5.6 6.8 11" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 5.6 17.2 11" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <rect x="204" y="346" width="34" height="34" fill="rgba(0,0,0,0.25)" rx="4" stroke="rgba(168,137,90,0.5)" stroke-width="1"/>
+  <g transform="translate(213 355)"><circle cx="12" cy="12" r="8.6" fill="none" stroke="#b8a984" stroke-width="1.5"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="#b8a984" stroke-width="1.5"/><path d="M12 6.2l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6Z" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <rect x="244" y="346" width="34" height="34" fill="rgba(0,0,0,0.25)" rx="4" stroke="rgba(168,137,90,0.5)" stroke-width="1"/>
+  <g transform="translate(253 355)"><path d="M4 20V9.4h16V20" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 20h16" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.6 9.4 12 3.4l9.4 6" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 20v-5.6h6.8V20" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 6.2v1" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <rect x="284" y="346" width="34" height="34" fill="rgba(0,0,0,0.25)" rx="4" stroke="rgba(168,137,90,0.5)" stroke-width="1"/>
+  <g transform="translate(293 355)"><path d="M4 20V8.4h3.2V5.6h2.4v2.8h4.8V5.6h2.4v2.8H20V20" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 20h16" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.6 20v-5.2h4.8V20" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <rect x="324" y="346" width="34" height="34" fill="rgba(0,0,0,0.25)" rx="4" stroke="rgba(168,137,90,0.5)" stroke-width="1"/>
+  <g transform="translate(333 355)"><path d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.45L12 17.45l-5.8 3.05 1.1-6.45-4.7-4.6 6.5-.95Z" fill="none" stroke="#b8a984" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <line x1="84" y1="400" x2="456" y2="400" stroke="rgba(168,137,90,0.4)" stroke-width="1"/>
+  <text x="84" y="424" font-family="Cinzel" font-size="9.5" fill="#8a6d3b" letter-spacing="1.8">WORLD</text>
+  <text x="84" y="448" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.3">SEED</text>
+  <rect x="84" y="454" width="240" height="22" fill="rgba(0,0,0,0.4)" rx="3" stroke="rgba(168,137,90,0.55)" stroke-width="1"/>
+  <text x="94" y="469" font-family="EB Garamond" font-size="12" fill="#efe3c8">123456</text>
+  <text x="84" y="488" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.3">WORLD TYPE</text>
+  <rect x="84" y="494" width="240" height="22" fill="rgba(0,0,0,0.4)" rx="3" stroke="rgba(168,137,90,0.55)" stroke-width="1"/>
+  <text x="94" y="509" font-family="EB Garamond" font-size="12" fill="#efe3c8">Continents</text>
+  <text x="84" y="528" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.3">PROVINCES</text>
+  <rect x="84" y="534" width="240" height="22" fill="rgba(0,0,0,0.4)" rx="3" stroke="rgba(168,137,90,0.55)" stroke-width="1"/>
+  <text x="94" y="549" font-family="EB Garamond" font-size="12" fill="#efe3c8">90</text>
+  <text x="84" y="568" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.3">RIVALS</text>
+  <rect x="84" y="574" width="240" height="22" fill="rgba(0,0,0,0.4)" rx="3" stroke="rgba(168,137,90,0.55)" stroke-width="1"/>
+  <text x="94" y="589" font-family="EB Garamond" font-size="12" fill="#efe3c8">4</text>
+  <text x="84" y="618" font-family="Cinzel" font-size="8.5" fill="#b8a984" letter-spacing="1.3">WATER RATIO</text>
+  <line x1="84" y1="634" x2="324" y2="634" stroke="#3a3126" stroke-width="4"/>
+  <line x1="84" y1="634" x2="232" y2="634" stroke="#d9b84a" stroke-width="4"/>
+  <circle cx="232" cy="634" r="7" fill="#2b2318" stroke="#d9b84a" stroke-width="2"/>
+  <text x="336" y="638" font-family="EB Garamond" font-size="11" fill="#f0d488">55%</text>
+  <line x1="84" y1="668" x2="262" y2="668" stroke="#a8895a" stroke-width="1" opacity="0.6"/>
+  <line x1="278" y1="668" x2="456" y2="668" stroke="#a8895a" stroke-width="1" opacity="0.6"/>
+  <path d="M266 668 L270 664 L274 668 L270 672 Z" fill="#d9b84a" opacity="0.85"/>
+  <rect x="84" y="688" width="176" height="38" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="84" y="688" width="176" height="38" fill="#40331f" rx="5" stroke="#8f7444" stroke-width="1" opacity="1"/>
+  <rect x="85" y="689" width="174" height="17.1" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="172" y="711.5" font-family="EB Garamond" font-size="12.5" fill="#efe3c8" font-weight="600" text-anchor="middle" opacity="1">Back</text>
+  <rect x="272" y="688" width="184" height="38" fill="#0d0a07" rx="5" opacity="0.5"/>
+  <rect x="272" y="688" width="184" height="38" fill="#b98d2d" rx="5" stroke="#e8c765" stroke-width="1" opacity="1"/>
+  <rect x="273" y="689" width="182" height="17.1" fill="#ffffff" rx="4" opacity="0.07"/>
+  <text x="364" y="711.5" font-family="EB Garamond" font-size="12.5" fill="#fff7dc" font-weight="600" text-anchor="middle" opacity="1">Begin Reign</text>
+  <rect x="640" y="800" width="900" height="70" fill="#0b0806" rx="5" opacity="0.55"/>
+  <rect x="640" y="800" width="900" height="70" fill="url(#lg6)" rx="5" stroke="#6d5734" stroke-width="1"/>
+  <rect x="640" y="800" width="900" height="70" fill="url(#gr7)" rx="5"/>
+  <circle cx="645" cy="805" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1535" cy="805" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="645" cy="865" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <circle cx="1535" cy="865" r="1.4" fill="#f0d488" opacity="0.75"/>
+  <rect x="654" y="812" width="206" height="46" fill="rgba(217,184,74,0.15)" rx="4" stroke="#d9b84a" stroke-width="1"/>
+  <text x="664" y="830" font-family="Cinzel" font-size="11" fill="#f0d488" font-weight="600">ANATOLIAN</text>
+  <text x="664" y="846" font-family="EB Garamond" font-size="9.5" fill="#b8a984">Horse archers, tolerant courts</text>
+  <rect x="872" y="812" width="206" height="46" fill="rgba(0,0,0,0.25)" rx="4" stroke="rgba(168,137,90,0.45)" stroke-width="1"/>
+  <text x="882" y="830" font-family="Cinzel" font-size="11" fill="#d9b84a" font-weight="600">BALKAN</text>
+  <text x="882" y="846" font-family="EB Garamond" font-size="9.5" fill="#b8a984">Heavy infantry, strong forts</text>
+  <rect x="1090" y="812" width="206" height="46" fill="rgba(0,0,0,0.25)" rx="4" stroke="rgba(168,137,90,0.45)" stroke-width="1"/>
+  <text x="1100" y="830" font-family="Cinzel" font-size="11" fill="#d9b84a" font-weight="600">LEVANTINE</text>
+  <text x="1100" y="846" font-family="EB Garamond" font-size="9.5" fill="#b8a984">Sea trade, rich cities</text>
+  <rect x="1308" y="812" width="206" height="46" fill="rgba(0,0,0,0.25)" rx="4" stroke="rgba(168,137,90,0.45)" stroke-width="1"/>
+  <text x="1318" y="830" font-family="Cinzel" font-size="11" fill="#d9b84a" font-weight="600">STEPPE</text>
+  <text x="1318" y="846" font-family="EB Garamond" font-size="9.5" fill="#b8a984">Mobility, raid economy</text>
+</svg>
