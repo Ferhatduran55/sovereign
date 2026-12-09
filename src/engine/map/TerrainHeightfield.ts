@@ -1,6 +1,6 @@
 /**
  * Shared deterministic continuous heightfield sampler.
- * Used by BOTH the SimWorker (movement, pathing, settlement placement) and SceneManager (ground clamping).
+ * Used by BOTH the simulation worker (movement, pathing, settlement placement) and SceneManager (ground clamping).
  */
 import { HF_N, SEA_LEVEL, WORLD_SIZE } from '../../shared/types/world';
 import type { Biome, HeightfieldData } from '../../shared/types/world';

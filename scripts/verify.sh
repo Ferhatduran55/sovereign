@@ -80,6 +80,7 @@ if [ "$FAST" -eq 0 ]; then
   run "victoryprobe (win conditions)" run_ts scripts/victoryprobe.ts
   run "armyprobe (sizes/siege math)" run_ts scripts/armyprobe.ts
   run "migrateprobe (save upgrades)" run_ts scripts/migrateprobe.ts
+  run "battleresumeprobe (mid-battle save/resume)" run_ts scripts/battleresumeprobe.ts
   run "hotkeyprobe (input contract)" run_ts scripts/hotkeyprobe.ts
   TAIL_LINES=4 run "selectionprobe (click rules)" run_ts scripts/selectionprobe.ts
   TAIL_LINES=4 run "uistateprobe (ui store)" run_ts scripts/uistateprobe.ts

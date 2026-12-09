@@ -31,6 +31,6 @@ A shortened MADR. File name: `NNNN-short-title.md` (zero-padded, 4 digits).
 | [0001](0001-ui-reactivity-model.md) | UI reactivity model: imperative controller + `ui/state` diff subscription, React for new panels | Accepted |
 | [0002](0002-shared-types-direction.md) | The `shared/` layer and cutting the reverse `types → engine` dependency | Accepted |
 | [0003](0003-data-vs-balance-split.md) | The split between `data/` (definition) and `engine/content/balance/` (balance) | Accepted |
-| [0004](0004-system-registry.md) | The system registration mechanism and the fixed call order | Accepted |
+| [0004](0004-system-registry.md) | Ordered simulation systems and the fixed call order | Accepted |
 | [0005](0005-determinism-contract.md) | The determinism contract and the mandatory verification gate | Accepted |
 | [0006](0006-assets-are-repo-files.md) | Assets are repository files; no runtime generation | Accepted |

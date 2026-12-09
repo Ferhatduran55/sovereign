@@ -8,8 +8,8 @@ import type { SaveGame } from '../types/protocol';
 
 /** Oldest format we can still open. */
 export const MIN_SUPPORTED_VERSION = 3;
-/** Current format (mirrors `WORLD_VERSION` in the engine). */
-export const CURRENT_SAVE_VERSION = 8;
+/** Current format; the engine's `WORLD_VERSION` aliases this shared constant. */
+export const CURRENT_SAVE_VERSION = 9;
 
 type MutableSave = SaveGame & { world: Record<string, unknown> & SaveGame['world'] };
 
@@ -101,12 +101,40 @@ function migrateV7toV8(save: MutableSave): void {
   }
 }
 
+/**
+ * v8 -> v9: a battle's opening organization determines whether a defeated army is already shattered.
+ * New saves persist that baseline by army id. A v8 save cannot recover the true opening value, so
+ * use each participating army's current organization as the least-surprising legacy fallback.
+ */
+function migrateV8toV9(save: MutableSave): void {
+  const world = save.world as MutableSave['world'] & {
+    armies?: { id?: number; battle?: number; organization?: number }[];
+    battleStartOrg?: Record<string, number>;
+  };
+  const openingOrg = world.battleStartOrg && typeof world.battleStartOrg === 'object' && !Array.isArray(world.battleStartOrg)
+    ? world.battleStartOrg
+    : {};
+  for (const army of world.armies ?? []) {
+    if (
+      !army || typeof army.id !== 'number' || !Number.isFinite(army.id) ||
+      typeof army.battle !== 'number' || army.battle < 0 ||
+      typeof army.organization !== 'number' || !Number.isFinite(army.organization)
+    ) continue;
+    const key = String(army.id);
+    if (typeof openingOrg[key] !== 'number' || !Number.isFinite(openingOrg[key])) {
+      openingOrg[key] = Math.max(0, Math.min(1, army.organization));
+    }
+  }
+  world.battleStartOrg = openingOrg;
+}
+
 const STEPS: { from: number; to: number; apply: (s: MutableSave) => void }[] = [
   { from: 3, to: 4, apply: migrateV3toV4 },
   { from: 4, to: 5, apply: migrateV4toV5 },
   { from: 5, to: 6, apply: migrateV5toV6 },
   { from: 6, to: 7, apply: migrateV6toV7 },
   { from: 7, to: 8, apply: migrateV7toV8 },
+  { from: 8, to: 9, apply: migrateV8toV9 },
 ];
 
 export interface MigrationResult {

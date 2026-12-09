@@ -15,6 +15,7 @@
     "determinism": "tsx scripts/determinism.ts",
     "reloadprobe": "tsx scripts/reloadprobe.ts",
     "migrateprobe": "tsx scripts/migrateprobe.ts",
+    "battleresumeprobe": "tsx scripts/battleresumeprobe.ts",
     "hotkeyprobe": "tsx scripts/hotkeyprobe.ts",
     "verify": "bash scripts/verify.sh",
     "bootcheck": "bash -c \"for m in ok null throw stall; do npx tsx scripts/smoke/boot.ts $m || exit 1; done\"",

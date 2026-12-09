@@ -17,31 +17,45 @@ Consequences:
 2. **Save/load loss**: an open Council saved and reloaded was lost (the player lost their choice).
 3. Leak: AI sessions were never removed from `sessions` (there was a cap of 20, but they still piled up).
 
-`CombatResolver.startOrg` (battle opening formation, a temporary value inside a battle only) was
-deliberately left at module scope: beaten enemy entries are cleaned up with `delete` and the value is
-rewritten at the start of each battle → it cannot produce a difference between processes.
+`CombatResolver.startOrg` (the opening organization used to decide whether a defeat is a shattered
+overrun) was initially left at module scope because entries are cleaned up when a battle ends and
+rewritten when another begins. That rationale was incomplete: a save made mid-battle and loaded in a
+fresh worker loses the baseline. This was the remaining Phase 2.8 item at the original checkpoint; it
+was closed on 2026-12-09 as documented below.
 
 ## Change
 
 | What | Before | After |
 |---|---|---|
 | Council sessions | module `Map` | `world.councils: Record<number, CouncilSession>` |
-| `WORLD_VERSION` | 3 | **4** |
-| Old saves | **rejected** when `version` did not match | **upgraded** via `migrateSave()` |
-| Migration | none | `shared/save/migrate.ts` — pure, DOM-free, step by step (`v3 → v4`) |
-| Verification | — | `scripts/migrateprobe.ts` (step 9 of the gate) |
+| Battle opening organization | module `Map` (`startOrg`) | `world.battleStartOrg: Record<number, number>` |
+| Save format | v3 at initial council migration | v4 at that checkpoint; **v9 currently** |
+| Old saves | rejected when `version` did not match | upgraded via `migrateSave()` |
+| Migration | none | pure, DOM-free, stepwise chain (`v3 → v9`, including v8 → v9) |
+| Verification | initial `migrateprobe` | migration assertions plus fresh-process `battleresumeprobe` in `verify` |
 
-`migrateprobe` proves: v3 → v4 is applied, `councils` is created, it is **idempotent** (no steps on a
-second pass), a current save passes through untouched, a save from the future is rejected, and a very
-old save is rejected.
+`migrateprobe` now proves the full v3 → v9 chain, council initialization, active-battle baseline
+backfill, idle-army exclusion, idempotence, current-save pass-through, future-version rejection,
+held-tax preservation and older-version rejection. `reloadprobe` wraps raw-world dumps as a save and
+routes them through the same production migration chain the worker uses.
 
-`reloadprobe` also puts pre-v4 dumps (no `councils` in the save) through the same path.
+## Initial council-migration result — 2026-12-08
 
-## Result
+- The initial `npm run verify` had **9 steps**: tsc → build → arch → determinism → simcheck → simprobe →
+  victoryprobe → armyprobe → migrateprobe. All PASS (227 s).
+- Initial determinism hash: `8934e1aaf4b34e4b` (Council state became part of the world; repeat runs still
+  matched).
+- Initial `reloadprobe`: two processes produced the same continuation hash (`032bc74f524001a6`).
 
-- `npm run verify` is now **9 steps**: tsc → build → arch → determinism → simcheck → simprobe →
-  victoryprobe → armyprobe → **migrateprobe**. All PASS (227 s).
-- Determinism: `8934e1aaf4b34e4b` (different from the previous hash because Council state is now part of
-  the world — an expected behaviour change, `run1 == run2` preserved).
-- `reloadprobe`: after `--write`, two separate processes produce the same continuation hash
-  (`032bc74f524001a6`).
+## Phase 2.8 closeout — 2026-12-09
+
+- `CombatResolver` records opening organization in `world.battleStartOrg` both on battle start and when
+  a reinforcement group joins. It clears entries on battle resolution, rout/overrun and army removal.
+- Save format v9 adds the serialized registry. The v8 → v9 migration backfills active armies from their
+  current organization (the true opening value is absent in v8) and leaves idle armies out.
+- `battleresumeprobe` creates an active battle and joins a low-org attached reinforcement, saves before
+  the deciding round, then compares uninterrupted and fresh-process continuation. Hashes match; the
+  reinforcement is eliminated as shattered; all entries are cleaned up.
+- Latest full `npm run verify`: **PASS, all 23 steps**. Five-year determinism hashes are
+  `87c865124623331f` (repeat) and `ce97b61b338b3a0d` (alternate seed). Build: 2,952.82 kB
+  (975.23 kB gzip).

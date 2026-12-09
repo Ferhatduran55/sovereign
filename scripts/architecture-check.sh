@@ -27,13 +27,13 @@ for dir in src/engine/sim src/engine/combat src/engine/map src/engine/bridge; do
 done
 
 # ---------------------------------------------------------------- determinism API bans
-for dir in src/engine/sim src/engine/combat src/engine/map; do
+for dir in src/engine/sim src/engine/combat src/engine/map src/engine/bridge; do
   [ -d "$dir" ] || continue
   hits=$(grep -rn "Math\.random(\|new Date(\|crypto\." "$dir" --include=*.ts 2>/dev/null || true)
   [ -n "$hits" ] && viol "determinism" "$dir" "$hits (use SimContext.rng / world.tick)"
 done
-# Date.now()/performance.now() allowed only in save metadata (ADR-0005 allowlist).
-hits=$(grep -rn "Date\.now()\|performance\.now()" src/engine/sim src/engine/combat src/engine/map --include=*.ts 2>/dev/null | grep -v "SimWorker.ts" || true)
+# Date.now()/performance.now() are allowed only for savedAt metadata (ADR-0005 allowlist).
+hits=$(grep -rn "Date\.now()\|performance\.now()" src/engine/sim src/engine/combat src/engine/map src/engine/bridge --include=*.ts 2>/dev/null | grep -v "savedAt: Date.now()" || true)
 [ -n "$hits" ] && viol "determinism-clock" "engine" "$hits"
 
 # ---------------------------------------------------------------- shared must not depend on engine
