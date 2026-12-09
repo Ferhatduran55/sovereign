@@ -33,8 +33,9 @@ export function appointGovernor(ctx: SimContext, realmId: number, provId: number
   const w = ctx.world;
   const r = w.realms[realmId];
   const p = w.provinces[provId];
-  if (!r || !p || p.owner !== realmId || p.governor >= 0 || r.gold < 50) return false;
-  r.gold -= 50;
+  const cost = E.baliffCost;
+  if (!r || !p || p.owner !== realmId || p.governor >= 0 || r.gold < cost) return false;
+  r.gold -= cost;
   const c = makeCharacter(w, ctx.rng, 'bailiff', r.culture);
   c.province = provId;
   p.governor = c.id;

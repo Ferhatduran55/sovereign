@@ -9,6 +9,7 @@ import { riskGridFor } from '../sim/CourierSystem';
 import { atWar, emit, isFriendly, makeCharacter, newId, seasonOf } from '../sim/WorldState';
 import type { SimContext } from '../sim/WorldState';
 import { applyPreset, armyPower, armySpeed, armyTotal, autoBalance, buildArmy, emptyOrder, makeSlots, recruitCost } from './ArmyTemplate';
+import { DOCTRINE_BALANCE } from '../content/balance/doctrine';
 
 export const BASE_SPEED = 17; // world units per day on open ground
 export const SUMMON_SPACING = 9;
@@ -408,7 +409,7 @@ export function tickArmies(ctx: SimContext): void {
     if (a.battle >= 0) continue;
     const realm = a.owner >= 0 ? w.realms[a.owner] : undefined;
     const fx = realm ? aggregateEdicts(realm.edicts) : null;
-    const speedBase = BASE_SPEED * armySpeed(a, realm ? realm.culture : 'feudal') * (fx ? 1 + fx.speedMul : 1) * w.sandbox.speedMul * (0.65 + 0.35 * a.organization) * (a.doctrine === 'forcedMarch' && a.doctrineUntil > w.tick ? 1.4 : 1);
+    const speedBase = BASE_SPEED * armySpeed(a, realm ? realm.culture : 'feudal') * (fx ? 1 + fx.speedMul : 1) * w.sandbox.speedMul * (0.65 + 0.35 * a.organization) * (a.doctrine === 'forcedMarch' && a.doctrineUntil > w.tick ? DOCTRINE_BALANCE.marchSpeedMul : 1);
     // assembly: attached armies trail in column behind the lead
     if (a.attachedTo >= 0) {
       const lead = findArmy(ctx, a.attachedTo);

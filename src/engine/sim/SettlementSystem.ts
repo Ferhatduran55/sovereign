@@ -5,10 +5,13 @@ import { clamp, lerp } from '../../shared/util/math';
 import { generateName } from '../../shared/util/names';
 import { emit } from './WorldState';
 import type { SimContext } from './WorldState';
+import { ECONOMY_BALANCE } from '../content/balance/economy';
 
-const MIGRATE_COST = 80;
-const ROAD_COST = 60;
-const BRIDGE_COST = 70;
+// The prices live in the balance file, not here: the UI captions quote them, and a price with two
+// homes is a price that will disagree with itself.
+const MIGRATE_COST = ECONOMY_BALANCE.migrateCost;
+const ROAD_COST = ECONOMY_BALANCE.roadCost;
+const BRIDGE_COST = ECONOMY_BALANCE.bridgeCost;
 
 function flowAngleAt(ctx: SimContext, x: number, z: number): number | null {
   const d = ctx.geo.hf.data;
