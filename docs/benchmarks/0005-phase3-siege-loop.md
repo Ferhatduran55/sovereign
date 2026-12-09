@@ -1,67 +1,67 @@
-# 0005 — Faz 3.3: kuşatma/savaş döngüsünü tamir et
+# 0005 — Phase 3.3: repair the siege/war cycle
 
-Tarih: 2026-12-08 · Kapsam: `engine/combat/ArmyManager.ts`, `engine/combat/CombatResolver.ts`,
+Date: 2026-12-08 · Scope: `engine/combat/ArmyManager.ts`, `engine/combat/CombatResolver.ts`,
 `engine/sim/AISystem.ts`, `engine/content/balance/{ai,siege}.ts`, `shared/types/entities.ts`
 
-## Baseline sorunu
+## Baseline problem
 
-60 yılda `ownerChanges = 0`, 665 kuşatma başlamış **6 tanesi** tamamlanmış. Yani fetih yok.
-Üç ayrı hata üst üste biniyordu:
+Over 60 years `ownerChanges = 0`, and of 665 sieges started only **6** completed. In other words: no
+conquest. Three separate bugs were stacked on top of each other:
 
-### 1. Kuşatma emri hiç tamamlanmıyordu (`ArmyManager.runOrder · besiege`)
+### 1. The siege order never completed (`ArmyManager.runOrder · besiege`)
 
-Emir "hedefe yürü" idi; hedef alındığında (özellikle `settlement: 'none'` sahipsiz vahşi
-vilayetlerde kontrol anında eline geçiyordu) emir temizlenmiyordu. Ordu ölümcül bir döngüde
-kare üstünde bekliyordu: **kuşatma emri verilen orduların %89'u hedefin 15 biriminde, kuşatma
-yok.** 30 yıl boyunca 172 bin örnek bu durumu gösterdi.
+The order meant "march to the target"; when the target was taken (especially on unowned wild provinces
+with `settlement: 'none'`, which flip control the moment you arrive) the order was never cleared. The
+army waited on the square in a fatal loop: **89% of armies given a siege order stood within 15 units of
+the target with no siege.** Over 30 years, 172 thousand samples showed this state.
 
-### 2. Kuşatma başlatma yarıçapı ordunun durabildiği yerle uyuşmuyordu
+### 2. The siege start radius did not match where an army can stop
 
-`startSieges` 16 birim istiyor, ordu ise hedefin 15 biriminde duruyor (tam sınırda kalıyordu).
-Ayrıca "26 birimde düşman ordusu varsa kuşatma başlamaz" kuralı, komşu vilayetten **geçen**
-her düşman ordusuyla kuşatmayı bloke ediyordu (muharebe ~8 birimde başlıyor).
+`startSieges` required 16 units, but the army stops 15 units from the target (it stayed exactly at the
+boundary). On top of that, the rule "no siege if an enemy army is within 26 units" blocked a siege for
+*any* enemy army **passing through** a neighbouring province (battles start at ~8 units).
 
-### 3. Kuşatma ilerlemesi sıfırlanıyordu
+### 3. Siege progress was reset
 
-Kuşatma ordusu bir an ayrıldığında (muharebe, ricat) kayıt siliniyor; tekrar başlayınca
-`progress` 0'dan başlıyordu. %99'da kaybedilen kuşatmalar bu yüzdendi. Ayrıca isyancı
-kuşatmaları `attacker = -1` olduğu için `attackerGone` sayılıyor, isyanlar hiç bastırılamıyordu.
+When a besieging army stepped away for a moment (battle, rout) the record was deleted; starting again
+began `progress` at 0. That is why sieges were lost at 99%. On top of that, rebel sieges had
+`attacker = -1`, were counted as `attackerGone`, and therefore could never be suppressed.
 
-## Değişiklik
+## Change
 
-| Ne | Önce | Sonra |
+| What | Before | After |
 |---|---|---|
-| `besiege` emri tamamlanma | yok | hedef bizimse / vahşiyi işgal ettiysek / müttefik tutuyorsa emir `none`'a döner (isyancı vilayeti asla bırakılmaz) |
-| `siegeProximity` | 16 | 16 (yeni ad) |
-| `orderedSiegeRadius` | — | 30 — açıkça kuşatma emri alan ordu daha uzaktan başlayabilir |
+| `besiege` order completion | none | if the target is ours / we occupied the wild / an ally holds it, the order becomes `none` (a rebel province is never abandoned) |
+| `siegeProximity` | 16 | 16 (new name) |
+| `orderedSiegeRadius` | — | 30 — an army explicitly ordered to besiege may start from further out |
 | `enemyLiftRadius` | 26 | **12** |
-| `graceTicks` | — | 300 (30 gün) — ordu ayrılsa da ilerleme korunur, devralan ordu devam eder |
-| isyancı kuşatması | `attacker=-1` → iptal | `s.attacker < 0` isyancı sayılır |
-| `s.armyIds` | sadece ekleme | her tick senkron (bayat kayıt kuşatmayı "terk edilmiş" gösteriyordu) |
-| tehdit değerlendirmesi | dünya çapında düşman gücü | `threatRadius 140` içindeki düşman gücü + `offensiveShare 0.34` (denk güçte bile taarruz sürer) |
-| isyancı bastırma | yok | `rebelPerArmy 4` — isyancı elindeki vilayetlere en yakın ordular gönderilir |
-| barış | ws/yaş eşiği | `peaceMinWarTicks 1800` (180 gün) — kuşatma ortasında barış olmaz; kesin üstünlükte (`ws ≥ 45`) sınır vilayeti talep edilir (`peaceCostBorderCity 26 / Village 16`) |
+| `graceTicks` | — | 300 (30 days) — progress survives an army stepping away, and a taking-over army continues |
+| rebel siege | `attacker=-1` → cancelled | `s.attacker < 0` counts as rebel |
+| `s.armyIds` | append only | synchronised every tick (a stale record made the siege look "abandoned") |
+| threat assessment | worldwide enemy strength | enemy strength within `threatRadius 140` + `offensiveShare 0.34` (an offensive continues even at equal strength) |
+| rebel suppression | none | `rebelPerArmy 4` — the armies nearest rebel-held provinces are sent |
+| peace | ws/age threshold | `peaceMinWarTicks 1800` (180 days) — no peace in the middle of a siege; with decisive superiority (`ws ≥ 45`) a border province is demanded (`peaceCostBorderCity 26 / Village 16`) |
 
-## Sonuç (30 yıl, seed 123456)
+## Result (30 years, seed 123456)
 
-| Metrik | Baseline | Faz 3.2 sonu | **Faz 3.3 sonu** |
+| Metric | Baseline | End of 3.2 | **End of 3.3** |
 |---|---|---|---|
 | `ownerChanges` | 0 | 23 | **58** |
-| Tamamlanan kuşatma | 0–6 | 9 | **15** |
-| Aktif kuşatma (y30) | 4 (takılı) | 9 | 14 |
-| `battle` olayı | 4–72 | 72 | 88 |
+| Completed sieges | 0–6 | 9 | **15** |
+| Active sieges (y30) | 4 (stuck) | 9 | 14 |
+| `battle` events | 4–72 | 72 | 88 |
 | `overrun` | 1–35 | 35 | 44 |
-| En büyük alem | 81 | 74 | **92** |
-| En küçük alem | 22 | 24 | **14** |
-| prosperity ort. | 55.2 | 47.3 | 40.7 |
-| unrest ort. | 1.3 | 7.0 | 23.9 |
+| Largest realm | 81 | 74 | **92** |
+| Smallest realm | 22 | 24 | **14** |
+| prosperity avg. | 55.2 | 47.3 | 40.7 |
+| unrest avg. | 1.3 | 7.0 | 23.9 |
 
-Yani dünya artık gerçekten değişiyor: 30 yılda bir alem ikiye katlanıp bir diğeri yarıya iniyor.
-Bedeli: savaş yorgunluğu + fetih → `unrest 23.9` ve 62 isyancı ordusu. Bu **bilinçli** bir sonraki
-adım (3.6 vali/divan ve 3.7 isyan bastırma) — isyancılar artık bastırılabiliyor.
+So the world now actually changes: over 30 years one realm doubles while another halves. The price: war
+exhaustion + conquest → `unrest 23.9` and 62 rebel armies. This is a **deliberate** next step (3.6
+governor/Divan and 3.7 rebel suppression) — rebels can now be suppressed.
 
-## Kapı
+## Gate
 
-`npm run verify` **PASS 8/8** (115 s). Determinizm `0bf842be65ff99fa`.
-`victoryprobe`: sovereignty y19.0 (artık **oyuncu olmayan** bir alem kazanıyor, b1),
-throne y5.0 (3.4), conquest yok (3.4).
+`npm run verify` **PASS 8/8** (115 s). Determinism `0bf842be65ff99fa`.
+`victoryprobe`: sovereignty y19.0 (now a **non-player** realm wins, b1),
+throne y5.0 (3.4), conquest none (3.4).

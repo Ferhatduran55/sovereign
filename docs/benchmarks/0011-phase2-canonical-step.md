@@ -1,42 +1,42 @@
-# 0011 — Faz 2.7: tek kanonik simülasyon adımı (`engine/sim/advance.ts`)
+# 0011 — Phase 2.7: a single canonical simulation step (`engine/sim/advance.ts`)
 
-Tarih: 2026-12-08 · Kapsam: `engine/sim/advance.ts` (yeni), `engine/sim/SimWorker.ts`,
+Date: 2026-12-08 · Scope: `engine/sim/advance.ts` (new), `engine/sim/SimWorker.ts`,
 `scripts/{determinism,simcheck,siegeprobe,victoryprobe,armyprobe,reloadprobe}.ts`
 
-## Sorun
+## Problem
 
-Sistem sırası **altı yerde kopyalanmıştı**: `SimWorker.daily()/step()` + 5 harness. Her biri
-kendi `updateWeather → seasonTransition → dailyEconomy → … → monthly*` dizisini yazıyordu ve
-zaten ayrışmışlardı:
+The system order was **copied in six places**: `SimWorker.daily()/step()` + 5 harnesses. Each wrote its
+own `updateWeather → seasonTransition → dailyEconomy → … → monthly*` sequence, and they had already
+diverged:
 
-| Fark | SimWorker | determinism.ts | simcheck.ts |
+| Difference | SimWorker | determinism.ts | simcheck.ts |
 |---|---|---|---|
-| `w.paused` victory'de set edilir | ✅ | ❌ | ❌ |
-| çeyreklik `snapshots` | ✅ | ❌ | ❌ |
-| aylık sayaç | `day % 30` | `day % 30` | `day % 30` (ama ekstra raporlama) |
+| `w.paused` set on victory | ✅ | ❌ | ❌ |
+| quarterly `snapshots` | ✅ | ❌ | ❌ |
+| monthly counter | `day % 30` | `day % 30` | `day % 30` (plus extra reporting) |
 
-Yani "aynı dünyayı oynatıyor muyuz?" sorusunun cevabı koda bakarak verilemiyordu. Yeni bir sistem
-eklemek 6 dosyayı düzenlemek demekti (report R1).
+So the question "are we playing the same world?" could not be answered by looking at the code. Adding a
+new system meant editing 6 files (report R1).
 
-## Değişiklik
+## Change
 
-Yeni `src/engine/sim/advance.ts` — worker'dan bağımsız, deterministik, tek sıra tanımı:
+A new `src/engine/sim/advance.ts` — worker-independent, deterministic, one definition of the order:
 
 ```ts
-export function advanceTick(c: SimContext): void   // tick: armies → combat → couriers → gün sınırı
-export function advanceDay(c: SimContext): void    // gün: hava/mevsim/ekonomi/…/AI/victory + aylık + çeyreklik snapshot
+export function advanceTick(c: SimContext): void   // tick: armies → combat → couriers → day boundary
+export function advanceDay(c: SimContext): void    // day: weather/season/economy/…/AI/victory + monthly + quarterly snapshot
 export function advanceDays(c, days)
 export function advanceYears(c, years): number
 ```
 
-`SimWorker.loop()` artık `advanceTick(ctx)` çağırıyor; 6 harness de aynı fonksiyonu kullanıyor.
-Kopya `daily()` fonksiyonları silindi.
+`SimWorker.loop()` now calls `advanceTick(ctx)`; all 6 harnesses use the same function. The copied
+`daily()` functions were deleted.
 
-## Sonuç
+## Result
 
-- Determinizm: `87fd613211206e70` — **`run1 == run2`**, süreçler arası fark yok.
-  (Önceki `8934e1aa…` değerinden farklı; beklenen: harness artık worker'ın `w.paused`/snapshot
-  yan etkilerini de çalıştırıyor, yani oyunla birebir aynı kodu.)
-- `reloadprobe`: `--write` sonrası iki ayrı süreç aynı hash (`b0a50f78daec5497`).
+- Determinism: `87fd613211206e70` — **`run1 == run2`**, no difference between processes.
+  (Different from the previous `8934e1aa…`; expected: the harness now also runs the worker's
+  `w.paused`/snapshot side effects, i.e. exactly the code the game runs.)
+- `reloadprobe`: after `--write`, two separate processes give the same hash (`b0a50f78daec5497`).
 - `npm run verify` **9/9 PASS** (230 s).
-- Yeni bir mekanik artık **tek yerde** kaydediliyor (`advance.ts`), ADR-0004 ile uyumlu.
+- A new mechanic is now registered in **one place** (`advance.ts`), consistent with ADR-0004.

@@ -1,94 +1,94 @@
-# 0001 — Faz 0 taban çizgisi (baseline)
+# 0001 — Phase 0 baseline
 
-- **Tarih:** 2025-12-08
-- **Commit:** Faz 0 kapanışı (`docs: record baseline benchmark`)
-- **Amaç:** Faz 1 ve 2'nin **davranış değiştirmediğini** kanıtlamak için referans sayılar.
-  Her refactor commit'inden sonra bu tabloyla karşılaştır; fark varsa regresyon vardır.
-- **Ortam:** Node 22.22.3, `tsx` 4.23.15, tek makine. Süreler yaklaşık.
+- **Date:** 2025-12-08
+- **Commit:** Phase 0 close (`docs: record baseline benchmark`)
+- **Purpose:** Reference numbers to prove that Phase 1 and Phase 2 **do not change behaviour**.
+  Compare against this table after every refactor commit; a difference means a regression.
+- **Environment:** Node 22.22.3, `tsx` 4.23.15, a single machine. Durations are approximate.
 
 ---
 
-## 1. Determinizm
+## 1. Determinism
 
-| Test | Komut | Sonuç |
+| Test | Command | Result |
 |---|---|---|
-| Aynı süreç, aynı seed | `npm run determinism -- 5 123456` | **PASS** — run1 = run2 = `7e6ce0bb4e380b16`; farklı seed `ca45b73e051c6c6e` |
-| Süreler | — | run1 2272 ms, run2 1773 ms, diğer 1889 ms (ilk koşum JIT ısınması) |
-| Kayıt → **ayrı süreç** devam | `npm run reloadprobe -- --write 2 …` + `--continue 2 …` ×2 | **PASS** — iki bağımsız devam aynı hash `f3e1c36211e8b0d7` (tick 14400) |
+| Same process, same seed | `npm run determinism -- 5 123456` | **PASS** — run1 = run2 = `7e6ce0bb4e380b16`; a different seed gives `ca45b73e051c6c6e` |
+| Durations | — | run1 2272 ms, run2 1773 ms, other 1889 ms (the first run pays JIT warm-up) |
+| Save → resume **in a separate process** | `npm run reloadprobe -- --write 2 …` + `--continue 2 …` ×2 | **PASS** — two independent resumes give the same hash `f3e1c36211e8b0d7` (tick 14400) |
 
-> Not: reload testi bu seed'de geçti. Modül seviyesi state (`WarCouncil.sessions`,
-> `CombatResolver.startOrg`) hâlâ risklidir — Kurultay oturumu açıkken kayıt/yükleme senaryosu
-> Faz 2.8'de hedefli olarak test edilecek.
+> Note: the reload test passed on this seed. Module-level state (`WarCouncil.sessions`,
+> `CombatResolver.startOrg`) is still risky — the save/load scenario with a council session open will be
+> tested deliberately in Phase 2.8.
 
-## 2. Denge KPI'ları — `npm run simcheck -- 30 123456 normal 5`
+## 2. Balance KPIs — `npm run simcheck -- 30 123456 normal 5`
 
-| KPI | Değer |
+| KPI | Value |
 |---|---|
-| Hayatta kalan krallık | 6 / 6 |
-| Açık savaş (30. yıl) | 1 |
-| Ordu sayısı / boşta | 47 / **44** |
-| Kasa (krallık başına) | 274k – 313k altın |
-| Aylık gelir | +851 … +1229 |
-| Asker (krallık başına) | 1.393 – 3.960 |
-| `manpowerMax` | 3.553 – 9.049 |
-| **Ordu / manpowerMax** | **%20 – %45** (en kötü: realm 0 → 1393/6252 = %22) |
-| Refah ort. / kapasite ort. | **55.2 / 93.3** (%59) |
-| taxHeat ort. | 5.9 |
-| Unrest ort. / >50 olan | 1.3 / 7 vilayet |
-| İşgal edilmiş vilayet | 6 / 307 |
-| Bina seviye toplamı | irrigation 703, roads 677, walls 671, watchtower 640, market 609 |
-| Olay sayacı (son 500) | invest 352, rebel 96, siegeStart 18, war 3, peace 2 |
-| Sim süresi | 30 yıl ≈ 6.2 sn (0.6 ms/gün) |
+| Surviving kingdoms | 6 / 6 |
+| Open wars (year 30) | 1 |
+| Armies / idle | 47 / **44** |
+| Treasury (per kingdom) | 274k – 313k gold |
+| Monthly income | +851 … +1229 |
+| Soldiers (per kingdom) | 1,393 – 3,960 |
+| `manpowerMax` | 3,553 – 9,049 |
+| **Army / manpowerMax** | **20% – 45%** (worst: realm 0 → 1393/6252 = 22%) |
+| Avg. prosperity / capacity | **55.2 / 93.3** (59%) |
+| taxHeat avg. | 5.9 |
+| Unrest avg. / above 50 | 1.3 / 7 provinces |
+| Occupied provinces | 6 / 307 |
+| Total building levels | irrigation 703, roads 677, walls 671, watchtower 640, market 609 |
+| Event counter (last 500) | invest 352, rebel 96, siegeStart 18, war 3, peace 2 |
+| Sim duration | 30 years ≈ 6.2 s (0.6 ms/day) |
 
-## 3. Kuşatma / fetih — `npm run simprobe -- 15`
+## 3. Siege / conquest — `npm run simprobe -- 15`
 
-| KPI | Değer |
+| KPI | Value |
 |---|---|
-| Sahiplik değişimi (aylık kontrol) | **4 / 15 yıl** |
-| Maks. kuşatma ilerlemesi | %100'e ulaştı (1 kez) |
-| **Tamamlanan kuşatma** | **0** |
-| `siegeStart` / `siegeEnd` olayı | 16 / 1 |
+| Ownership changes (monthly check) | **4 / 15 years** |
+| Max. siege progress | reached 100% (once) |
+| **Completed sieges** | **0** |
+| `siegeStart` / `siegeEnd` events | 16 / 1 |
 | `battle` / `rout` / `overrun` | 8 / 0 / 4 |
 
-## 4. Zafer süreleri — `npm run victoryprobe`
+## 4. Time to victory — `npm run victoryprobe`
 
-| Zafer türü | Sonuç | Yorum |
+| Victory kind | Result | Comment |
 |---|---|---|
-| `sovereignty` | **24.2 yıl**, kazanan realm 5 (başlangıçta en büyük: 81 vilayet) | savaş olmadığı için sıralama başlangıçta belli |
-| `throne` | **5.0 yıl**, kazanan realm 5 | taht bir başlangıç başkentinde → bedava |
-| `conquest` | **150 yılda yok** | `owner` hiç el değiştirmiyor |
+| `sovereignty` | **24.2 years**, winner realm 5 (largest at start: 81 provinces) | with no war the ranking is decided at the start |
+| `throne` | **5.0 years**, winner realm 5 | the throne is in a starting capital → free |
+| `conquest` | **none within 150 years** | `owner` never changed hands |
 
-## 5. Ordu / kuşatma matematiği — `npm run armyprobe`
+## 5. Army / siege maths — `npm run armyprobe`
 
-| Ölçüm | Değer |
+| Measurement | Value |
 |---|---|
-| Başlangıç orduları (krallık) | 3 ordu, 1909 – 2058 asker |
-| Garrison ort. / maks | 289 / 400 |
-| Başkent kuşatması, 200 güç | 259 gün (%0.39/gün) |
-| Başkent kuşatması, 400 güç | 203 gün (%0.49/gün) |
-| Başkent kuşatması, 1000 güç | 81 gün (%1.23/gün) |
-| Başkent kuşatması, 4000 güç | 35 gün |
-| AI otomatik barış | ws < −22 \| exhaustion > 62 \| savaş yaşı > 480 gün \| ws > 35 |
+| Starting armies (kingdom) | 3 armies, 1909 – 2058 soldiers |
+| Garrison avg. / max | 289 / 400 |
+| Capital siege, 200 strength | 259 days (0.39%/day) |
+| Capital siege, 400 strength | 203 days (0.49%/day) |
+| Capital siege, 1000 strength | 81 days (1.23%/day) |
+| Capital siege, 4000 strength | 35 days |
+| AI automatic peace | ws < −22 \| exhaustion > 62 \| war age > 480 days \| ws > 35 |
 
-## 6. Mimari / yapı
+## 6. Architecture / structure
 
-| Ölçüm | Değer |
+| Measurement | Value |
 |---|---|
-| `tsc --noEmit` | 0 hata |
-| `vite build` | 3.102 kB tek dosya (gzip 886 kB), ~3.5 sn |
-| `npm run arch` | **PASS** (0 ihlal) |
-| Katman satırları | shared/types 945, engine 7.461, ui 2.762, app/game 635, i18n 1.612 |
-| En büyük dosyalar | `SceneManager.ts` 1.419, `WorldGenerator.ts` 1.395, `en.ts`/`tr.ts` 766 |
-| Delta diffing maliyeti | 0.28 ms/tick ≈ 2.8 ms/sim-sn (307 vilayet + 18 ordu) |
+| `tsc --noEmit` | 0 errors |
+| `vite build` | 3,102 kB single file (gzip 886 kB), ~3.5 s |
+| `npm run arch` | **PASS** (0 violations) |
+| Layer line counts | shared/types 945, engine 7,461, ui 2,762, app/game 635, i18n 1,612 |
+| Largest files | `SceneManager.ts` 1,419, `WorldGenerator.ts` 1,395, `en.ts`/`tr.ts` 766 |
+| Delta diffing cost | 0.28 ms/tick ≈ 2.8 ms per sim-second (307 provinces + 18 armies) |
 
 ---
 
-## Faz kapısı kontrol listesi (Faz 1 ve 2'de her commit sonrası)
+## Phase gate checklist (after every commit in Phase 1 and 2)
 
 - [ ] `npm run typecheck` → 0
-- [ ] `npm run build` → başarılı, boyut kayda geçti
+- [ ] `npm run build` → succeeds, size recorded
 - [ ] `npm run arch` → PASS
-- [ ] `npm run determinism` → PASS, **hash aynı** (`7e6ce0bb…` — 5 yıl/123456 için)
-- [ ] `simcheck` KPI'ları §2 ile aynı (±0)
-- [ ] `simprobe` §3, `victoryprobe` §4, `armyprobe` §5 ile aynı
-- [ ] Fark varsa: gerekçe + yeni benchmark dosyası
+- [ ] `npm run determinism` → PASS, **hash unchanged** (`7e6ce0bb…` for 5 years/123456)
+- [ ] `simcheck` KPIs identical to §2 (±0)
+- [ ] `simprobe` §3, `victoryprobe` §4, `armyprobe` §5 identical
+- [ ] If anything differs: a justification + a new benchmark file

@@ -1,48 +1,48 @@
-# 0012 — Faz 2.6: `app/` katmanı — klavye sözleşmesi saf fonksiyon
+# 0012 — Phase 2.6: the `app/` layer — the keyboard contract as a pure function
 
-Tarih: 2026-12-08 · Kapsam: `app/hotkeys.ts` (yeni), `game/Game.ts`,
-`scripts/hotkeyprobe.ts` (yeni), `scripts/verify.sh`
+Date: 2026-12-08 · Scope: `app/hotkeys.ts` (new), `game/Game.ts`,
+`scripts/hotkeyprobe.ts` (new), `scripts/verify.sh`
 
-## Sorun
+## Problem
 
-`Game.onKey` 60 satırlık tek bir `switch`'ti ve üç işi karıştırıyordu:
+`Game.onKey` was a single 60-line `switch` that mixed three jobs:
 
-1. **Karar**: kullanıcı ne istiyor (hız mı, kolordu mu, panel mi)?
-2. **UI mutasyonu**: `disambig.classList.add('hidden')`, `settingsPanel.close()`, `hud.setMode(...)`
-3. **Worker komutu**: `send({ type: 'setSpeed' … })`
+1. **Decision**: what does the user want (speed, corps, panel)?
+2. **UI mutation**: `disambig.classList.add('hidden')`, `settingsPanel.close()`, `hud.setMode(...)`
+3. **Worker command**: `send({ type: 'setSpeed' … })`
 
-Bu yüzden klavye davranışı **test edilemiyordu** — oyunu tarayıcıda açmadan "Escape önce hangi
-paneli kapatır?" sorusunun cevabı yoktu. Escape önceliği (dialog → ayarlar → modal → duraklat)
-tek bir `if/else` zincirinde, yorumlanmadan gömülüydü.
+Because of that the keyboard behaviour was **untestable** — without opening the game in a browser there
+was no answer to "which panel does Escape close first?". The Escape priority (dialog → settings → modal
+→ pause) was embedded, unexplained, in a single `if/else` chain.
 
-## Değişiklik
+## Change
 
-`src/app/hotkeys.ts` — DOM'suz, yan etkisiz çözücü:
+`src/app/hotkeys.ts` — a DOM-free, side-effect-free resolver:
 
 ```ts
 resolveHotkey(e: KeyLike, ctx: HotkeyContext): { action: HotkeyAction; preventDefault: boolean } | null
 ```
 
-- `Game.onKey` artık yalnızca niyeti **uygular** (`switch (a.kind)`) ve `preventDefault` kararını
-  çözücüden alır.
-- Çözücü `Input`/`Textarea` filtresini uygulamaz (bu DOM bilgisi `Game`'de kalır), ama menü
-  önceliği, modifier davranışı ve seçim mantığı tamamen saftır.
-- Yeni kısayol: `Ctrl/Cmd+A` tüm saha ordularını seçer (önceden yoktu).
+- `Game.onKey` now only **applies** the intent (`switch (a.kind)`) and takes the `preventDefault`
+  decision from the resolver.
+- The resolver does not apply the `Input`/`Textarea` filter (that DOM knowledge stays in `Game`), but
+  menu priority, modifier behaviour and selection logic are entirely pure.
+- New shortcut: `Ctrl/Cmd+A` selects all field armies (did not exist before).
 
-## Doğrulama
+## Verification
 
-`scripts/hotkeyprobe.ts` (kapının 10. adımı) 19 kontrol yapıyor:
+`scripts/hotkeyprobe.ts` (step 10 of the gate) runs 19 checks:
 
-| Kontrol | Sonuç |
+| Check | Result |
 |---|---|
-| Space / 1–5 hız / 7 yok sayılır | ✓ |
-| Ctrl+2 kolordu atar, Shift+2 seçer, olmayan kolordu → `null` | ✓ |
-| Tab yalnızca **kendi** ordularını döndürür (düşmanı asla) | ✓ |
-| Escape önceliği: dialog → ayarlar → modal → duraklat | ✓ |
-| Duraklat menüsü açıkken diğer tuşlar yutulur | ✓ |
-| Ctrl+A tüm orduları seçer, tanımsız tuş → `null` | ✓ |
+| Space / 1–5 speed / 7 is ignored | ✓ |
+| Ctrl+2 assigns a corps, Shift+2 selects, a non-existent corps → `null` | ✓ |
+| Tab cycles only **your own** armies (never the enemy's) | ✓ |
+| Escape priority: dialog → settings → modal → pause | ✓ |
+| Other keys are swallowed while the pause menu is open | ✓ |
+| Ctrl+A selects every army, an undefined key → `null` | ✓ |
 
-## Kapı
+## Gate
 
-`npm run verify` **10/10 PASS** (229 s). Determinizm `87fd613211206e70` (UI değişikliği simülasyonu
-etkilemez — hash sabit).
+`npm run verify` **10/10 PASS** (229 s). Determinism `87fd613211206e70` (a UI change does not affect the
+simulation — the hash is unchanged).
