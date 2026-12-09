@@ -16,6 +16,10 @@ export interface DoctrineBalance {
   readonly marchSpeedMul: number;
   /** days a doctrine lasts when the doctrine id is unknown (safe default) */
   readonly defaultDays: number;
+  /** shieldWall: defence multiplier while the wall holds (CombatResolver applies it per slot) */
+  readonly shieldWallDefMul: number;
+  /** shieldWall: the offence it costs */
+  readonly shieldWallAtkMul: number;
 }
 
 export const DOCTRINE_BALANCE: DoctrineBalance = {
@@ -24,4 +28,6 @@ export const DOCTRINE_BALANCE: DoctrineBalance = {
   marchDays: 6,
   marchSpeedMul: 1.4,
   defaultDays: 12,
+  shieldWallDefMul: 1.3,
+  shieldWallAtkMul: 0.85,
 };

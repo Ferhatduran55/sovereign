@@ -56,6 +56,9 @@ export const BINDINGS = {
   'action.gift': () => ({ cost: ECONOMY_BALANCE.giftCost }),
 
   // --- doctrine durations and multipliers ---------------------------------------------------
+  /** CombatResolver: def *= shieldWallDefMul, atk *= shieldWallAtkMul while the wall holds */
+  'doctrine.shieldWall.pro': () => ({ def: Math.round((DOCTRINE_BALANCE.shieldWallDefMul - 1) * 100) }),
+  'doctrine.shieldWall.con': () => ({ atk: Math.round((1 - DOCTRINE_BALANCE.shieldWallAtkMul) * 100) }),
   /** WarCouncil.chooseDoctrine → days(DOCTRINE_BALANCE.marchDays) */
   'doctrine.forcedMarch.pro': () => ({
     pct: pct(DOCTRINE_BALANCE.marchSpeedMul - 1),
@@ -143,6 +146,12 @@ export function doctrineLine(id: string, which: 'pro' | 'con'): string {
   const key = `doctrine.${id}.${which}`;
   if (key === 'doctrine.forcedMarch.pro') {
     return t(key, { pct: pct(DOCTRINE_BALANCE.marchSpeedMul - 1), d: DOCTRINE_BALANCE.marchDays });
+  }
+  if (key === 'doctrine.shieldWall.pro') {
+    return t(key, { def: Math.round((DOCTRINE_BALANCE.shieldWallDefMul - 1) * 100) });
+  }
+  if (key === 'doctrine.shieldWall.con') {
+    return t(key, { atk: Math.round((1 - DOCTRINE_BALANCE.shieldWallAtkMul) * 100) });
   }
   return tt(key);
 }

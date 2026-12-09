@@ -17,6 +17,7 @@ import { UNIT_BY_ID as UNIT_STATS } from '../../data/units';
 import { findArmy, groupOf, removeArmy } from './ArmyManager';
 import { aiCouncil } from './WarCouncil';
 import { SIEGE_BALANCE as S } from '../content/balance/siege';
+import { DOCTRINE_BALANCE } from '../content/balance/doctrine';
 
 /** pre-battle organization (to judge "already shattered" when defeated) */
 const startOrg = new Map<number, number>();
@@ -171,8 +172,8 @@ function compile(ctx: SimContext, side: BattleSide, b: Battle, isDef: boolean): 
       if (b.weatherMod > 0 && (st.ranged || st.mounted)) atk *= 1 - b.weatherMod;
       if ((g.biome === 'mountain' || g.biome === 'forest') && st.mounted) atk *= 0.78;
       if (dm === 'shieldWall') {
-        def *= 1.3;
-        atk *= 0.85;
+        def *= DOCTRINE_BALANCE.shieldWallDefMul;
+        atk *= DOCTRINE_BALANCE.shieldWallAtkMul;
       }
       if (dm === 'flankCharge' && st.mounted) atk *= 1.3;
       if (isDef) def *= 1 + b.terrainMod;
