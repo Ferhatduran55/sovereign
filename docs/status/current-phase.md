@@ -4,7 +4,7 @@
 > okur, sonra `AGENTS.md` ve ilgili skill dosyasına geçer.
 
 **Son güncelleme:** 2026-12-08
-**Aktif faz:** Faz 3 — 3.1–3.9 **tamam** · Faz 2 — 2.1–2.4 + 2.9 tamam, 2.5–2.8 (app/ui/worker ayrımı) sırada
+**Aktif faz:** Faz 3 — 3.1–3.9 **tamam** · Faz 2 — 2.1–2.6 tamam, 2.7–2.9 (worker ayrımı + shim) sırada
 **Branch:** `arena/34ccb604-sovereign`
 
 ---
@@ -15,7 +15,7 @@
 |---|---|---|---|
 | 0 | AGENTS.md, skills, ADR, verify/determinism/arch, baseline | ✅ **Tamam** | `verify` PASS |
 | 1 | Veri & denge çıkarımı (registry, `data/`, `content/balance/`) | ✅ **Tamam** | hash `7e6ce0bb…` aynı |
-| 2 | Dizin/katman refactor'ü (shared, render, bridge, shim silme) | 🟡 2.1–2.6 + 2.9–2.12 ✅ · 2.7–2.8 sırada | hash/arch PASS |
+| 2 | Dizin/katman refactor'ü (shared, render, bridge, shim silme) | 🟡 2.1–2.6 ✅ · 2.7–2.9 sırada | hash/arch PASS |
 | 3 | 5 oynanış hamlesi + P1 | ✅ **3.1–3.9 tamam** | `verify` 8/8 + benchmark 0003–0009 |
 
 ## Faz 0 çıktıları
@@ -140,6 +140,7 @@ Her adımda determinizm hash'i `7e6ce0bb4e380b16` sabit kaldı.
 | 2.11 | Kuşatma kilitlenmesi: kuşatmacı varlığı tek doğruluk kaynağı, tek atımlık `graceDays`, `claimantRealm` devri, `siegeLift`; `process.env` motor dışı (save v5→v6) | donan il **1.131 gün → 3,9 gün**; 15 yılda tamamlanan kuşatma **0 → 108**; `verify` 16 adım · benchmark 0015 |
 | 2.12 | Asset Factory'de üretim bitti (ADR-0006): modeller `assets/kits.ts`, yazı `assets/font.ts`, arma `heraldry.ts` SVG, tek `banner.png` | `dist` **3.20 → 2.76 MB**; runtime canvas **0**; `assetprobe` 10 + `scene smoke` 12 kontrol; `verify` 18 adım · benchmark 0016 |
 | 2.13 | Nehir geçişi: su bariyer, geçitler yer (`crossing`), kuşatma gaspı bitti, `MARCH_MAX_*` tek kaynak, save v6→v7 | ulaşılabilir vilayet çifti **%84,99 → %100,00**; geçitsiz derin nehirden geçen rota **5 → 0**; gasp **3/22 → 0/22**; `rivercrossingprobe` 7 kontrol; `verify` 19 adım · benchmark 0017 |
+| R-0018 | Kıyı hattı: deniz gerçek su çizgisinde bitiyor, kumsal mesafe tabanlı; `Coastline.ts` tek kaynak | kıyı hatası **9,58 → 2,19 m**; kara üstünde su **0**; kapsama **4.782/4.782**, taşma **0**; nehir şeridi taşması **%85,6 → %8,3**; `scene smoke` 5 kıyı kontrolü; `verify` 20 adım · benchmark 0018 |
 
 ### 2.13 notu
 

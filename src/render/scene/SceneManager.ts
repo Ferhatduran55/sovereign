@@ -23,7 +23,8 @@ import { RTSCameraController } from '../camera/RTSCameraController';
 import type { ZoomTier } from '../camera/RTSCameraController';
 import { FogGrid, createTerrainMaterial, makeDataTexture } from './TerrainShader';
 import type { MapMode, TerrainTextures } from './TerrainShader';
-import { buildDataTexture, buildHullGeometry, buildLabelMesh, buildRiverGeometry, buildRoadGeometry, buildSeaGeometry, buildTerrainGeometry, createHullMaterial, createRoadMaterial, scatterTrees } from './TerrainMeshBuilder';
+import { buildDataTexture, buildHullGeometry, buildLabelMesh, buildRiverGeometry, buildRoadGeometry, buildTerrainGeometry, createHullMaterial, createRoadMaterial, scatterTrees } from './TerrainMeshBuilder';
+import { buildWaterGeometry, buildWaterline } from './Coastline';
 import type { LabelMeshResult } from './TerrainMeshBuilder';
 import { attempt } from '../../shared/util/resilience';
 import { FrameLoop } from './FrameLoop';
@@ -371,12 +372,13 @@ export class SceneManager {
     const idTex = makeDataTexture(this.dissolver.idTextureData(), 1024, 1024, THREE.RGBAFormat, true);
     const borderTex = makeDataTexture(this.borderData, 1024, 1024, THREE.RGBAFormat, false);
     const palette = makeDataTexture(this.paletteData, 1024, 2, THREE.RGBAFormat, true);
-    this.textures = { id: idTex, palette, border: borderTex, data: buildDataTexture(hf), fog: this.fog.texture, weather: this.weather.weatherTex };
+    const coast = buildWaterline(hf).texture; // one waterline: sea edge + beach band
+    this.textures = { id: idTex, palette, border: borderTex, data: buildDataTexture(hf), fog: this.fog.texture, weather: this.weather.weatherTex, coast };
     this.terrainMat = createTerrainMaterial(this.textures);
     this.terrainMesh = new THREE.Mesh(buildTerrainGeometry(hf, segs), this.terrainMat);
     this.terrainMesh.frustumCulled = false;
     this.scene.add(this.terrainMesh);
-    this.weather.setGeometry(buildSeaGeometry(hf), buildRiverGeometry(geo.rivers, hf));
+    this.weather.setGeometry(buildWaterGeometry(hf), buildRiverGeometry(geo.rivers), coast);
     this.weather.setFog(this.fog.texture, this.fogEnabled);
     this.roadMat = createRoadMaterial();
     this.roadMat.uniforms.uFogTex!.value = this.fog.texture;
@@ -580,10 +582,8 @@ export class SceneManager {
     this.terrainMesh = null;
     this.roadMesh = null;
     this.hullMesh = null;
-    this.textures?.id.dispose();
-    this.textures?.border.dispose();
-    this.textures?.palette.dispose();
-    this.textures?.data.dispose();
+    const tex = this.textures;
+    if (tex) for (const t of Object.values(tex)) t.dispose();
     for (const s of this.settlements.values()) {
       this.scene.remove(s.mesh, s.banner);
       this.pickGroup.remove(s.pick);
