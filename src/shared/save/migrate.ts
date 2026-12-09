@@ -9,7 +9,7 @@ import type { SaveGame } from '../types/protocol';
 /** Oldest format we can still open. */
 export const MIN_SUPPORTED_VERSION = 3;
 /** Current format (mirrors `WORLD_VERSION` in the engine). */
-export const CURRENT_SAVE_VERSION = 5;
+export const CURRENT_SAVE_VERSION = 7;
 
 type MutableSave = SaveGame & { world: Record<string, unknown> & SaveGame['world'] };
 
@@ -35,9 +35,55 @@ function migrateV4toV5(save: MutableSave): void {
   }
 }
 
+/**
+ * v5 -> v6: sieges are now kept alive by the armies that are actually at the walls, and a siege whose
+ * besiegers are gone is lifted instead of freezing the province. A v5 save can therefore contain
+ * sieges that no living army claims (`a.siege` pointing at them, but no army there, or an `attacker`
+ * that has since become the province owner). Drop them and clear the stale pointers, so an old save
+ * does not inherit the very freeze this version fixes.
+ */
+function migrateV5toV6(save: MutableSave): void {
+  const world = save.world as MutableSave['world'] & {
+    sieges?: { id: number; attacker: number; province: number }[];
+    provinces?: { siegeId?: number; controller?: number }[];
+  };
+  if (!Array.isArray(world.sieges)) world.sieges = [];
+  const dead = new Set<number>();
+  world.sieges = world.sieges.filter((s) => {
+    // no besiegers left at all, or the walls already belong to the besieger: nothing to siege
+    const p = world.provinces?.[s.province] as { controller?: number } | undefined;
+    if (p && p.controller === s.attacker) {
+      dead.add(s.id);
+      return false;
+    }
+    return true;
+  });
+  const kept = new Set(world.sieges.map((s) => s.id));
+  for (const p of world.provinces ?? []) {
+    if (typeof p.siegeId === 'number' && p.siegeId >= 0 && (!kept.has(p.siegeId) || dead.has(p.siegeId))) p.siegeId = -1;
+  }
+}
+
+/**
+ * v6 -> v7: water became a barrier. Deep rivers now block an army except at a real ford or bridge,
+ * and the map generator places those crossings itself, so a v6 world's saved routes can run straight
+ * across a river that no longer allows it. Drop every stored route (armies re-plan from where they
+ * stand) and clear the marching stance that only made sense while the route existed.
+ */
+function migrateV6toV7(save: MutableSave): void {
+  const armies = save.world.armies;
+  if (!Array.isArray(armies)) return;
+  for (const a of armies as { path?: unknown[]; stance?: string }[]) {
+    if (a && Array.isArray(a.path)) a.path = [];
+    if (a && a.stance === 'march') a.stance = 'idle';
+  }
+}
+
 const STEPS: { from: number; to: number; apply: (s: MutableSave) => void }[] = [
   { from: 3, to: 4, apply: migrateV3toV4 },
   { from: 4, to: 5, apply: migrateV4toV5 },
+  { from: 5, to: 6, apply: migrateV5toV6 },
+  { from: 6, to: 7, apply: migrateV6toV7 },
 ];
 
 export interface MigrationResult {

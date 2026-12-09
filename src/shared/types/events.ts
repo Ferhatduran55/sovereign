@@ -5,6 +5,7 @@ export type EventKind =
   | 'peace'
   | 'siegeStart'
   | 'siegeEnd'
+  | 'siegeLift'
   | 'battle'
   | 'rout'
   | 'overrun'

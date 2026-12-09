@@ -73,6 +73,17 @@ if [ -f src/i18n/locales/en.ts ] && [ -f src/i18n/locales/tr.ts ]; then
   [ -n "$missing_en" ] && viol "i18n-parity" "en.ts missing" "$missing_en"
 fi
 
+# ---------------------------------------------------------------- assets are repo files, not runtime output
+# The render layer may place and decode assets; it may not *build* models or paint textures at runtime
+# (user directive: "no production out of the asset factory"). Baked kits: render/assets/kits.ts,
+# lettering: render/assets/font.ts, heraldry: render/assets/heraldry.ts (markup, no canvas).
+if [ -d src/render ]; then
+  hits=$(grep -rn "GeoBuilder\|mergeGeometries\|new THREE\.\(Box\|Cylinder\|Cone\|Sphere\|Torus\|Ring\|Lathe\|Extrude\|Tube\)Geometry" src/render --include=*.ts 2>/dev/null | grep -v "assets/kits.ts" | grep -v "^src/render/assets/AssetFactory.ts:[0-9]*: *//" || true)
+  [ -n "$hits" ] && viol "assets-not-generated" "render loads repo assets, it does not build meshes" "$hits"
+  hits=$(grep -rn "CanvasTexture\|toDataURL" src/render src/ui --include=*.ts 2>/dev/null | grep -v ":[0-9]*: *\*" | grep -v ":[0-9]*: *//" || true)
+  [ -n "$hits" ] && viol "assets-no-canvas" "no runtime-painted textures (heraldry is markup, models are kits)" "$hits"
+fi
+
 # ---------------------------------------------------------------- file size budget (systems stay small)
 big=$(find src -name '*.ts' -o -name '*.tsx' 2>/dev/null | xargs wc -l 2>/dev/null | awk '$1 > 1450 && $2 != "total" {print $1" lines: "$2}')
 [ -n "$big" ] && viol "file-size" "over 1450 lines (split it, see AGENTS.md §4)" "$big"

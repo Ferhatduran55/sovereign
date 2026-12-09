@@ -6,6 +6,7 @@ import type { TerrainHeightfield } from '../../engine/map/TerrainHeightfield';
 import type { HullLoop, RealmLabel } from '../../engine/map/BorderDissolver';
 import { Rng, clamp, smoothstep } from '../../shared/util/math';
 import { makeDataTexture } from './TerrainShader';
+import { glyph, glyphAtlas, type Glyph } from '../assets/font';
 
 export function buildTerrainGeometry(hf: TerrainHeightfield, segments: number): THREE.BufferGeometry {
   const n = segments + 1;
@@ -354,48 +355,40 @@ export interface LabelMeshResult {
   dispose: () => void;
 }
 
-/** Curved kingdom name ribbon lying over the terrain along the realm's main axis. */
+/**
+ * Curved kingdom name ribbon lying over the terrain along the realm's main axis.
+ *
+ * The lettering comes from `assets/font.ts` (a committed glyph atlas); this function only places glyph
+ * quads along the ribbon and tints them. It used to rasterise the name with the browser's own font on
+ * a throwaway canvas, which made the map text both generated and machine-dependent.
+ */
 export function buildLabelMesh(label: RealmLabel, text: string, color: THREE.Color, hf: TerrainHeightfield): LabelMeshResult | null {
   const spine = resample(label.points, 1);
   if (spine.length < 3) return null;
   const total = spine[spine.length - 1]!.s;
-  const FONT = 150;
-  const canvas = document.createElement('canvas');
-  const ctx2 = canvas.getContext('2d');
-  if (!ctx2) return null;
-  const font = `700 ${FONT}px Georgia, 'Times New Roman', serif`;
-  ctx2.font = font;
-  const spacing = 18;
+  const atlas = glyphAtlas();
+  const spacing = Math.max(1, atlas.capHeight * 0.12);
   const upper = text.toLocaleUpperCase();
+  const letters: Glyph[] = [];
   let tw = 0;
-  for (const ch of upper) tw += ctx2.measureText(ch).width + spacing;
-  canvas.width = Math.ceil(tw + 60);
-  canvas.height = 220;
-  const c2 = canvas.getContext('2d')!;
-  c2.font = font;
-  c2.textBaseline = 'middle';
-  c2.lineJoin = 'round';
-  let x = 30;
-  const fill = `rgb(${Math.round(255 * Math.min(1, color.r * 0.55 + 0.45))},${Math.round(255 * Math.min(1, color.g * 0.55 + 0.45))},${Math.round(255 * Math.min(1, color.b * 0.55 + 0.45))})`;
   for (const ch of upper) {
-    c2.lineWidth = 16;
-    c2.strokeStyle = 'rgba(20,14,8,0.85)';
-    c2.strokeText(ch, x, canvas.height / 2);
-    c2.fillStyle = fill;
-    c2.fillText(ch, x, canvas.height / 2);
-    x += c2.measureText(ch).width + spacing;
+    const gl = glyph(ch);
+    letters.push(gl);
+    tw += gl.adv + spacing;
   }
-  let letterH = clamp(label.thickness * 0.3, 12, 64);
-  let pxPerWorld = FONT / letterH;
-  let len = canvas.width / pxPerWorld;
+  if (letters.length === 0 || tw <= 0) return null;
+  tw -= spacing;
+  // the text is laid out in atlas pixels first, then scaled so it covers at most 96 % of the spine
+  const letterH0 = clamp(label.thickness * 0.3, 12, 64);
+  const scale0 = letterH0 / atlas.capHeight;
+  let scale = scale0;
+  let len = tw * scale;
   if (len > total * 0.96) {
-    letterH *= (total * 0.96) / len;
-    pxPerWorld = FONT / letterH;
-    len = canvas.width / pxPerWorld;
+    scale *= (total * 0.96) / len;
+    len = tw * scale;
   }
-  const hh = canvas.height / pxPerWorld;
+  const hh = atlas.capHeight * scale;
   const s0 = Math.max(0, (total - len) / 2);
-  const SEG = 36;
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
@@ -408,34 +401,49 @@ export function buildLabelMesh(label: RealmLabel, text: string, color: THREE.Col
     const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l };
   };
-  for (let i = 0; i <= SEG; i++) {
-    const u = i / SEG;
-    const p = at(s0 + u * len);
-    const ux = p.tz;
-    const uz = -p.tx;
-    for (const v of [0, 1]) {
-      const off = (v - 0.5) * hh;
-      const px = p.x + ux * off;
-      const pz = p.z + uz * off;
+  // one quad per glyph, riding the ribbon: the mesh *is* the text, so the only texture is the atlas
+  let cursor = 0;
+  for (const gl of letters) {
+    const gs = s0 + cursor * scale;
+    const ge = s0 + (cursor + gl.adv) * scale;
+    const pa = at(gs);
+    const pb = at(ge);
+    const ua = pa.tz;
+    const uz = -pa.tx;
+    const ub = pb.tz;
+    const vzb = -pb.tx;
+    const half = hh / 2;
+    const base = pos.length / 3;
+    const corners: [number, number, number, number][] = [
+      [pa.x - ua * half, pa.z - uz * half, gl.x, gl.y],
+      [pa.x + ua * half, pa.z + uz * half, gl.x, gl.y + gl.h],
+      [pb.x - ub * half, pb.z - vzb * half, gl.x + gl.w, gl.y],
+      [pb.x + ub * half, pb.z + vzb * half, gl.x + gl.w, gl.y + gl.h],
+    ];
+    for (const [px, pz, tx, ty] of corners) {
       pos.push(px, hf.getHeight(px, pz) + 1.5, pz);
-      uv.push(u, v);
+      uv.push(tx / atlas.width, 1 - ty / atlas.height);
     }
-    if (i > 0) {
-      const k = i * 2;
-      idx.push(k - 2, k - 1, k, k - 1, k + 1, k);
-    }
+    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    cursor += gl.adv + spacing;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = new THREE.DataTexture(atlas.alpha, atlas.width, atlas.height, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
   tex.anisotropy = 4;
-  const material = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, opacity: 0, side: THREE.DoubleSide });
+  tex.needsUpdate = true;
+  const material = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, opacity: 0, side: THREE.DoubleSide, color });
   const mesh = new THREE.Mesh(g, material);
   mesh.renderOrder = 12;
   mesh.frustumCulled = false;
+  mesh.userData.letters = letters.map((l) => ({ ...l }));
+  mesh.userData.spine = total;
   return { mesh, material, dispose: () => { g.dispose(); tex.dispose(); material.dispose(); } };
 }
 

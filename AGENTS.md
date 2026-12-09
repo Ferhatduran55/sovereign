@@ -99,13 +99,17 @@ Tek tek çalıştırmak istersen:
 | `npm run simprobe -- 15` | kuşatma/sahiplik churn (`scripts/siegeprobe.ts`) | referans tabloyla karşılaştır |
 | `npm run victoryprobe` | zafer süreleri | referansla karşılaştır |
 | `npm run armyprobe` | ordu/garrison matematiği | referansla karşılaştır |
-| `npm run migrateprobe` | kayıt migrasyonu (v3 → v4) | idempotent + eski kayıt yükseltilir |
+| `npm run migrateprobe` | kayıt migrasyonu (v3 → güncel) | idempotent + eski kayıt yükseltilir |
 | `npm run hotkeyprobe` | klavye sözleşmesi (saf çözücü) | 19 kontrol PASS |
 | `npm run bootcheck` | DOM'da açılış: WebGL `ok/null/throw/stall` | 4 mod PASS (boş ekran yok) |
 | `npm run frameloop` | rAF istisna sarma + kendini durdurma | 11 kontrol PASS |
 | `npm run selectionprobe` | tıklama/seçim kuralları (`app/input/selection.ts`) | 23 kontrol PASS |
 | `npm run uistateprobe` | UI store sözleşmesi (bildirim/seçici/sızıntı) | 25 kontrol PASS |
 | `npm run hudprobe` | HUD güncelleme sayımı (tick → panel rebuild?) | 12 kontrol PASS |
+| `npm run siegeholdprobe` | kuşatma canlılığı (donan il, sahipsiz kuşatma, grace) | 7 kontrol PASS |
+| `npm run assetprobe` | asset'ler repo dosyası mı (üretim/canvas yok) | 10 kontrol PASS |
+| `npm run rivercrossingprobe` | su bariyer mi + geçitler birer yer mi + yürüyüş gaspı | 7 kontrol PASS |
+| `npm run scene-smoke` | sahne asset'leri gerçekten çözülüyor mu (kit/atlas/yazı) | 12 kontrol PASS |
 
 > **Kapı asla yalancı yeşil vermez.** Her adım gerçek çıkış kodunu döndürmeli: `bash -c "… | tail"`
 > `pipefail`'i kaybeder ve olmayan bir dosyayı bile "✓" gösterir (bir zamanlar `simprobe` böyleydi).
@@ -129,7 +133,19 @@ Her faz sonunda yeni kayıt eklenir; KPI'lar **kötüleşiyorsa gerekçe yazıl�
 Kural: **yakalanmayan istisna = boş ekran = kabul edilemez.** Bir motor/GPU çağrısı fırlatabiliyorsa
 ya yakalanır ya da çağıran katman `RenderInitError` gibi tipli bir hata alır.
 
-## 6. Veri ekleme akışı (özet)
+## 6. Görsel asset ekleme (özet)
+
+Kural (ADR-0006): **çalışma zamanında üretim yok.** Modeller `src/render/assets/kits.ts`'te veri olarak
+durur, harita yazısı `assets/font.ts` glif atlasından, bayrak/arma `assets/heraldry.ts` SVG'sinden gelir;
+sahne kodu bunları `assets.*` / `kit(key)` üzerinden **import** eder. Sahnede `new THREE.XGeometry`,
+`CanvasTexture` veya `toDataURL` yok.
+
+1. Modeli asset olarak ekle (`kits.ts` anahtarı; yeni kültür/tür için `KIT_PALETTES` ve kit seti).
+2. `npm run assetprobe` sayımını güncelle; `npm run arch` (`assets-not-generated`, `assets-no-canvas`)
+   ve `scripts/smoke/scene.ts` yeşil olmalı.
+3. Eksik asset **sessiz yedek üretmez** — çalışma anında `missing asset "…"` hatası verir.
+
+## 7. Veri ekleme akışı (özet)
 
 1. Tanım ekle → `src/data/<alan>.ts` (birim/bina/kültür/edict/doctrine/emblem).
 2. Denge değeri ekle → `src/engine/content/balance/<alan>.ts`.
@@ -142,7 +158,7 @@ Detay: [`.agents/skills/data-driven-assets.md`](.agents/skills/data-driven-asset
 
 ---
 
-## 7. Commit / PR disiplini
+## 8. Commit / PR disiplini
 
 - **Atomic commit:** tek mantıksal değişiklik. `git mv` (taşıma) ve içerik değişikliği **asla**
   aynı commit'te olmaz — `git log --follow` ve `git revert` çalışsın.
@@ -153,7 +169,7 @@ Detay: [`.agents/skills/data-driven-assets.md`](.agents/skills/data-driven-asset
 
 ---
 
-## 8. Hızlı bağlam (yeni gelen ajan için)
+## 9. Hızlı bağlam (yeni gelen ajan için)
 
 - Oyun akışı: `src/app/Game.ts` → `SimWorker` → `engine/bridge` (delta) → `ClientWorld` → `render`/`ui`.
 - Denge işi yapacaksan: [`.agents/skills/balance-and-simulation.md`](.agents/skills/balance-and-simulation.md).

@@ -19,8 +19,11 @@ import { armyPower, armyTotal, buildArmy, makeSlots } from '../combat/ArmyTempla
 /**
  * Save format version.
  * 3 -> 4 (Phase 2.8): open War Council sessions moved from module scope into `world.councils`.
+ * 4 -> 5: `Realm.lastWarTick` (post-war recovery can expire).
+ * 5 -> 6 (siege liveness): a siege with no living besieger is dropped on load.
+ * 6 -> 7 (river crossings): water is a barrier; stored army routes are dropped and re-planned.
  */
-export const WORLD_VERSION = 5;
+export const WORLD_VERSION = 7;
 
 export type { WorldState } from '../../shared/types/worldState';
 

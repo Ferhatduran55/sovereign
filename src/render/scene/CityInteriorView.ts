@@ -1,7 +1,7 @@
 /** RoK-style semantic close-up: a 3D courtyard (keep, barracks, market, council hall, granary, gates) with ambient life and clickable buildings. */
 import * as THREE from 'three';
 import type { CultureId } from '../../shared/types/world';
-import { AssetFactory, GeoBuilder, PALETTE_OF, house, keep, tower, wall } from '../assets/AssetFactory';
+import { AssetFactory, CITY_PINS, CITY_TORCHES } from '../assets/AssetFactory';
 
 export type CityBuildingId = 'keep' | 'barracks' | 'market' | 'council' | 'granary' | 'gates';
 export const CITY_BUILDINGS: readonly CityBuildingId[] = ['keep', 'barracks', 'market', 'council', 'granary', 'gates'];
@@ -11,7 +11,8 @@ export interface PinAnchor {
   world: THREE.Vector3;
 }
 
-const R = 13;
+/** draw order of the interior kits (ground first, buildings after) */
+const CITY_PINS_ORDER = ['ground', 'walls', 'gates', 'keep', 'barracks', 'market', 'council', 'granary'] as const;
 
 export class CityInteriorView {
   readonly group = new THREE.Group();
@@ -50,94 +51,34 @@ export class CityInteriorView {
     this.dynamic = [];
   }
 
-  private part(b: GeoBuilder, id: CityBuildingId | null, pin: THREE.Vector3 | null): THREE.Mesh {
-    const mesh = new THREE.Mesh(b.build(), this.assets.material);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
-    if (id) {
-      mesh.userData.building = id;
-      this.pickables.push(mesh);
-      if (pin) this.pins.set(id, pin);
-    }
-    return mesh;
-  }
-
+  /**
+   * Assemble the courtyard from repo assets. Every piece (courtyard, walls, gates, keep, barracks,
+   * market, council hall, granary) is a baked kit in `assets/kits.ts` — this method only places them,
+   * so the layout is data and the art is an asset (docs/benchmarks/0016).
+   */
   private build(culture: CultureId, color: number, emblem: number): void {
     this.clear();
-    const p = PALETTE_OF[culture];
-    // courtyard
-    const ground = new GeoBuilder();
-    ground.cyl(R, R + 0.2, 0.4, 36, 0, -0.4, 0, 0x8b8272).cyl(5.2, 5.4, 0.05, 28, 0, 0, 0, 0xa59c88).cyl(R + 0.6, R + 1.2, 3.2, 36, 0, -3.4, 0, p.dirt);
-    for (let i = 0; i < 5; i++) ground.box(0.3, 0.04, 6.5, 0, 0.01, 0, 0x7d7464, (i / 5) * Math.PI);
-    const g = this.part(ground, null, null);
-    g.castShadow = false;
-    // walls & towers
-    const walls = new GeoBuilder();
-    const N = 22;
-    for (let i = 0; i < N; i++) {
-      const a0 = (i / N) * Math.PI * 2;
-      const a1 = ((i + 1) / N) * Math.PI * 2;
-      if (i === Math.floor(N * 0.25) || i === Math.floor(N * 0.25) + 1) continue;
-      wall(walls, culture, Math.cos(a0) * (R - 0.4), Math.sin(a0) * (R - 0.4), Math.cos(a1) * (R - 0.4), Math.sin(a1) * (R - 0.4), 2.6);
+    for (const id of CITY_PINS_ORDER) {
+      const pin = CITY_PINS[id];
+      // the torch flames sit on the wall towers, not on a clickable part
+      const mesh = new THREE.Mesh(this.assets.interior(culture, id), this.assets.material);
+      mesh.castShadow = id !== 'ground';
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      if (id === 'ground') continue;
+      const building = id as CityBuildingId;
+      mesh.userData.building = building;
+      this.pickables.push(mesh);
+      if (pin) this.pins.set(building, new THREE.Vector3(...pin));
     }
-    for (let i = 0; i < N; i += 3) {
-      const a = (i / N) * Math.PI * 2;
-      if (i === 6) continue;
-      tower(walls, culture, Math.cos(a) * (R - 0.4), Math.sin(a) * (R - 0.4), 3.6, 0.8);
-      const tp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 4), this.torchMat);
-      tp.position.set(Math.cos(a) * (R - 1.4), 2.2, Math.sin(a) * (R - 1.4));
+    for (const [x, y, z] of CITY_TORCHES[culture] ?? []) {
+      const tp = new THREE.Mesh(this.assets.prop('torch'), this.torchMat);
+      tp.position.set(x, y, z);
       this.group.add(tp);
       this.torches.push(tp);
     }
-    this.part(walls, null, null);
-    // gates (south)
-    const gates = new GeoBuilder();
-    const gz = R - 0.4;
-    tower(gates, culture, -1.9, gz, 4.4, 1.0);
-    tower(gates, culture, 1.9, gz, 4.4, 1.0);
-    gates.box(2.8, 3.6, 1.4, 0, 0, gz, p.stone).box(1.6, 2.4, 1.5, 0, 0, gz, 0x1e1812).box(3.2, 0.5, 1.7, 0, 3.6, gz, p.stone);
-    this.part(gates, 'gates', new THREE.Vector3(0, 5.2, gz));
-    // keep / palace
-    const kp = new GeoBuilder();
-    keep(kp, culture, 0, -8, 1.7);
-    house(kp, culture, -3.6, -9, 0.4, 0.9);
-    house(kp, culture, 3.8, -8.6, -0.3, 0.9);
-    this.part(kp, 'keep', new THREE.Vector3(0, 7.4, -8));
-    // barracks
-    const bk = new GeoBuilder();
-    bk.box(2.8, 2.0, 6.4, 8.2, 0, -0.5, p.wall, 0).roof(3.3, 1.4, 6.6, 8.2, 2.0, -0.5, p.roof, 0);
-    for (let i = 0; i < 4; i++) bk.cyl(0.05, 0.05, 1.6, 4, 6.4, 0, -2.6 + i * 1.2, p.wood).box(0.8, 0.12, 0.12, 6.4, 1.3, -2.6 + i * 1.2, 0x9aa0a6);
-    bk.cyl(0.25, 0.3, 1.2, 6, 5.2, 0, 3.4, p.wood).sph(0.3, 5.2, 1.2, 3.4, 0xc9a56a);
-    this.part(bk, 'barracks', new THREE.Vector3(8.2, 4.2, -0.5));
-    // market square
-    const mk = new GeoBuilder();
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      const x = Math.cos(a) * 3.6;
-      const z = Math.sin(a) * 3.6 + 3.2;
-      mk.box(1.5, 0.8, 0.9, x, 0, z, p.wood, -a + Math.PI / 2);
-      mk.roof(1.9, 0.6, 1.3, x, 1.35, z, i % 2 ? p.accent : 0xe9e0cc, -a + Math.PI / 2);
-      mk.cyl(0.05, 0.05, 1.35, 4, x - 0.7, 0, z, p.wood).cyl(0.05, 0.05, 1.35, 4, x + 0.7, 0, z, p.wood);
-      mk.sph(0.22, x, 0.8, z, i % 3 === 0 ? 0xc0392b : i % 3 === 1 ? 0xe0b43a : 0x6aa84f);
-    }
-    mk.cyl(0.8, 0.95, 0.7, 10, 0, 0, 3.2, p.stone).cyl(0.14, 0.14, 1.2, 6, 0, 0.7, 3.2, p.stone);
-    this.part(mk, 'market', new THREE.Vector3(0, 3.6, 3.2));
-    // council hall
-    const ch = new GeoBuilder();
-    ch.box(4.4, 2.6, 3.6, -8.2, 0, -0.4, p.wall);
-    for (let i = 0; i < 4; i++) ch.cyl(0.2, 0.22, 2.6, 8, -6.4, 0, -1.7 + i * 1.1, 0xe5ded0);
-    if (culture === 'anatolian') ch.dome(1.5, -8.4, 2.6, -0.4, p.roof);
-    else if (culture === 'steppe') ch.cone(2.6, 1.6, 12, -8.4, 2.6, -0.4, p.roof);
-    else ch.roof(5, 1.5, 3.9, -8.2, 2.6, -0.4, p.roof, Math.PI / 2);
-    this.part(ch, 'council', new THREE.Vector3(-8.2, 5.0, -0.4));
-    // granary
-    const gr = new GeoBuilder();
-    gr.cyl(1.5, 1.6, 3.0, 12, 7.0, 0, 6.6, p.wall).cone(1.8, 1.4, 12, 7.0, 3.0, 6.6, p.roof);
-    gr.box(2.6, 1.6, 2.2, 3.8, 0, 8.0, p.wood).roof(3.0, 1.0, 2.4, 3.8, 1.6, 8.0, p.roof, Math.PI / 2);
-    for (let i = 0; i < 5; i++) gr.sph(0.28, 5.1 + i * 0.35, 0, 4.4 + (i % 2) * 0.4, 0xd8c9a0, 0.8);
-    this.part(gr, 'granary', new THREE.Vector3(7, 4.6, 6.6));
     // banners
+    const gz = CITY_PINS.gates![2];
     for (const [x, z] of [[0, -5.8], [-2.6, gz - 0.2], [2.6, gz - 0.2]] as const) {
       const bn = this.assets.banner(color, emblem);
       bn.position.set(x, 0, z);
@@ -157,7 +98,7 @@ export class CityInteriorView {
 
   show(x: number, y: number, z: number, culture: CultureId, color: number, emblem: number, provinceId: number): void {
     const key = `${culture}|${color}|${emblem}`;
-    if (this.culture !== culture || this.colorKey !== key || this.assets.version < 0) {
+    if (this.culture !== culture || this.colorKey !== key) {
       this.build(culture, color, emblem);
       this.culture = culture;
       this.colorKey = key;
