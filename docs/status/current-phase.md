@@ -6,6 +6,10 @@
 **Last updated:** 2026-12-09
 **Active phase:** Phase 3 — 3.1–3.9 **complete** · Phase 2 — 2.1–2.13 complete, 2.7–2.8 (worker split + shim) still open
 **Branch:** `arena/4fb09bfc-sovereign`
+**Documentation language:** every instruction and documentation file is English, including code comments
+and the skill contracts. The only Turkish text in the tree is the `tr` locale
+(`src/shared/i18n/locales/tr.ts`) and the Turkish name tables (`src/shared/util/names.ts`) — both are game
+content, not documentation.
 
 ---
 

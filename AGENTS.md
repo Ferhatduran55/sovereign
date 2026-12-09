@@ -79,6 +79,10 @@ worker (deterministic sim)  ──delta packets──▶  ClientWorld (mirror)  
   (`warScore`, `provinceCap`), types are `PascalCase`.
 - UI text is never inlined: `t('key')`; **TR and EN are updated in the same commit**.
 - Comments explain "why", not "what"; a one-line purpose comment at the top of a file is mandatory.
+- **Everything written for humans is English**: documentation, ADRs, plans, benchmarks, commit messages,
+  PR descriptions, code comments and JSDoc. The only Turkish in the tree is the `tr` locale
+  (`src/shared/i18n/locales/tr.ts`) and the Turkish name tables (`src/shared/util/names.ts`) — both are
+  game content. A new Turkish doc or comment is a defect, not a style choice.
 
 ---
 
