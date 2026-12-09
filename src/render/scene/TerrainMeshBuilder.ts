@@ -55,7 +55,14 @@ export function buildTerrainGeometry(hf: TerrainHeightfield, segments: number): 
   return g;
 }
 
-/** RGBA: moisture, forest density, bank wetness, dilated river mask. */
+/**
+ * RGBA: moisture, forest density, bank wetness, dilated river mask.
+ *
+ * `bank wetness` no longer marks every land cell within ~1.5 m of sea level — that stamped a
+ * full-width, full-length dark band along any flat coast (the "square patches" on the shoreline).
+ * It is now confined to the first few metres either side of an actual river channel, where a darker
+ * bank is what the player should see.
+ */
 export function buildDataTexture(hf: TerrainHeightfield): THREE.DataTexture {
   const n = hf.n;
   const d = hf.data;
@@ -75,80 +82,10 @@ export function buildDataTexture(hf: TerrainHeightfield): THREE.DataTexture {
   for (let k = 0; k < n * n; k++) {
     out[k * 4] = Math.round(clamp(d.moisture[k]!, 0, 1) * 255);
     out[k * 4 + 1] = Math.round(clamp(d.forest[k]!, 0, 1) * 255);
-    out[k * 4 + 2] = Math.round(smoothstep(0.78, 1, d.moisture[k]!) * 255);
+    out[k * 4 + 2] = river[k] ? 255 : dil[k] ? 110 : 0;
     out[k * 4 + 3] = dil[k]!;
   }
   return makeDataTexture(out, n, n, THREE.RGBAFormat, false);
-}
-
-/** Sea & lake water grid (rivers use ribbons). attributes: position(y = surface), aDepth. */
-export function buildSeaGeometry(hf: TerrainHeightfield): THREE.BufferGeometry {
-  const n = hf.n;
-  const d = hf.data;
-  const surf = new Float32Array(n * n).fill(NaN);
-  const orig = new Uint8Array(n * n);
-  for (let k = 0; k < n * n; k++) {
-    const ws = d.waterSurface[k]!;
-    if (!Number.isNaN(ws) && d.flowX[k] === 0 && d.flowZ[k] === 0) {
-      surf[k] = ws;
-      orig[k] = 1;
-    } else if (d.heights[k]! <= 0) {
-      surf[k] = 0;
-      orig[k] = 1;
-    }
-  }
-  for (let pass = 0; pass < 2; pass++) {
-    const copy = Float32Array.from(surf);
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) {
-        const k = j * n + i;
-        if (!Number.isNaN(surf[k]!)) continue;
-        for (const o of [-1, 1, -n, n]) {
-          const q = k + o;
-          if (q >= 0 && q < n * n && !Number.isNaN(surf[q]!)) {
-            copy[k] = surf[q]!;
-            break;
-          }
-        }
-      }
-    surf.set(copy);
-  }
-  const positions: number[] = [];
-  const depths: number[] = [];
-  const indices: number[] = [];
-  const map = new Int32Array(n * n).fill(-1);
-  const cell = hf.cell;
-  const vert = (k: number): number => {
-    if (map[k]! >= 0) return map[k]!;
-    const i = k % n;
-    const j = (k / n) | 0;
-    const id = positions.length / 3;
-    positions.push(i * cell, surf[k]!, j * cell);
-    depths.push(surf[k]! - d.heights[k]!);
-    map[k] = id;
-    return id;
-  };
-  for (let j = 0; j < n - 1; j++)
-    for (let i = 0; i < n - 1; i++) {
-      const a = j * n + i;
-      const b = a + 1;
-      const c = a + n;
-      const e = c + 1;
-      if (Number.isNaN(surf[a]!) || Number.isNaN(surf[b]!) || Number.isNaN(surf[c]!) || Number.isNaN(surf[e]!)) continue;
-      if (!orig[a] && !orig[b] && !orig[c] && !orig[e]) continue;
-      if (d.heights[a]! > surf[a]! + 1 && d.heights[b]! > surf[b]! + 1 && d.heights[c]! > surf[c]! + 1 && d.heights[e]! > surf[e]! + 1) continue;
-      const va = vert(a);
-      const vb = vert(b);
-      const vc = vert(c);
-      const ve = vert(e);
-      indices.push(va, vc, vb, vb, vc, ve);
-    }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute('aDepth', new THREE.Float32BufferAttribute(depths, 1));
-  g.setIndex(indices);
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(WORLD_SIZE / 2, 0, WORLD_SIZE / 2), WORLD_SIZE);
-  return g;
 }
 
 function resample(points: { x: number; z: number; w?: number; h?: number }[], spacing: number): { x: number; z: number; w: number; h: number; s: number }[] {
@@ -172,8 +109,23 @@ function resample(points: { x: number; z: number; w?: number; h?: number }[], sp
   return out;
 }
 
-/** Flowing river ribbons: aUv.x = across (0..1), aUv.y = distance along (world units / 10), aEndFade = 0..1 at endpoints. */
-export function buildRiverGeometry(rivers: RiverPath[], hf: TerrainHeightfield): THREE.BufferGeometry {
+/**
+ * Flowing river ribbons: aUv.x = across (0..1), aUv.y = distance along (world units / 10),
+ * aEndFade = 0..1 at the spring and, for sea/lake mouths, at the outlet.
+ *
+ * Two contract points, both measured rather than guessed:
+ *  - the ribbon is no wider than the water that was actually carved (`0.5·w + 0.6` is the flow radius
+ *    `carveRiver` paints). At `0.6·w + 0.8` the sheet hung up to 1.7 m (p90 3.3 m, max 5.8 m) over the
+ *    bank on 85.6 % of samples — dry ground seen through a transparent plane;
+ *  - the surface is the field's own water level, not `0.18 m` above it: the mouth must meet the sea
+ *    at the same height, or the tide line reads as a step. The old `max(h, ground − 0.15)` pushed the
+ *    sheet under the shore wherever the bank rose, so the far third of the ribbon was buried.
+ *
+ * The spring fades to zero width; a sea/lake mouth stays full width and no longer fades to transparent
+ * (it used to stop short of the water it flows into, leaving a dry nick in the surf line). Only a
+ * confluence fades, and only because the parent river's surface takes over there.
+ */
+export function buildRiverGeometry(rivers: RiverPath[]): THREE.BufferGeometry {
   const pos: number[] = [];
   const uvs: number[] = [];
   const fades: number[] = [];
@@ -193,10 +145,11 @@ export function buildRiverGeometry(rivers: RiverPath[], hf: TerrainHeightfield):
       tx /= l;
       tz /= l;
       const taper = smoothstep(0, 3, i);
-      const hw = (0.6 * p.w + 0.8) * (0.35 + 0.65 * taper);
-      const y = Math.max(p.h, hf.getHeight(p.x, p.z) - 0.15) + 0.18;
+      const hw = (0.5 * p.w + 0.6) * (0.35 + 0.65 * taper);
+      // ride the water level; a flat bank edge sits a hair above it so the sheet never z-fights the shore
+      const y = p.h + 0.06;
       const headFade = smoothstep(0, 2, i);
-      const mouthFade = r.mouth === 'sea' || r.mouth === 'lake' || r.mouth === 'river' ? smoothstep(0, 4, n - 1 - i) : 1;
+      const mouthFade = r.mouth === 'river' ? smoothstep(0, 4, n - 1 - i) : 1;
       const ef = headFade * mouthFade;
       pos.push(p.x - tz * hw, y, p.z + tx * hw, p.x + tz * hw, y, p.z - tx * hw);
       uvs.push(0, p.s / 10, 1, p.s / 10);

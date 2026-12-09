@@ -9,12 +9,21 @@ const SEA_VERT = /* glsl */ `
 attribute float aDepth; varying float vDepth; varying vec3 vWorld;
 void main(){ vDepth = aDepth; vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`;
 
+/**
+ * The sea samples the same waterline texture the land does. The mesh edge lands on the contour, where
+ * every vertex has depth 0 — the old per-vertex `discard` would make the whole apron vanish and leave
+ * a one-triangle gap of bare ground around the island. Depth is therefore read from the texture
+ * (smooth inside a cell), and the surface is pinned to its own height instead of the interpolated
+ * vertex value that used to cut it. The last centimetres fade to the foam colour: transparent
+ * geometry must reach zero opacity at the shore, or the sea stops on a hard polygon edge.
+ */
 const SEA_FRAG = /* glsl */ `
-uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform vec3 uSky; uniform float uFrost; uniform float uDim; uniform float uNight; uniform float uConstDepth;
+uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform vec3 uSky; uniform float uFrost; uniform float uDim; uniform float uNight; uniform float uConstDepth; uniform sampler2D uCoastTex;
 varying float vDepth; varying vec3 vWorld;
 ${NOISE_GLSL}
 void main(){
-  float d = uConstDepth > 0.0 ? uConstDepth : vDepth;
+  float d = uConstDepth > 0.0 ? uConstDepth : texture2D(uCoastTex, clamp(vWorld.xz / ${WORLD_SIZE.toFixed(1)}, 0.001, 0.999)).g * 10.0;
+  if (uConstDepth <= 0.0) vWorld.y = 0.0;
   if (d <= 0.0) discard;
   vec2 p = vWorld.xz;
   vec2 q1 = p * 0.07 + vec2(uTime * 0.03, uTime * 0.02);
@@ -42,7 +51,7 @@ void main(){
   col *= mix(1.0, 0.24, uNight);
   col *= 1.0 - uDim * 0.25;
   float alpha = uConstDepth > 0.0 ? 1.0 : mix(0.62, 1.0, 1.0 - exp(-d * 0.55));
-  gl_FragColor = vec4(col, max(alpha, foam * 0.9));
+  gl_FragColor = vec4(col, max(alpha, foam * 0.9) * smoothstep(0.0, 0.3, d));
 }`;
 
 const RIVER_VERT = /* glsl */ `
@@ -177,6 +186,8 @@ export class WaterAndWeather {
       uFrost: { value: 0 },
       uDim: { value: 0 },
       uNight: { value: 0 },
+      // the sea mesh sits exactly on the surface; the apron keeps its constant open-ocean depth
+      uCoastTex: { value: null },
     });
     this.seaMat = new THREE.ShaderMaterial({ vertexShader: SEA_VERT, fragmentShader: SEA_FRAG, transparent: true, depthWrite: false, uniforms: { ...shared(), uConstDepth: { value: 0 } } });
     this.apronMat = new THREE.ShaderMaterial({ vertexShader: SEA_VERT, fragmentShader: SEA_FRAG, transparent: false, uniforms: { ...shared(), uConstDepth: { value: 16 } } });
@@ -257,9 +268,14 @@ export class WaterAndWeather {
     this.setWeather(Array.from({ length: WEATHER_GRID * WEATHER_GRID }, () => 'clear' as WeatherKind), true);
   }
 
-  setGeometry(sea: THREE.BufferGeometry, rivers: THREE.BufferGeometry): void {
+  setGeometry(sea: THREE.BufferGeometry, rivers: THREE.BufferGeometry, coast: THREE.DataTexture): void {
+    this.seaMat.uniforms.uCoastTex!.value = coast;
     if (this.sea) this.group.remove(this.sea);
     if (this.rivers) this.group.remove(this.rivers);
+    // transparent by construction: the shader feathers the last 30 cm to the foam colour, and the
+    // renderer has to sort and blend it or the fade would be drawn as an opaque edge
+    this.seaMat.transparent = true;
+    this.seaMat.depthWrite = false;
     this.sea = new THREE.Mesh(sea, this.seaMat);
     this.sea.renderOrder = 2;
     this.sea.frustumCulled = false;

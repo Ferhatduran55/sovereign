@@ -52,6 +52,7 @@ uniform sampler2D uBorderTex;
 uniform sampler2D uDataTex;
 uniform sampler2D uFogTex;
 uniform sampler2D uWeatherTex;
+uniform sampler2D uCoastTex;
 uniform float uSeason;
 uniform float uTime;
 uniform vec3 uSunDir;
@@ -83,6 +84,10 @@ void main(){
   float forest = data.g;
   float wetBank = data.b;
   float riverMask = data.a;
+  // distance to the waterline: R metres inland ×10 on land, G water depth ×10 in water (Coastline.ts)
+  vec2 coast = texture2D(uCoastTex, vUv).rg * 10.0;
+  float shoreDist = coast.r;
+  float waterDepth = coast.g;
   float slope = (1.0 - Ng.y) * 2.2;
 
   // procedural bump relief
@@ -111,9 +116,16 @@ void main(){
   base = mix(base, forestC * (0.8 + 0.4 * n0), fW * 0.9);
   float rockW = smoothstep(0.2, 0.46, slope + (n0 - 0.5) * 0.12);
   base = mix(base, rockC, rockW);
-  float sandW = (1.0 - smoothstep(0.5, 2.0, h + (n0 - 0.5) * 0.6)) * (1.0 - rockW);
-  base = mix(base, sandC, sandW);
+  // A beach is a distance to the waterline, not a height: the old "h < ~2 m" test flipped every land
+  // triangle within 12 m of the shore to pale sand at once (the square patches). Width wobbles a
+  // little with noise so the band is not a vector stripe, and steep rock keeps almost none.
+  float beach = 1.0 - smoothstep(2.2, 3.4 + 1.2 * n0, shoreDist);
+  float sandW = beach * (1.0 - rockW * 0.75);
+  base = mix(base, sandC * (0.96 + 0.08 * n0), sandW);
   base *= 1.0 - wetBank * 0.22;
+  // damp sand right at the water instead of a dark band: the old wetness multiply darkened the whole
+  // low coastal strip, which read as a shadow line along every shore
+  base *= 1.0 - (1.0 - smoothstep(0.0, 1.6, shoreDist)) * 0.14 * (1.0 - sandW * 0.4);
   float snowLine = 58.0*sw.x + 72.0*sw.y + 50.0*sw.z + 12.0*sw.w;
   float snowW = smoothstep(snowLine, snowLine + 8.0, h + (n0 - 0.5) * 7.0) * (1.0 - rockW * 0.55);
   base = mix(base, vec3(0.84, 0.89, 0.94), sw.w * 0.5 * (1.0 - fW * 0.5) * (1.0 - sandW));
@@ -197,6 +209,8 @@ export interface TerrainTextures {
   data: THREE.DataTexture;
   fog: THREE.DataTexture;
   weather: THREE.DataTexture;
+  /** R = distance to the waterline on land (dm), G = water depth (dm); see `Coastline.ts`. */
+  coast: THREE.DataTexture;
 }
 
 export function createTerrainMaterial(tex: TerrainTextures): THREE.ShaderMaterial {
@@ -210,6 +224,7 @@ export function createTerrainMaterial(tex: TerrainTextures): THREE.ShaderMateria
       uDataTex: { value: tex.data },
       uFogTex: { value: tex.fog },
       uWeatherTex: { value: tex.weather },
+      uCoastTex: { value: tex.coast },
       uSeason: { value: 0.5 },
       uTime: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.45, 0.8, 0.35).normalize() },
