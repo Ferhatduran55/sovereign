@@ -753,7 +753,6 @@ export const tr: Record<TKey, string> = {
   'couriers.bundle': 'Çoklu Talimat Ulağı',
   'couriers.addTask': 'Talimat ekle',
   'couriers.clearTasks': 'Temizle',
-  'couriers.tasksCount': '{n} talimat hazır',
   'couriers.taskKind': 'Talimat',
   'couriers.sendBundle': 'Toplu Ulak Gönder',
   'task.collectTax': 'Vergi topla',

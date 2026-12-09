@@ -86,6 +86,7 @@ if [ "$FAST" -eq 0 ]; then
   TAIL_LINES=3 run "hudprobe (hud update accounting)" run_ts scripts/hudprobe.ts
   TAIL_LINES=6 run "assetprobe (no runtime generation)" run_ts scripts/assetprobe.ts
   TAIL_LINES=10 run "rivercrossingprobe (water barrier + crossings)" run_ts scripts/rivercrossingprobe.ts
+  TAIL_LINES=20 run "i18nprobe (no text carries a game value)" run_ts scripts/i18nprobe.ts
 fi
 
 echo ""

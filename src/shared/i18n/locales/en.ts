@@ -753,7 +753,6 @@ export const en = {
   'couriers.bundle': 'Multi-Order Courier Bundle',
   'couriers.addTask': 'Add order to bundle',
   'couriers.clearTasks': 'Clear',
-  'couriers.tasksCount': '{n} orders queued',
   'couriers.taskKind': 'Instruction',
   'couriers.sendBundle': 'Dispatch Bundled Courier',
   'task.collectTax': 'Collect taxes',
