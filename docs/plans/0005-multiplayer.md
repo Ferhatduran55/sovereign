@@ -1,6 +1,6 @@
 # Phase 4 proposal — LAN-first WebRTC multiplayer
 
-**Status:** Phase 4.0 feasibility is underway. Simulation/determinism checks pass; the real Chrome/Edge WebRTC and LAN-origin check is still pending. No production multiplayer implementation has started.
+**Status:** Phase 4.0 feasibility is underway. Determinism and save/resume checks pass, and the app now includes a manual offer/answer LAN DataChannel diagnostic. No game-state replication or playable multiplayer has started; the real Chrome/Edge two-browser, secure-origin and QR/camera checks are still pending.
 
 ## Goal
 
@@ -176,16 +176,24 @@ recovery. It is not needed for LAN play and would put more pressure on the deter
 - Keep current same-seed determinism and save/resume probes green; record browser-host timer/lifecycle
   assumptions and how a lost host session affects guests.
 
-**Gate (partially complete):** existing determinism and save/resume checks pass, and the browser-hosted
-Worker architecture is viable. Still required: two desktop Chrome/Edge browsers exchange a message over a
-LAN WebRTC channel using manual offer/answer with no STUN/TURN; confirm secure-origin and QR/camera
-behavior before closing Phase 4.0.
+**Gate (partially complete):** existing determinism and save/resume checks pass, the browser-hosted
+Worker architecture is viable, and the in-app LAN diagnostic creates versioned manual offer/answer
+signals and verifies a direct reliable DataChannel with test pings. Still required: two desktop Chrome/Edge
+browsers exchange messages over a LAN using the diagnostic with no STUN/TURN; confirm secure-origin and
+QR/camera behavior and host Worker lifecycle before closing Phase 4.0. The diagnostic does not replicate
+game state or start a multiplayer match.
 
 #### Feasibility results — 2026-12-09
 
-- `npm run verify` passed all 23 steps. The determinism probe produced the same hash twice
-  (`87c865124623331f`) and a different hash for another seed (`ce97b61b338b3a0d`). The mid-battle
-  fresh-process resume probe passed.
+- The pre-networking `npm run verify` passed all 23 existing steps. After adding the diagnostic,
+  `npm run verify` passed all 24 steps, including the new signaling/frame probe. Determinism produced
+  the same hash twice (`87c865124623331f`) and a different hash for another seed
+  (`ce97b61b338b3a0d`); the mid-battle fresh-process resume probe passed.
+- The main menu now exposes a manual LAN connection diagnostic. It gathers complete offer/answer SDP
+  locally with `iceServers: []`, verifies a versioned host/guest DataChannel handshake, and exchanges test
+  pings. It is deliberately diagnostic-only: no game state, commands or simulation authority are sent.
+  `npm run multiplayerprobe` covers bounded signaling and frame validation; actual browser connectivity
+  remains untested until the Chrome/Edge gate is run.
 - `npm run reloadprobe -- --write 2 123456 /tmp/phase4-reload.json`, followed by two fresh-process
   continuations, produced the same continuation hash (`9751094397605ff3`).
 - `Game.ts` already starts `workerEntry.ts` as an inline browser Worker. The simulation systems have no

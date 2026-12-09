@@ -4,7 +4,7 @@
 > agent reads this first, then moves to `AGENTS.md` and the relevant skill file.
 
 **Last updated:** 2026-12-09
-**Active phase:** Phase 4.0 feasibility — LAN-first WebRTC multiplayer. Product scope is confirmed; simulation/determinism gates pass, while the desktop Chrome/Edge LAN WebRTC and secure-origin test is still pending. No production multiplayer implementation has started.
+**Active phase:** Phase 4.0 feasibility — LAN-first WebRTC multiplayer. An in-app manual offer/answer DataChannel diagnostic is implemented; desktop Chrome/Edge LAN, secure-origin, QR/camera and host Worker lifecycle checks are still pending. No game-state replication or playable multiplayer has started.
 **Branch:** `arena/05cc9a88-sovereign`
 **Save format:** v9 — `WORLD_VERSION` references the shared `CURRENT_SAVE_VERSION`.
 **Documentation language:** every instruction and documentation file is English, including code comments
@@ -22,7 +22,7 @@ content, not documentation.
 | 1 | Data & balance extraction (registry, `data/`, `content/balance/`) | ✅ **Complete** | hash `7e6ce0bb…` unchanged |
 | 2 | Directory/layer refactor (shared, render, worker bridge, shim removal) | ✅ **2.1–2.9 complete** | `verify`, determinism, architecture, migration and battle-resume probes PASS · [benchmark 0021](../benchmarks/0021-phase2-worker-bridge.md) |
 | 3 | 5 gameplay moves + P1 | ✅ **3.1–3.9 complete**; follow-ups 0018–0020 delivered | `verify` + benchmarks 0003–0009 |
-| 4 | LAN-first WebRTC multiplayer, online-ready architecture | 🧪 **Phase 4.0 underway; browser gate pending** | `verify` + reload/save-resume PASS; actual Chrome/Edge LAN test pending · [plan](../plans/0005-multiplayer.md) |
+| 4 | LAN-first WebRTC multiplayer, online-ready architecture | 🧪 **Phase 4.0 underway; browser gate pending** | In-app manual DataChannel diagnostic and protocol probe added; actual Chrome/Edge LAN, secure-origin and QR/camera tests pending · [plan](../plans/0005-multiplayer.md) |
 
 ## Phase 0 outputs
 
@@ -46,6 +46,7 @@ content, not documentation.
 npm run verify             # full gate: types, build, arch, boot/scene smoke, determinism, balance + probes
 npm run verify -- --fast   # typecheck, build, arch, boot/scene smoke, determinism
 npm run arch               # layer audit only
+npm run multiplayerprobe   # signaling/frame validation for the LAN diagnostic
 npm run determinism        # same seed twice, different seed once (default 5 years / 123456)
 ```
 
@@ -65,6 +66,17 @@ npm run determinism        # same seed twice, different seed once (default 5 yea
 | R5 | `shared/util/names.ts` `rollName()` uses `Math.random` | **Accepted** (UI-side name dice only; the simulation never calls it) | ADR-0005 allowlist |
 | R6 | Save/world version constants had drifted (`WORLD_VERSION` 7 vs migration version 8) | **Closed (2026-12-09)** — engine version now derives from `CURRENT_SAVE_VERSION`; `migrateprobe` asserts the constants and new-world version agree | Keep the migration probe in `verify` |
 | R7 | Balance constants still inside system files (12 locations) | **Closed (Phase 1)** | — |
+
+## Staging preview QA observations (2026-12-09)
+
+The user reported the following visual issues while reviewing the Vercel staging build. They have not yet
+been reproduced or fixed; browser, device, and viewport details were not provided.
+
+- **UI-QA-01 — Civilization names:** civilization name labels render as purple/black box-like characters
+  and are unreadable. Reproduce and investigate the text/glyph rendering so all names are legible.
+- **UI-QA-02 — Info panel position:** the info box for city, battle, region, and related details appears in
+  the upper-left; the expected position is the lower-left. Reproduce and correct its placement without
+  obscuring content.
 
 ## Phase 1 outputs
 
@@ -114,15 +126,18 @@ minutes. Guest disconnects leave the clock running; AI takes over after 60 secon
 required to reclaim the realm. LAN invites prefer QR with copy/paste fallback; online play adds signaling
 only.
 
-Phase 4.0 is underway. `npm run verify` passed all 23 steps; determinism hashes matched, and the fresh-
-process `reloadprobe` continuation hash matched twice. Source inspection confirms the browser Worker can
-remain the host authority without a Node game server; multi-peer contexts/deltas are future work.
+Phase 4.0 remains underway. Existing determinism and fresh-process save/resume checks pass. The new
+main-menu LAN diagnostic exchanges versioned manual offer/answer data, validates a direct reliable
+DataChannel handshake and sends test pings; it does not start a match or send game state. The new
+`npm run multiplayerprobe` passes 13 signaling/frame checks, and the full `npm run verify` passed all 24
+steps after this addition. Multi-peer game state, commands, fog filtering and lobby flow are still future
+work.
 
 The browser gate is still pending: this sandbox has no Chrome/Edge executable, and the temporary Chromium
 could not start because OS libraries are missing. The temporary Arena probe was stopped and removed; the
-actual Chrome/Edge LAN, QR/camera and secure-origin test remains to be run before closing 4.0. Numeric
-scoring sites/presets and battle balance remain future design/tuning work. See
-[`docs/plans/0005-multiplayer.md`](../plans/0005-multiplayer.md).
+actual Chrome/Edge LAN, secure-origin and QR/camera test remains to be run before closing 4.0. Host Worker
+lifecycle assumptions also need verification. Numeric scoring sites/presets and battle balance remain
+future design/tuning work. See [`docs/plans/0005-multiplayer.md`](../plans/0005-multiplayer.md).
 
 ## Decision log (summary)
 

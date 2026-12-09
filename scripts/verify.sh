@@ -47,6 +47,7 @@ run "build (vite single-file)" build
 
 # 3. layer boundaries --------------------------------------------------------
 run "architecture boundaries" bash scripts/architecture-check.sh
+run "multiplayer protocol probe" run_ts scripts/multiplayerprobe.ts
 
 # 4. application boot ---------------------------------------------------------
 # Covers the path the gate never touched: constructing the renderer and mounting the shell in a DOM,

@@ -19,6 +19,7 @@ export interface MenuHandlers {
   newGame(cfg: NewGameConfig): void;
   openLoad(): void;
   openSettings(): void;
+  openLanTest(): void;
   continueGame(): void;
   hasContinue(): Promise<boolean>;
 }
@@ -96,6 +97,7 @@ export class MainMenu {
         this.render();
       }, 'btn big primary'),
       mk('menu.continue', () => this.h.continueGame(), 'btn big', !this.canContinue),
+      mk('menu.lanTest', () => this.h.openLanTest()),
       mk('menu.load', () => this.h.openLoad()),
       mk('menu.settings', () => this.h.openSettings()),
       mk('menu.guide', () => {

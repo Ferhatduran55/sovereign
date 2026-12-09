@@ -21,6 +21,7 @@ import { RenderInitError, SceneManager } from '../render/scene/SceneManager';
 import type { PickHit } from '../render/scene/SceneManager';
 import { hashString } from '../shared/util/math';
 import { SaveManager } from './SaveManager';
+import { LanDataChannel } from './multiplayer/LanDataChannel';
 import { ArmyFormationModal } from '../ui/ArmyFormationModal';
 import { DiplomacyGovernanceModal } from '../ui/DiplomacyGovernanceModal';
 import { div, button, span } from '../ui/dom';
@@ -29,6 +30,7 @@ import { armyName } from '../ui/format';
 import { HudOverlay } from '../ui/HudOverlay';
 import { InfoBoxPanel } from '../ui/InfoBoxPanel';
 import { MainMenu } from '../ui/MainMenu';
+import { LanConnectionTestPanel } from '../ui/LanConnectionTestPanel';
 import { MapCounters } from '../ui/MapCounters';
 import { PauseMenu, SaveLoadPanel, SettingsPanel } from '../ui/PauseAndSettings';
 import { isWebglFailure, renderFatalScreen } from '../ui/FatalScreen';
@@ -93,6 +95,7 @@ class Game {
   private api!: GameApi;
   private uiState = createUiStore();
   private menu!: MainMenu;
+  private lanTest: LanConnectionTestPanel | null = null;
   private settingsPanel!: SettingsPanel;
   private saveLoad!: SaveLoadPanel;
   private pause!: PauseMenu;
@@ -168,6 +171,10 @@ class Game {
       },
     });
     this.settingsPanel = new SettingsPanel(this.ui, () => this.settings, (s) => this.applySettings(s));
+    this.lanTest = new LanConnectionTestPanel(this.ui, {
+      createHost: (onEvent) => LanDataChannel.createHost(onEvent),
+      createGuest: (offer, onEvent) => LanDataChannel.createGuest(offer, onEvent),
+    });
     this.pause = new PauseMenu(this.ui, {
       resume: () => {
         if (!this.wasPaused) this.send({ type: 'setPaused', paused: false });
@@ -183,6 +190,7 @@ class Game {
       newGame: (cfg) => this.newGame(cfg),
       openLoad: () => this.saveLoad.open('load'),
       openSettings: () => this.settingsPanel.open(),
+      openLanTest: () => this.lanTest?.open(),
       continueGame: () => void this.continueGame(),
       hasContinue: async () => (await this.saves.list()).length > 0,
     });
@@ -237,6 +245,8 @@ class Game {
     window.clearInterval(this.autosave);
     this.cleanup.forEach((f) => f());
     this.cleanup = [];
+    this.lanTest?.dispose();
+    this.lanTest = null;
     this.worker?.terminate();
     this.worker = null;
     if (this.scene) this.scene.dispose();
