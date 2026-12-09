@@ -84,6 +84,13 @@ if [ -d src/render ]; then
   [ -n "$hits" ] && viol "assets-no-canvas" "no runtime-painted textures (heraldry is markup, models are kits)" "$hits"
 fi
 
+# ---------------------------------------------------------------- design-system own-source rules
+# Palette and glyphs have exactly two homes: src/ui/design/tokens.ts and src/ui/design/icons.ts.
+# A literal hex or emoji elsewhere in src/ui means the interface has forked from its own design
+# system (the plates would show one thing and the game another). The rules live in a Python file
+# because they need Unicode ranges, which grep cannot express portably.
+python3 scripts/design/check.py || FAIL=1
+
 # ---------------------------------------------------------------- file size budget (systems stay small)
 big=$(find src -name '*.ts' -o -name '*.tsx' 2>/dev/null | xargs wc -l 2>/dev/null | awk '$1 > 1450 && $2 != "total" {print $1" lines: "$2}')
 [ -n "$big" ] && viol "file-size" "over 1450 lines (split it, see AGENTS.md §4)" "$big"

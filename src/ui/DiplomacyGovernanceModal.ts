@@ -8,6 +8,7 @@ import { crestDataUrl } from '../render/assets/AssetFactory';
 import { armyTotal } from '../engine/combat/ArmyTemplate';
 import { fmtNum } from '../shared/util/math';
 import { bar, button, checkbox, clear, div, el, field, interactionGuard, select, slider, span } from './dom';
+import { iconButton, closeButton, chip, labelled, setLabelled, charIcon, headed } from './design/chrome';
 import type { GameApi } from './GameApi';
 
 export type DiploTab = 'diplomacy' | 'court' | 'edicts';
@@ -63,7 +64,7 @@ export class DiplomacyGovernanceModal {
       this.tab = k;
       this.render();
     }, `tab ${this.tab === k ? 'active' : ''}`)));
-    this.box.append(div('drawer-head', el('h2', '', t('tab.title')), button('✕', () => this.close(), 'qbtn')), tabs);
+    this.box.append(div('drawer-head', el('h2', '', t('tab.title')), closeButton(() => this.close())), tabs);
     const body = div('diplo-body');
     if (this.tab === 'diplomacy') this.renderDiplomacy(body);
     else if (this.tab === 'court') this.renderCourt(body);
@@ -123,7 +124,7 @@ export class DiplomacyGovernanceModal {
       panel.append(
         el('h3', '', target.name),
         div('rr-sub', `${t('court.house', { name: target.dynasty })} · ${tt(`culture.${target.culture}`)}`),
-        div('stat-grid', span('chip', `🏛 ${target.provinceCount}`), span('chip', `👥 ${fmtNum(troops)}`), span('chip', `⭐ ${fmtNum(target.score)}`), span('chip', `⚠ ${Math.round(d.infamy[target.id] ?? 0)} ${t('diplo.infamy')}`)),
+        div('stat-grid', chip('diplomacy', `${target.provinceCount}`), chip('manpower', fmtNum(troops)), chip('prestige', fmtNum(target.score)), span('chip', `⚠ ${Math.round(d.infamy[target.id] ?? 0)} ${t('diplo.infamy')}`)),
       );
       const acts = div('diplo-actions');
       const act = (a: DiplomacyAction, enabled = true, cls = 'btn'): void => {
@@ -182,10 +183,10 @@ export class DiplomacyGovernanceModal {
     tr.max = '300';
     tr.step = '25';
     tr.value = String(this.terms.tribute);
-    const trOut = span('', `${this.terms.tribute}💰`);
+    const trOut = labelled('coin', `${this.terms.tribute}`);
     tr.addEventListener('input', () => {
       this.terms.tribute = Number(tr.value);
-      trOut.textContent = `${this.terms.tribute}💰`;
+      setLabelled(trOut, 'coin', `${this.terms.tribute}`);
       this.refreshCost(costEl, ws);
     });
     const vz = el('input');
@@ -217,7 +218,7 @@ export class DiplomacyGovernanceModal {
   /* ---------------------------------------------------------------- court */
   private charCard(c: Character, label: string): HTMLElement {
     return div('char-card',
-      div('char-head', span('char-ic', c.role === 'king' ? '👑' : c.role === 'heir' ? '♕' : '📜'), div('', div('char-name', c.name), div('char-role', `${label} · ${t('court.age', { n: c.age })}`))),
+      div('char-head', charIcon(c.role), div('', div('char-name', c.name), div('char-role', `${label} · ${t('court.age', { n: c.age })}`))),
       div('char-traits', ...c.traits.map((tr) => span('chip', tt(`trait.${tr}`)))),
       div('char-stats', div('fs', span('', t('court.loyalty')), bar(c.loyalty / 100, 'loy')), div('fs', span('', t('court.authority')), bar(c.authority / 100, 'org')), div('fs', span('', t('court.martial')), bar(c.martial / 10, 'atk')), div('fs', span('', t('court.stewardship')), bar(c.stewardship / 10, 'xp')), div('fs', span('', t('court.diplomacy')), bar(c.diplomacy / 10, 'mor'))),
     );
@@ -232,7 +233,7 @@ export class DiplomacyGovernanceModal {
     // Royal Divan & Vizier
     const dv = r.divan;
     const divanGeo = dv && dv.province >= 0 ? geo.provinces[dv.province] : undefined;
-    body.append(el('h4', '', `🏛 ${t('divan.title')}`));
+    body.append(headed('diplomacy', t('divan.title')));
     if (dv && divanGeo) {
       const hero = cw.armies.get(r.heroArmyId);
       const onSite = !!hero && Math.hypot(hero.x - divanGeo.x, hero.z - divanGeo.z) < 45;
@@ -241,7 +242,7 @@ export class DiplomacyGovernanceModal {
       let autoBuild = dv.autoBuild;
       let autoRecruit = dv.autoRecruit;
       let reserve = dv.budgetReserve;
-      const seatBtn = button(`🏛 ${t('divan.seat')}: ${divanGeo.name}`, () => {
+      const seatBtn = iconButton('temple', `${t('divan.seat')}: ${divanGeo.name}`, () => {
         this.api.focusOn(divanGeo.x, divanGeo.z, 150);
         this.api.selectProvince(divanGeo.id);
       }, 'btn small');
@@ -253,7 +254,7 @@ export class DiplomacyGovernanceModal {
         checkbox(t('divan.autoBuild'), autoBuild, (v) => (autoBuild = v)),
         checkbox(t('divan.autoRecruit'), autoRecruit, (v) => (autoRecruit = v)),
         field(t('divan.reserve'), slider(0, 1000, 50, reserve, (v) => (reserve = v))),
-        button(`${onSite ? '🛡' : '🐎'} ${t('divan.sendDirective')}`, () => {
+        iconButton(onSite ? 'shield' : 'march', t('divan.sendDirective'), () => {
           this.api.send({ type: 'setDivanDirective', focus, autoTax, autoBuild, autoRecruit, budgetReserve: reserve });
           this.api.sfx('horn');
         }, 'btn small primary'),
@@ -277,7 +278,7 @@ export class DiplomacyGovernanceModal {
       list.append(row);
     }
     body.append(list);
-    body.append(div('stat-grid', span('chip', `⚖ ${t('hud.stability')}: ${Math.round(r.stability)}`), span('chip', `⚔ ${t('court.exhaustion')}: ${Math.round(r.warExhaustion)}`), span('chip', `⭐ ${t('hud.prestige')}: ${Math.round(r.prestige)}`)));
+    body.append(div('stat-grid', chip('stability', `${t('hud.stability')}: ${Math.round(r.stability)}`), chip('sword', `${t('court.exhaustion')}: ${Math.round(r.warExhaustion)}`), span('chip', `⭐ ${t('hud.prestige')}: ${Math.round(r.prestige)}`)));
   }
 
   /* ---------------------------------------------------------------- edicts */
@@ -296,7 +297,7 @@ export class DiplomacyGovernanceModal {
           div('e-desc', tt(`edict.${def.id}.desc`)),
           div('pro', `＋ ${tt(`edict.${def.id}.pro`)}`),
           div('con', `－ ${tt(`edict.${def.id}.con`)}`),
-          div('e-foot', span('cost', `${def.cost}💰`), active && left >= 0 ? span('chip', t('edict.left', { d: left })) : null,
+          div('e-foot', labelled('coin', `${def.cost}`, { className: 'cost' }), active && left >= 0 ? span('chip', t('edict.left', { d: left })) : null,
             button(active ? t('edict.revoke') : t('edict.enact'), () => this.api.send({ type: 'edict', id: def.id, enable: !active }), `btn small ${active ? '' : 'primary'}`)),
         );
         col.append(card);

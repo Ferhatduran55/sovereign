@@ -7,6 +7,7 @@ import { CULTURE_BY_ID as CULTURE_PROFILE } from '../data/cultures';
 import { UNIT_BY_ID as UNIT_STATS } from '../data/units';
 import { fmtNum } from '../shared/util/math';
 import { bar, button, clear, div, el, interactionGuard, span } from './dom';
+import { iconButton, glyph, closeButton, labelled } from './design/chrome';
 import type { GameApi } from './GameApi';
 import { UNIT_ICON, armyName } from './format';
 
@@ -61,7 +62,7 @@ export class ArmyFormationModal {
     });
     c.append(
       div('sc-top', span('sc-ic', UNIT_ICON[s.type]), div('sc-name', tt(`unitname.${culture}.${s.type}`)), span('sc-n', `${fmtNum(s.count)}/${fmtNum(s.maxCount)}`)),
-      div('sc-bars', div('sc-b', span('', '⚔'), bar(st.attack / 18, 'atk')), div('sc-b', span('', '🛡'), bar(st.defense / 14, 'def')), div('sc-b', span('', '★'), bar(s.xp, 'xp'))),
+      div('sc-bars', div('sc-b', glyph('sword', 11), bar(st.attack / 18, 'atk')), div('sc-b', glyph('shield', 11), bar(st.defense / 14, 'def')), div('sc-b', span('', '★'), bar(s.xp, 'xp'))),
     );
     return c;
   }
@@ -98,10 +99,10 @@ export class ArmyFormationModal {
     const mine = a.owner === cw.playerRealm;
     const tot = Math.max(1, armyTotal(a));
     const lt = lineTotals(a.slots);
-    this.box.append(div('drawer-head', el('h2', '', `${t('formation.title')} — ${armyName(a)}`), button('✕', () => this.close(), 'qbtn')));
+    this.box.append(div('drawer-head', el('h2', '', `${t('formation.title')} — ${armyName(a)}`), closeButton(() => this.close())));
     const presets = div('preset-row');
     for (const p of PRESETS) presets.append(button(tt(`preset.${p}`), () => this.api.send({ type: 'preset', id: a.id, preset: p }), 'btn small'));
-    presets.append(button(`⚖ ${t('formation.autoBalance')}`, () => this.api.send({ type: 'autoBalance', id: a.id }), 'btn small primary'));
+    presets.append(iconButton('stability', `${t('formation.autoBalance')}`, () => this.api.send({ type: 'autoBalance', id: a.id }), 'btn small primary'));
     if (mine) this.box.append(presets);
     const board = div('board', this.zone(a, 'vanguard', culture), div('board-mid', this.zone(a, 'left', culture), this.zone(a, 'center', culture), this.zone(a, 'right', culture)), this.zone(a, 'rear', culture));
     // stats
@@ -129,7 +130,7 @@ export class ArmyFormationModal {
     if (mine) {
       const near = [...cw.armies.values()].filter((x) => x.owner === a.owner && x.id !== a.id && x.battle < 0 && Math.hypot(x.x - a.x, x.z - a.z) < 45);
       const acts = div('actions',
-        button(`✂ ${t('formation.split')} (${this.picked.size})`, () => {
+        iconButton('close', `${t('formation.split')} (${this.picked.size})`, () => {
           if (armyTotal(a) < 2) {
             this.api.toast(t('formation.splitHint'), 'warn');
             return;
@@ -137,17 +138,17 @@ export class ArmyFormationModal {
           this.api.send({ type: 'split', id: a.id, slotIds: [...this.picked] });
           this.picked.clear();
         }, 'btn small'),
-        button(`⛓ ${t('formation.merge')} (${near.length})`, () => {
+        iconButton('unrest', `${t('formation.merge')} (${near.length})`, () => {
           if (near.length) this.api.send({ type: 'merge', ids: [a.id, ...near.map((x) => x.id)] });
           else this.api.toast(t('formation.mergeHint'), 'warn');
         }, 'btn small'),
-        button(`👥 ${t('act.summon')}`, () => this.api.send({ type: 'summon', leadId: a.id, ids: [] }), 'btn small', t('act.summonTip')),
+        iconButton('manpower', `${t('act.summon')}`, () => this.api.send({ type: 'summon', leadId: a.id, ids: [] }), 'btn small', t('act.summonTip')),
       );
       this.box.append(acts);
       const attached = [...cw.armies.values()].filter((x) => x.attachedTo === a.id || x.summonTo === a.id);
       if (attached.length) {
         const list = div('assembly', el('h4', '', t('formation.assembly')));
-        for (const x of attached) list.append(div('multi-row', span('', `${armyName(x)} (${fmtNum(armyTotal(x))})`), span('', x.attachedTo === a.id ? t('formation.joined') : t('formation.marching')), button('✕', () => this.api.send({ type: 'detach', ids: [x.id] }), 'btn tiny')));
+        for (const x of attached) list.append(div('multi-row', span('', `${armyName(x)} (${fmtNum(armyTotal(x))})`), labelled('manpower', x.attachedTo === a.id ? t('formation.joined') : t('formation.marching')), button('✕', () => this.api.send({ type: 'detach', ids: [x.id] }), 'btn tiny')));
         this.box.append(list);
       }
     }
