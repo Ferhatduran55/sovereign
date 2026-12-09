@@ -680,7 +680,7 @@ export const en = {
   'event.destroyed': 'The realm of {name} has been destroyed.',
   'event.rebel': 'Rebels rise in {province}!',
   'event.revolt': 'Bailiff {name} has rebelled!',
-  'event.courier': '{payload} delivered to {province}.',
+  'event.courier': '{payload} delivered to {province} ({gold} gold).',
   'event.courierLost': 'A {payload} courier was intercepted!',
   'event.caravanLost': 'A caravan carrying {gold} gold was lost!',
   'event.invest': '{building} (level {level}) completed in {province}.',

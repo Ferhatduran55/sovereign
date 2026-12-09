@@ -682,7 +682,7 @@ export const tr: Record<TKey, string> = {
   'event.destroyed': '{name} devleti yıkıldı.',
   'event.rebel': '{province} eyaletinde isyan çıktı!',
   'event.revolt': 'Voyvoda {name} isyan etti!',
-  'event.courier': '{payload}, {province} eyaletine ulaştı.',
+  'event.courier': '{payload}, {province} eyaletine ulaştı ({gold} altın).',
   'event.courierLost': '{payload} ulağı pusuya düşürüldü!',
   'event.caravanLost': '{gold} altın taşıyan bir kervan kaybedildi!',
   'event.invest': '{building} (seviye {level}), {province} eyaletinde tamamlandı.',

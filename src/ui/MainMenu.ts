@@ -12,6 +12,7 @@ import { button, checkbox, clear, div, el, field, hex, select, slider, span, tex
 import { repaintIcons } from './design/install';
 import { icon } from './design/icons';
 import { iconButton, glyphButton } from './design/chrome';
+import type { PlainKey } from '../shared/i18n';
 
 export interface MenuHandlers {
   newGame(cfg: NewGameConfig): void;
@@ -81,7 +82,9 @@ export class MainMenu {
     const mark = span('logo-mark');
     mark.append(icon('crown', { size: 46 }));
     box.append(div('logo', mark, div('logo-text', el('h1', '', t('app.title')), div('tagline', t('app.tagline')))));
-    const mk = (key: Parameters<typeof t>[0], fn: () => void, cls = 'btn big', disabled = false): HTMLElement => {
+    // A menu label is never parameterised, so the key type is narrowed to plain keys. Widening it to
+    // any TKey would make this helper accept 'edict.timed' and render a literal '{d}' to the player.
+    const mk = (key: PlainKey, fn: () => void, cls = 'btn big', disabled = false): HTMLElement => {
       const b = button(t(key), fn, cls);
       b.disabled = disabled;
       return b;
