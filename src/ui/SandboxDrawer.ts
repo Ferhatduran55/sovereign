@@ -37,7 +37,7 @@ export class SandboxDrawer {
     clear(this.root);
     const cw = this.api.cw;
     if (!cw.sandbox.enabled) return;
-    this.root.append(div('sb-head', button(`🧪 ${t('sandbox.title')} ${this.collapsed ? '▸' : '▾'}`, () => this.toggle(), 'btn small')));
+    this.root.append(div('sb-head', button(`${t('sandbox.title')} ${this.collapsed ? '▸' : '▾'}`, () => this.toggle(), 'btn small')));
     if (this.collapsed) return;
     const send = this.api.send.bind(this.api);
     const realms = [...cw.realms.values()].map((r) => ({ value: String(r.id), label: r.name }));
@@ -45,7 +45,7 @@ export class SandboxDrawer {
     clear(b);
     b.append(
       el('h4', '', t('sandbox.resources')),
-      div('row', button('+500💰', () => send({ type: 'sandbox', op: { op: 'addGold', amount: 500 } }), 'btn tiny'), button('+5000💰', () => send({ type: 'sandbox', op: { op: 'addGold', amount: 5000 } }), 'btn tiny'), button('+500👥', () => send({ type: 'sandbox', op: { op: 'addManpower', amount: 500 } }), 'btn tiny'), button('+5000👥', () => send({ type: 'sandbox', op: { op: 'addManpower', amount: 5000 } }), 'btn tiny')),
+      div('row', button('+500', () => send({ type: 'sandbox', op: { op: 'addGold', amount: 500 } }), 'btn tiny'), button('+5000', () => send({ type: 'sandbox', op: { op: 'addGold', amount: 5000 } }), 'btn tiny'), button('+500 men', () => send({ type: 'sandbox', op: { op: 'addManpower', amount: 500 } }), 'btn tiny'), button('+5000 men', () => send({ type: 'sandbox', op: { op: 'addManpower', amount: 5000 } }), 'btn tiny')),
       checkbox(t('sandbox.fog'), cw.sandbox.fogOfWar, (v) => send({ type: 'sandbox', op: { op: 'toggleFog', value: v } })),
       el('h4', '', t('sandbox.spawn')),
       field(t('sandbox.unit'), select(UNIT_TYPES.map((u) => ({ value: u, label: tt(`unit.${u}`) })), this.st.unit, (v) => (this.st.unit = v))),

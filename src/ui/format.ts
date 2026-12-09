@@ -22,8 +22,12 @@ export const PAYLOAD_ICON: Record<CourierPayload, string> = { order: '📜', rep
 export const WEATHER_ICON: Record<WeatherKind, string> = { clear: '☀', overcast: '☁', rain: '🌧', storm: '⛈', snow: '❄' };
 export const SEASON_ICON: Record<Season, string> = { spring: '🌱', summer: '☀', autumn: '🍂', winter: '❄' };
 
+/**
+ * The colour for a courier risk dot. Returns a CSS custom property, never a literal hex: the palette
+ * lives in `ui/design/tokens.ts`, and a second copy of "green" here is exactly how a theme drifts.
+ */
 export function riskColor(r: number): string {
-  return r < 0.08 ? '#5fbf6a' : r < 0.2 ? '#d9b84a' : '#d9503f';
+  return r < 0.08 ? 'var(--moss)' : r < 0.2 ? 'var(--warn)' : 'var(--blood)';
 }
 
 export function describeEvent(e: EventLogEntry, geoName?: (id: number) => string): string {

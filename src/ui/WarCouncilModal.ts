@@ -3,6 +3,7 @@ import type { CouncilSession } from '../shared/types/diplomacy';
 import { onLanguageChange, t, tt } from '../shared/i18n';
 import { clamp } from '../shared/util/math';
 import { bar, button, clear, div, el, span } from './dom';
+import { closeButton, labelled } from './design/chrome';
 import type { GameApi } from './GameApi';
 import { TITLE_ICON } from './format';
 
@@ -35,7 +36,7 @@ export class WarCouncilModal {
     const s = this.session;
     if (!s) return;
     this.box.append(
-      div('drawer-head', el('h2', '', `🏕 ${t('council.title')}`), button('✕', () => this.close(), 'qbtn')),
+      div('drawer-head', el('h2', '', t('council.title')), closeButton(() => this.close())),
       div('council-sub', t('council.context', { context: tt(`council.${s.context}`), army: s.armyName, target: s.targetName })),
       div('fog-meter', span('', t('council.uncertainty')), bar(s.uncertainty, 'fog'), span('', `±${Math.round(s.uncertainty * 25)}%`)),
       div('hint', t('council.help')),
@@ -49,7 +50,7 @@ export class WarCouncilModal {
       if (!o.modifiers.length) mods.append(span('mod', t('council.noMods')));
       const range = div('range', Object.assign(div('range-fill'), { style: `left:${Math.round(lo * 100)}%;width:${Math.max(2, Math.round((hi - lo) * 100))}%` }), Object.assign(div('range-mark'), { style: `left:${Math.round(o.success * 100)}%` }));
       const card = div(`doctrine ${o.loyal ? '' : 'rival'}`,
-        div('d-head', el('h3', '', tt(`doctrine.${o.doctrine}.name`)), span('d-by', `${TITLE_ICON[o.proposerTitle] ?? '👤'} ${o.proposer}${o.loyal ? '' : ` · ${t('council.rival')}`}`)),
+        div('d-head', el('h3', '', tt(`doctrine.${o.doctrine}.name`)), span('d-by', `${TITLE_ICON[o.proposerTitle] ?? 'crown'} ${o.proposer}${o.loyal ? '' : ` · ${t('council.rival')}`}`)),
         div('d-desc', tt(`doctrine.${o.doctrine}.desc`)),
         div('d-pc', div('pro', `＋ ${tt(`doctrine.${o.doctrine}.pro`)}`), div('con', `－ ${tt(`doctrine.${o.doctrine}.con`)}`)),
         mods,
@@ -58,7 +59,7 @@ export class WarCouncilModal {
           div('dn', span('', t('council.risk')), bar(o.risk, 'risk'), span('v', `${Math.round(o.risk * 100)}%`)),
           div('dn', span('', t('council.reward')), bar(o.rewardHi, 'xp'), span('v', `${Math.round(o.rewardLo * 100)}–${Math.round(o.rewardHi * 100)}%`)),
         ),
-        div('d-foot', o.cost > 0 ? span('cost', `${o.cost}💰`) : span('', ''), button(t('council.adopt'), () => {
+        div('d-foot', o.cost > 0 ? labelled('coin', `${o.cost}`, { className: 'cost' }) : span('', ''), button(t('council.adopt'), () => {
           this.api.send({ type: 'councilChoose', sessionId: s.id, doctrine: o.doctrine });
           this.close();
         }, 'btn primary')),

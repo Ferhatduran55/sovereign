@@ -5,7 +5,9 @@ import { getTerrainHeight } from '../engine/map/TerrainHeightfield';
 import { fmtNum } from '../shared/util/math';
 import type { Army } from '../shared/types/entities';
 import { t } from '../shared/i18n';
-import { bar, button, div, el, hex, span } from './dom';
+import { bar, div, el, hex, span } from './dom';
+import { labelled, glyph, glyphButton } from './design/chrome';
+import type { IconName } from './design/icons';
 import type { GameApi } from './GameApi';
 import { PAYLOAD_ICON, STANCE_ICON, TITLE_ICON, UNIT_ICON, armyName, riskColor } from './format';
 
@@ -139,7 +141,7 @@ export class MapCounters {
       e.replaceChildren(
         crest,
         div('cbody', div('cmen', fmtNum(armyTotal(a))), compact ? null : div('cname', armyName(a)), div('cbars', bar(a.organization, 'org'), bar(a.morale, 'mor'))),
-        div('cicons', span('', TITLE_ICON[a.commander.title] ?? ''), span('', UNIT_ICON[dominantUnit(a)]), span('', STANCE_ICON[a.stance]), a.locked ? span('', '🔒') : null),
+        div('cicons', span('', TITLE_ICON[a.commander.title] ?? ''), span('', UNIT_ICON[dominantUnit(a)]), span('', STANCE_ICON[a.stance]), a.locked ? glyph('lock', 11) : null),
       );
     }
     return e;
@@ -195,12 +197,15 @@ export class MapCounters {
         if (head.dataset.sig !== sig) {
           head.dataset.sig = sig;
           head.replaceChildren(
-            div('stack-head', span('', `⛓ ${c.length}`), button(allLocked ? '🔒' : '🔓', () => {
-              const ids = c.map((p) => p.a.id);
-              if (allLocked) this.lockedStacks.delete(stackId);
-              else this.lockedStacks.add(stackId);
-              this.api.send({ type: 'lock', ids, locked: !allLocked });
-            }, 'lockbtn', t('counters.lock')), button('☑', () => this.api.selectArmies(c.filter((p) => p.a.owner === cw.playerRealm).map((p) => p.a.id)), 'lockbtn', t('counters.selectAll'))),
+            div('stack-head', labelled('merge', `${c.length}`),
+              glyphButton(allLocked ? 'unlock' : 'lock', t('counters.lock'), () => {
+                const ids = c.map((p) => p.a.id);
+                if (allLocked) this.lockedStacks.delete(stackId);
+                else this.lockedStacks.add(stackId);
+                this.api.send({ type: 'lock', ids, locked: !allLocked });
+              }, 'lockbtn'),
+              glyphButton('select', t('counters.selectAll'), () => this.api.selectArmies(c.filter((p) => p.a.owner === cw.playerRealm).map((p) => p.a.id)), 'lockbtn'),
+            ),
           );
         }
         this.place(head, cx, cy - (c.length - 1) * 16);
@@ -232,7 +237,7 @@ export class MapCounters {
           return d;
         });
         e.dataset.id = String(c.id);
-        e.replaceChildren(span('', c.type === 'caravan' ? '🐫' : PAYLOAD_ICON[c.payload]), span('eta', `${c.eta.toFixed(0)}d`), span('riskdot'));
+        e.replaceChildren(glyph(c.type === 'caravan' ? 'caravan' : (PAYLOAD_ICON[c.payload] as IconName), 12), span('eta', `${c.eta.toFixed(0)}d`), span('riskdot'));
         (e.querySelector('.riskdot') as HTMLElement).style.background = riskColor(c.risk);
         this.place(e, s.x, s.y);
       }
@@ -251,7 +256,7 @@ export class MapCounters {
       e.dataset.id = String(b.id);
       const tot = Math.max(1, b.attacker.strength + b.defender.strength);
       const a = b.attacker.strength / tot;
-      e.replaceChildren(span('', '⚔'), div('b3', Object.assign(div('seg atk'), { style: `width:${Math.round(a * 100)}%` }), Object.assign(div('seg mom'), { style: `width:6%;left:${Math.round(((b.momentum + 1) / 2) * 90)}%` }), Object.assign(div('seg def'), { style: `width:${Math.round((1 - a) * 100)}%` })));
+      e.replaceChildren(glyph('sword', 12), div('b3', Object.assign(div('seg atk'), { style: `width:${Math.round(a * 100)}%` }), Object.assign(div('seg mom'), { style: `width:6%;left:${Math.round(((b.momentum + 1) / 2) * 90)}%` }), Object.assign(div('seg def'), { style: `width:${Math.round((1 - a) * 100)}%` })));
       this.place(e, s.x, s.y);
     }
     for (const sg of cw.sieges.values()) {
@@ -267,7 +272,7 @@ export class MapCounters {
         return d;
       });
       e.dataset.id = String(sg.id);
-      e.replaceChildren(span('', '🏰'), bar(sg.progress / 100, 'siege'), span('pc', `${Math.round(sg.progress)}%`));
+      e.replaceChildren(glyph('siege', 12), bar(sg.progress / 100, 'siege'), span('pc', `${Math.round(sg.progress)}%`));
       this.place(e, s.x, s.y);
     }
     if (dist < 700) {
@@ -295,7 +300,7 @@ export class MapCounters {
           const img = el('img', 'crest');
           img.draggable = false;
           img.src = crestDataUrl(realm?.banner ?? realm?.color ?? 0x777777, realm?.emblem ?? 0, 32);
-          e.replaceChildren(img, span('pname', `${g.settlement === 'city' ? '🏛 ' : g.settlement === 'castle' ? '🏰 ' : ''}${g.name}`));
+          e.replaceChildren(img, span('pname', g.name));
           e.classList.toggle('city', g.settlement === 'city');
         }
         this.place(e, s.x, s.y);
