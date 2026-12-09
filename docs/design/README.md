@@ -1,121 +1,117 @@
-# Sovereign tasarım sistemi / Design system
+# Sovereign design system
 
-EU4'ün *historiated grand-strategy* dilini hedefleyen, tek kaynaklı bir arayüz katmanı. Her renk
-`tokens.ts`'te, her glif `icons.ts`'te. Başka yerde yazılan bir hex ya da bir emoji mimari kapıdan
-geçmez.
-
-A single-source interface layer aimed at EU4's historiated grand-strategy language. Every colour lives
+A single-source interface layer aimed at EU4's *historiated grand-strategy* language. Every colour lives
 in `tokens.ts`, every glyph in `icons.ts`. A hex or an emoji written anywhere else fails the gate.
 
 ---
 
-## Ne var burada / What is here
+## What is here
 
-| Yol | Ne | Nasıl üretilir |
+| Path | What | How it is produced |
 |---|---|---|
-| `plates/01-hud.png` | Oyun sırasındaki HUD: hanedan barı, 5 istatistik, uyarı bayrakları, tarih/hız/harita modları, minimap, defter çekmecesi, vilayet kartı, ordu sayacı, parşömen bildirim | `npm run design:plates` |
-| `plates/02-province.png` | Vilayet + ordu kartları, parşömen tooltip, olay günlüğü, ulak paneli | ″ |
-| `plates/03-dialog.png` | Diplomasi diyalogu — çerçeve, başlık rayı, altlık | ″ |
-| `plates/04-menu.png` | Ana menü + dünya kurma sihirbazı + kültür kartları | ″ |
-| `plates/05-tokens.png` | Palet, tipografi ölçeği, 49 glif, semantik tonlar | ″ |
-| `plates/06-states.png` | Bileşen durumları: buton, durum rozeti, değer+trend, ölçer, yüzey kademeleri, erişilebilirlik | ″ |
-| `preview.html` | **Canlı galeri** — gerçek `skinCss()` + `tokensCss()` + base64 fontlarla, tek dosya, ağ yok | `npm run design:gallery` |
+| `plates/01-hud.png` | The in-game HUD: dynasty bar, 5 statistics, alert flags, date/speed/map modes, minimap, ledger drawer, province card, army counter, parchment toast | `npm run design:plates` |
+| `plates/02-province.png` | Province + army cards, parchment tooltip, event log, courier panel | ″ |
+| `plates/03-dialog.png` | Diplomacy dialog — frame, title rail, plinth | ″ |
+| `plates/04-menu.png` | Main menu + world-creation wizard + culture cards | ″ |
+| `plates/05-tokens.png` | Palette, type scale, 49 glyphs, semantic tones | ″ |
+| `plates/06-states.png` | Component states: button, status badge, value+trend, gauge, surface tiers, accessibility | ″ |
+| `preview.html` | **Live gallery** — real `skinCss()` + `tokensCss()` + base64 fonts, one file, no network | `npm run design:gallery` |
 
-`plates/*.svg` her PNG'nin yanında durur: plaka bir *vektör* sahnedir, PNG sadece taşıyıcıdır.
+`plates/*.svg` sits next to each PNG: a plate is a *vector* scene, the PNG is only a carrier.
 
 ---
 
-## Nasıl doğrulanır / How it is verified
+## How it is verified
 
-Bu sandbox'ta tarayıcı yok (Chromium indirilemiyor), yani "oyunu aç ve bak" mümkün değil. Onun yerine
-üç kanal var — hiçbiri diğerinin yerine geçmez:
+There is no browser in this sandbox (Chromium cannot be downloaded), so "open the game and look" is not
+possible. Instead there are three channels — none of them substitutes for another:
 
 ```bash
-npm run design           # galeri + 6 plaka + denetim
-npm run uidomprobe       # 22 kontrol: jsdom'da gerçek HUD ve paneller
-npm run arch             # ui-hex-color + ui-emoji kapıları
+npm run design           # gallery + 6 plates + audit
+npm run uidomprobe       # 22 checks: the real HUD and panels in jsdom
+npm run arch             # ui-hex-color + ui-emoji gates
 ```
 
-| Kanal | Neyi kanıtlar | Neyi kanıtlamaz |
+| Channel | What it proves | What it does not prove |
 |---|---|---|
-| `uidomprobe` | Glifler SVG, emoji yok, `aria-label` var, tabular sayı, takas idempotent | Nasıl *göründüğünü* |
-| `design:plates` | Görsel dilin kendisi — plakalar elle okunur | Çalışan DOM'u |
-| `design:audit` | Galeri ayrışır, her sınıfın kuralı var, 5 font gömülü | Tarayıcı düzeni |
+| `uidomprobe` | Glyphs are SVG, no emoji, `aria-label` present, tabular numbers, glyph substitution idempotent | How it *looks* |
+| `design:plates` | The visual language itself — plates are read by a human | The running DOM |
+| `design:audit` | The gallery parses, every class has a rule, 5 fonts embedded | Browser layout |
 
-`preview.html`'i **kendi tarayıcınızda** açın: gerçek oyunla aynı CSS'i, aynı fontları ve aynı
-glifleri gösterir; ağ erişimi yoktur.
+Open `preview.html` **in your own browser**: it shows the same CSS, the same fonts and the same glyphs as
+the real game, and needs no network access.
 
 ---
 
-## Katmanlar / The three tiers
+## The three tiers
 
-Bir ekranda en fazla **bir diyalog** ve en fazla **üç krom yüzeyi** olur. Bu bir estetik tercih değil,
-okunabilirlik kuralı: EU4'te bile aynı anda üçten fazla çerçeve varsa oyuncu nereye bakacağını
-bilemez.
+A screen has at most **one dialog** and at most **three chrome surfaces**. This is not an aesthetic
+preference but a readability rule: even in EU4, if more than three frames are on screen at once the
+player cannot tell where to look.
 
-| Kademe | Sınıf | Kullanım | Gölge |
+| Tier | Class | Use | Shadow |
 |---|---|---|---|
-| Chrome | `surface-chrome` | HUD barları, minimap çerçevesi, çekmece | düşük |
-| Card | `surface-card` | Satırlar, birim kartları, doktrin karoları | orta, hover'da parlar |
-| Dialog | `surface-dialog` | Modaller — tekil | derin, fileto köşeli |
+| Chrome | `surface-chrome` | HUD bars, minimap frame, drawer | low |
+| Card | `surface-card` | Rows, unit cards, doctrine tiles | medium, brightens on hover |
+| Dialog | `surface-dialog` | Modals — singular | deep, filleted corners |
 
 ---
 
-## Tipografi
+## Typography
 
-| Rol | Font | Kullanım |
+| Role | Font | Use |
 |---|---|---|
-| Display | **Cinzel 600** | Başlık, diyalog adı, tarih |
-| Label | **Cinzel 400**, 9–11 px, `.14em`–`.22em` tracking | Bölüm etiketi, istatistik adı |
-| Body | **EB Garamond 400**, 13–15 px | Panel metni, açıklama |
-| Numeric | **EB Garamond 600**, `font-variant-numeric: tabular-nums` | Her sayı |
+| Display | **Cinzel 600** | Titles, dialog name, date |
+| Label | **Cinzel 400**, 9–11 px, `.14em`–`.22em` tracking | Section labels, statistic names |
+| Body | **EB Garamond 400**, 13–15 px | Panel text, descriptions |
+| Numeric | **EB Garamond 600**, `font-variant-numeric: tabular-nums` | Every number |
 
-Sayılar her zaman tabular. Bir sütunda `1.240` ile `98.400` hizalanmazsa oyuncu iki satırı
-karşılaştıramaz — bu, strateji oyununda bir okunabilirlik hatasıdır.
+Numbers are always tabular. If `1,240` and `98,400` do not line up in a column the player cannot compare
+two rows — in a strategy game that is a readability bug.
 
-Fontlar `ui/design/fonts.ts` içinde base64 woff2 olarak gömülüdür (~140 kB). Ağ yok, çalışma anında
-varlık üretimi yok (ADR-0006). `scripts/design/fonts.ts` bunları üretir; elle düzenlemeyin.
+The fonts are embedded as base64 woff2 in `ui/design/fonts.ts` (~140 kB). No network, no runtime asset
+generation (ADR-0006). `scripts/design/fonts.ts` produces them; do not edit them by hand.
 
 ---
 
-## Glifler
+## Glyphs
 
-49 glif, 24×24 ızgara, 1.5 px kontur, `currentColor`. Emoji'nin yerini aldılar: emoji her işletim
-sisteminde başka türlü çizilir ve bazılarında hiç çizilmez.
+49 glyphs, 24×24 grid, 1.5 px stroke, `currentColor`. They replaced emoji: emoji draw differently on every
+operating system and on some do not draw at all.
 
 ```ts
 import { icon, iconButton, chip, warnLine } from './design/…';
-icon('coin', { size: 14 });              // bir glif
-iconButton('coin', 'Collect tax', fn)    // glif + etiket
-chip('stability', '+1')                  // glif + değer
+icon('coin', { size: 14 });              // a single glyph
+iconButton('coin', 'Collect tax', fn)    // glyph + label
+chip('stability', '+1')                  // glyph + value
 ```
 
-**Tipografik işaretler emoji değildir.** `★ ✕ ⚠ ▸` font tarafından `currentColor` ile çizilir; tema
-değişince onlar da değişir. Bu yüzden takas tablosunda yer almazlar — alsalardı, zaten kendi glifini
-çizen bir kapatma düğmesine ikinci bir glif eklenirdi. `uidomprobe` bu hatayı yakaladı.
+**Typographic marks are not emoji.** `★ ✕ ⚠ ▸` are drawn by the font with `currentColor`; they follow the
+theme change. That is why they are not in the substitution table — if they were, a close button that
+already draws its own glyph would get a second one on top. `uidomprobe` caught exactly that.
 
 ---
 
-## Erişilebilirlik
+## Accessibility
 
-- **Renk asla tek başına.** Her durum rengi ayrıca bir glif ve bir kelime taşır (`warnLine`,
-  `.status[data-sev]`). Döteranopi ve tek renkli ekran ikisinde de okunur.
-- **Odak halkası** görünür ve `outline-offset` negatif değil.
-- **`prefers-reduced-motion`** her geçişi 0.001 ms'ye indirir; sahne sarsıntısı kapanır.
-- **`prefers-contrast: more`** deri dokusunu kaldırır, çizgileri tam opaklığa çeker.
-- **`forced-colors`** `Canvas` / `CanvasText` sistem renklerine düşer.
-- İkon-only düğmeler `aria-label` taşır; `uidomprobe` bunu kontrol eder.
+- **Colour is never the only channel.** Every state colour also carries a glyph and a word (`warnLine`,
+  `.status[data-sev]`). Readable under deuteranopia and on a monochrome screen.
+- **The focus ring** is visible and `outline-offset` is not negative.
+- **`prefers-reduced-motion`** reduces every transition to 0.001 ms; scene shake is turned off.
+- **`prefers-contrast: more`** removes the leather texture and brings lines to full opacity.
+- **`forced-colors`** falls back to the system `Canvas` / `CanvasText` colours.
+- Icon-only buttons carry `aria-label`; `uidomprobe` checks it.
 
 ---
 
-## Yeni bir renk veya glif eklemek
+## Adding a new colour or glyph
 
-1. Rengi `ui/design/tokens.ts` → `palette` içine ekleyin. Başka hiçbir yerde hex yazmayın.
-   Canvas çizen kod `CANVAS` kullanır: `ctx.fillStyle = 'var(--gold)'` **sessizce çalışmaz**.
-2. Glifi `ui/design/icons.ts` → `ICONS` içine ekleyin. `IconName` bu nesneden türetilir, ayrıca liste
-   tutulmaz: iki liste tutmak, yeni glifin çizilip *adlandırılamaması* demekti.
+1. Add the colour to `ui/design/tokens.ts` → `palette`. Do not write a hex anywhere else. Code that draws
+   to a canvas uses `CANVAS`: `ctx.fillStyle = 'var(--gold)'` **silently does nothing**.
+2. Add the glyph to `ui/design/icons.ts` → `ICONS`. `IconName` is derived from that object; there is no
+   second list. Keeping two lists meant a new glyph could be drawn and *not nameable*.
 3. `npm run design && npm run uidomprobe && npm run arch`.
-4. Plakayı yeniden üretin — plaka 05 glif ızgarasını `ICONS`'tan okur, elle tutmaz.
+4. Regenerate the plates — plate 05 reads the glyph grid from `ICONS` and does not keep its own copy.
 
-Bir rengi değiştirdiğinizde plakalar ve galeri **aynı commit'te** yeniden üretilir; yoksa doküman
-yanlış şeyi anlatır.
+When you change a colour, the plates and the gallery are regenerated **in the same commit**; otherwise the
+document tells the wrong story.

@@ -1,259 +1,272 @@
-# Project Sovereign — İyileştirme Analizi
+# Project Sovereign — Improvement Analysis
 
-> Kodu satır satır inceledim ve **tahmin etmek yerine ölçtüm**: simülasyonun aynısını (renderer ve
-> worker olmadan) çalıştıran bir headless test koşum seti ekledim, 20–150 oyun yılı boyunca
-> seed'ler hâlinde çalıştırdım. Aşağıdaki her iddianın yanında ölçüm ya da dosya/satır referansı var.
-
----
-
-## 0. Kısa hüküm
-
-Oyun **teknik olarak etkileyici** (17k satır, sıfır dış asset, deterministik worker simülasyonu,
-delta-netcode, 8 kültür, savaş/kuşatma/sefer/divan sistemleri, TR/EN tam çeviri). Sorun motor değil,
-**kapalı devre**: pek çok sistem birbirini beslemiyor. Somut olarak:
-
-- 40 oyun yılı sonunda **hiçbir vilayet el değiştirmiyor** (6 krallık, başlangıç sınırları aynen).
-- 12 kuşatma başlıyor, **0 tanesi tamamlanıyor**.
-- Krallıkların kasası 30 yılda 300–470 bin altına çıkıyor, orduları **büyümüyor** (44/47 ordu boşta).
-- `throne` zaferi **oyuncu hiçbir şey yapmadan 5. yılda** tetikleniyor (4/4 seed'de başlangıç sahibi kazanıyor).
-- `conquest` zaferi **150 yılda bile** ulaşılamıyor.
-
-Yani: **içerik var, kapanış yok.** Öncelik "yeni sistem eklemek" değil, mevcut halkaları birbirine
-bağlamak. Aşağıda P0 (kırık) → P3 (yapı) sırasıyla, her madde için kanıt + somut düzeltme + efor.
+> I read the code line by line and **measured instead of guessing**: I added a headless test harness that
+> runs the same simulation (without the renderer or the worker), and ran it across seeds for 20–150 game
+> years. Every claim below is backed by a measurement or a file/line reference.
 
 ---
 
-## 1. Ölçüm altyapısı (repoya eklendi)
+## 0. Short verdict
+
+The game is **technically impressive** (17k lines, zero external assets, deterministic worker simulation,
+delta netcode, 8 cultures, war/siege/campaign/Divan systems, complete TR/EN translation). The problem is
+not the engine, it is the **closed loop**: many systems do not feed each other. Concretely:
+
+- After 40 game years **no province changes hands** (6 kingdoms, starting borders unchanged).
+- 12 sieges start, **0 complete**.
+- Kingdoms' treasuries reach 300–470 thousand gold in 30 years, but their armies **do not grow**
+  (44/47 armies idle).
+- The `throne` victory triggers **in year 5 with the player doing nothing** (in 4/4 seeds the starting
+  owner wins).
+- The `conquest` victory is unreachable **even in 150 years**.
+
+In other words: **the content exists, the closure does not.** The priority is not "add a new system" but
+connecting the existing links. Below, in P0 (broken) → P3 (structure) order, each item has evidence + a
+concrete fix + effort.
+
+---
+
+## 1. Measurement infrastructure (added to the repo)
 
 ```bash
-npm run simcheck    -- 40 123456 normal 5   # yıl seed zorluk rakip
-npm run simprobe    -- 20                   # kuşatma / sahiplik değişimi
-npm run victoryprobe                        # zafer türü başına süre
-npm run armyprobe                           # ordu/garrison/kuşatma matematiği
+npm run simcheck    -- 40 123456 normal 5   # years seed difficulty rivals
+npm run simprobe    -- 20                   # siege / ownership churn
+npm run victoryprobe                        # time per victory kind
+npm run armyprobe                           # army/garrison/siege maths
 ```
 
-`tsx` ile doğrudan `src/` çalışır, bundle'a girmez. **Her denge değişikliğinden sonra bu üç sayıya
-bakmak yeterli:** (a) 10 yılda el değiştiren vilayet oranı, (b) tamamlanan/tamamlanmayan kuşatma,
-(c) 100 yıl sonunda hayatta kalan krallık sayısı.
+`tsx` runs `src/` directly and does not enter the bundle. **After every balance change, looking at these
+three numbers is enough:** (a) the share of provinces changing hands in 10 years, (b) completed/uncompleted
+sieges, (c) how many kingdoms survive 100 years.
 
-Mevcut taban çizgisi (`40y / seed 123456 / normal / 5 rakip`):
+The current baseline (`40y / seed 123456 / normal / 5 rivals`):
 
-| Metrik | Şu an | Hedef (makul) |
+| Metric | Now | Reasonable target |
 |---|---|---|
-| El değiştiren vilayet / 10 yıl | ~%1 | %8–15 |
-| Tamamlanan kuşatma | 0/12 | >%70 |
-| 100 yıl sonra krallık sayısı | 6/6 | 2–4 |
-| Ordu gücü / manpowerMax | %20–45 | %60–80 |
-| Kasa / aylık gelir | 300× | 5–15× |
-| `throne` zaferi | 5.0 yıl (bedava) | 25–60 yıl, çekişmeli |
+| Provinces changing hands / 10 years | ~1% | 8–15% |
+| Sieges completed | 0/12 | >70% |
+| Kingdoms alive after 100 years | 6/6 | 2–4 |
+| Army strength / manpowerMax | 20–45% | 60–80% |
+| Treasury / monthly income | 300× | 5–15× |
+| `throne` victory | 5.0 years (free) | 25–60 years, contested |
 
 ---
 
-## 2. P0 — Kırık halkalar (bunlar olmadan oyun "oynanmıyor")
+## 2. P0 — Broken links (without these the game "is not playable")
 
-### P0-1. Fetih imkânsız: kuşatma sadece *işgal*, sahiplik asla devrolmuyor
-- **Kanıt:** `CombatResolver.ts:487` kuşatma bitince yalnızca `p.controller` yazıyor. `p.owner`
-  yalnızca `DiplomacySystem.ts:68` (`endWar` barış şartları) içinde değişiyor. Barış şartları ise
-  yalnızca *fiilen işgal edilmiş* vilayetleri isteyebiliyor (`AISystem.ts:110`), ve bütçesi
-  `ws * 0.9`; şehir 20, kale 12 puan. → Ölçüm: 20 yılda 4 sahiplik değişimi (dördü de aynı ay),
-  12 kuşatma başladı, 0 tamamlandı.
-- **Neden kritik:** Grand strategy'nin ana geri bildirim döngüsü (savaş → toprak → güç) hiç kapanmıyor.
-- **Öneri:**
-  1. Kuşatma tamamlanınca vilayet `controller` olarak işaretlensin **ve** "işgal süresi" sayacı
-     başlasın; savaş bitmeden X ay (ör. 6–12 ay) kesintisiz elde tutulan vilayet `owner`'a geçsin
-     (EU4 "occupied → annexed at peace" mantığının basitleştirilmişi).
-  2. Barış masasında **savaş hedefi (war goal)** kavramı: savaş ilanında 1–3 hedef vilayet seçilir,
-     `ws` o hedeflere göre hesaplanır, barış talebi hedeflerle sınırlı olur.
-  3. "Core / claim" alanı: sahiplik değişince `claim` yazılır; claim'siz vilayet daha yüksek unrest
-     üretir (mevcut `loyalty/unrest` alanları hazır).
-- **Efor:** M (1–2 gün). Etki: **en yüksek.**
+### P0-1. Conquest is impossible: a siege only *occupies*, ownership never transfers
+- **Evidence:** `CombatResolver.ts:487` writes only `p.controller` when a siege ends. `p.owner` changes
+  only inside `DiplomacySystem.ts:68` (peace terms). But peace terms can only demand provinces that are
+  *actually occupied* (`AISystem.ts:110`), and the budget is `ws * 0.9`; a city is 20 points, a castle 12.
+  → Measurement: 4 ownership changes in 20 years (all four in the same month), 12 sieges started, 0
+  completed.
+- **Why it is critical:** the main feedback loop of a grand strategy game (war → land → power) never closes.
+- **Proposal:**
+  1. When a siege completes, mark the province as `controller` **and** start an "occupation timer"; a
+     province held continuously for X months (e.g. 6–12) before the war ends transfers to `owner` (a
+     simplified version of EU4's "occupied → annexed at peace").
+  2. A **war goal** concept at the peace table: 1–3 target provinces are picked when war is declared, `ws`
+     is computed against those targets, and the peace demand is limited to the targets.
+  3. A "core / claim" field: a `claim` is written when ownership changes; an unclaimed province produces
+     more unrest (the existing `loyalty/unrest` fields are ready).
+- **Effort:** M (1–2 days). Impact: **highest.**
 
-### P0-2. Kuşatma matematiği savaş süresiyle uyumsuz
-- **Kanıt:** `armyprobe` çıktısı — başkent kuşatması: 200 güçle **259 gün**, 400 güçle 203 gün,
-  1000 güçle 81 gün (`baseDays = 20 + fort*18 + garrison/25`, `CombatResolver.ts:471`).
-  AI ise `war age > 4800 tick (=480 gün)` olunca otomatik barış istiyor (`AISystem.ts:108`) **ve**
-  kuşatma sürerken orduları başka yere yolluyor (`summonArmies`, `AISystem.ts:170`), bu da
-  `startSieges`'in `attackerGone` ile kuşatmayı silmesine yol açıyor.
-- **Ölçüm:** Kuşatma ilerlemesi bir kez %100'e ulaştı ama yakalama olmadı (o an bitti).
-- **Öneri:** `baseDays`'i ordu/garrison oranına daha duyarlı yap (ör. 10 + fort*10 + garrison/60,
-  ve `rate` alt sınırı 0.4 → 1.0), AI'ya "kuşatmayı bırakma" kilidi ekle (sadece düşman ordusu
-  26 birim içeri girerse kaldır), otomatik barış eşiğini 480 → 900 güne çıkar.
-- **Efor:** S (birkaç saat).
+### P0-2. Siege maths does not fit war duration
+- **Evidence:** `armyprobe` output — a capital siege with 200 strength takes **259 days**, with 400
+  strength 203 days, with 1000 strength 81 days (`baseDays = 20 + fort*18 + garrison/25`,
+  `CombatResolver.ts:471`). Meanwhile the AI auto-peaces at `war age > 4800 ticks (=480 days)`
+  (`AISystem.ts:108`) **and** sends its armies elsewhere while a siege is running (`summonArmies`,
+  `AISystem.ts:170`), which leads `startSieges` to delete the siege via `attackerGone`.
+- **Measurement:** siege progress reached 100% once but there was no capture (the siege ended at that
+  moment).
+- **Proposal:** make `baseDays` more sensitive to the army/garrison ratio (e.g. 10 + fort*10 + garrison/60,
+  and raise the `rate` floor from 0.4 to 1.0), add a "do not abandon the siege" lock for the AI (lift only
+  if an enemy army comes within 26 units), and raise the auto-peace threshold from 480 to 900 days.
+- **Effort:** S (a few hours).
 
-### P0-3. `throne` zaferi bedava
-- **Kanıt:** `WorldGenerator.ts:1163-1172` — taht = merkeze en yakın **şehir**, ama
-  `realmStarts.includes(c) ? 120 : 0` cezası dünya ölçeğinde (1600 birim, 307 vilayet) çok küçük.
-  Sonuç: 4/4 seed'de taht bir krallık başkenti. `checkVictory` 5 yıl kesintisiz elde tutmayı zafer
-  sayıyor (`WorldState.ts:368`) → oyun başlar başlamaz AI kazanıyor. `victoryprobe`: **throne = 5.0 yıl**.
-- **Öneri:** Taht adaylarından `realmStarts`'ı tamamen çıkar; tahtı **tarafsız/sahipsiz** bir şehir
-  yap (başlangıçta `owner = -1` veya küçük bir "throne guard" garrison'ı). Böylece hem gerçek bir
-  hedef olur hem de 5 yıllık sayaç ancak fetihle başlar.
-- **Efor:** S.
+### P0-3. The `throne` victory is free
+- **Evidence:** `WorldGenerator.ts:1163-1172` — the throne is the **city** nearest the centre, but the
+  `realmStarts.includes(c) ? 120 : 0` penalty is tiny at world scale (1600 units, 307 provinces). Result:
+  in 4/4 seeds the throne is a kingdom capital. `checkVictory` counts 5 uninterrupted years as victory
+  (`WorldState.ts:368`) → the AI wins as soon as the game starts. `victoryprobe`: **throne = 5.0 years**.
+- **Proposal:** remove `realmStarts` from the throne candidates entirely; make the throne a
+  **neutral/unowned** city (`owner = -1` at the start, or a small "throne guard" garrison). That makes it a
+  real objective and the 5-year counter can only start with a conquest.
+- **Effort:** S.
 
-### P0-4. `sovereignty` zaferi de neredeyse bedava (en büyük krallık kazanıyor)
-- **Kanıt:** `victoryprobe`: **24.2 yıl**, kazanan seed'de en büyük başlayan krallık (81 vilayet).
-  Skorun ana bileşeni vilayet sayısı ve kimse savaşmadığı için sıralama başlangıçta belirleniyor.
-- **Öneri:** P0-1/P0-2 düzeltilince kendiliğinden anlamlı olur; ek olarak eşiği sabit `total*0.6`
-  yerine "ikinci en iyi krallığın 1.5 katı" gibi **göreli** yap, ve 150 yıl sonu kararını skor
-  eşitliğinde değil "en yüksek skor + en az 2 savaş kazanmış olma" şartına bağla.
-- **Efor:** S (P0-1 sonrası).
+### P0-4. The `sovereignty` victory is nearly free too (the largest kingdom wins)
+- **Evidence:** `victoryprobe`: **24.2 years**, and the winner is the kingdom that started largest
+  (81 provinces). The main component of the score is province count, and since nobody fights, the ranking is
+  decided at the start.
+- **Proposal:** it becomes meaningful on its own once P0-1/P0-2 are fixed; in addition, make the threshold
+  **relative** instead of a fixed `total*0.6` — e.g. "1.5× the runner-up" — and tie the 150-year decision to
+  "highest score + at least 2 wars won" rather than a score tie.
+- **Effort:** S (after P0-1).
 
-### P0-5. `conquest` zaferi tanım gereği imkânsız
-- **Kanıt:** `alive.length === 1` şartı; P0-1 yüzünden vilayet el değiştiremediği için 150 yılda
-  bile 6 krallık ayakta. Ayrıca `checkRealmDeath` yalnızca vilayet sayısı 0 olunca ölüyor.
-- **Öneri:** Ya P0-1 ile fetih mümkün kılınsın, ya da "hegemonya" tanımı: tüm başkentler ele
-  geçirilmiş **veya** kalan krallıklar vassal. Vassal sistemi zaten var (`vassalOf`, `VassalGovernance`),
-  sadece zafer koşuluna bağlanmamış.
-- **Efor:** S–M.
+### P0-5. The `conquest` victory is impossible by definition
+- **Evidence:** the `alive.length === 1` condition; because of P0-1 ownership could not change, so 6
+  kingdoms are still standing even in 150 years. Also `checkRealmDeath` only dies when the province count
+  is 0.
+- **Proposal:** either make conquest possible via P0-1, or define "hegemony": every capital captured **or**
+  the remaining kingdoms are vassals. A vassal system already exists (`vassalOf`, `VassalGovernance`), it is
+  just not wired into the victory condition.
+- **Effort:** S–M.
 
-### P0-6. AI zorluk seviyesi sadece "başlangıç kasası + saldırganlık"
-- **Kanıt:** `WorldState.ts:205` `const mul = DIFF_AI[cfg.difficulty]`; kullanıldığı tek yerler
-  başlangıç `gold` (`~241`) ve `ai.aggression`. Normal'de 305k altın, brutal'de 98k altın ama
-  **vilayet sayıları birebir aynı** → zorluk, oyuncuya değil sadece AI'nın ilk kasasına dokunuyor.
-- **Öneri:** `DifficultyConfig` tablosu: AI geliri, manpower dolum hızı, barış kabul eşiği, düşünme
-  sıklığı, oyuncu için upkeep vergisi. Ölçülebilir olması için harness'a `--difficulty` zaten var.
-- **Efor:** S–M.
-
----
-
-## 3. P1 — Denge: "her şey var ama kimse kullanmıyor"
-
-### P1-1. Para birikiyor, ordu büyümüyor (en büyük "his" sorunu)
-- **Ölçüm (30 yıl):** her krallıkta 275k–315k altın, aylık gelir +850…+1230, bina seviyeleri
-  ~2.1/3 (yani harcanabilir), buna karşın ordu 1393–3960 asker, `manpowerMax` 3553–9049.
-  Yani **potansiyel ordunun %20–45'i** var.
-- **Kök neden:** `AISystem.ts:152` `want = 2 + provinceCount/14 + (savaşta ? 1 : 0)` → 76 vilayetli
-  krallık **7 ordu** ile sınırlı; `raiseArmy` da gelirin %1'ini harcıyor. Altın için başka musluk yok.
-- **Öneri:**
-  1. `want`'ı savaş durumuna göre dinamik yap: barışta `2 + prov/20`, savaşta `4 + prov/10`, ve
-     **altın > 3× aylık gelir** ise ek ordu. (tek satır, en yüksek getirili değişiklik)
-  2. `recruitUnits` ile mevcut orduları doldur (şu an sadece `raiseArmy` var).
-  3. Altın musluğu: maaş (`upkeepOf`) mevcut ama barışta ordu yok → **inşaat maliyetlerini
-     gelirle orantılı** hale getir (`buildingCost` × gelir/300), ya da bina seviyesi 3 → 5.
-  4. Fazla altına "prestij/onur" dönüşümü (festival, saray, hediye) — hem harcama hem diplomasi.
-- **Efor:** S–M.
-
-### P1-2. Ordu kullanımı pasif
-- **Ölçüm:** 47 ordunun **44'ü boşta** (`path=[]`, savaş/kuşatma yok). AI düşünme aralığı 40–90 tick
-  (`AISystem.ts:193`) ama `manageArmies` sadece tek "lead" orduya emir veriyor; diğerleri
-  `defend/patrol` ile kendi vilayetinde bekliyor.
-- **Öneri:** Ordu rollerini ayır: **front army** (hedef vilayet), **siege corps** (kuşatma),
-  **home guard** (sadece sınır vilayetlerinde devriye), **raider** (yağma). Mevcut
-  `ORDER_KINDS` (`patrol/defend/hunt/raid/besiege/escort`) altyapısı hazır — sadece atama mantığı yok.
-- **Efor:** M.
-
-### P1-3. Vergi/refah döngüsü tek yönlü
-- **Ölçüm:** refah ortalaması **55**, kapasite ortalaması **93** → havuz sürekli %40 eksik.
-  `collectTax` her ay havuzun %7'sini alıyor, günlük rejenerasyon `dailyEconomy` içinde ~0.4 civarı.
-- **Öneri:** Rejenerasyonu "savaş yok + yol/pazar" koşuluna daha güçlü bağla, `taxHeat` cezasını
-  görünür yap (info panelde "bu vilayet 3 aydır ağır vergiliyor" gibi), ve oyuncuya **otomatik
-  vergi politikası** (düşük/normal/ağır) sun. Şu an oyuncu manuel toplama ile kendini cezalandırıyor
-  gibi hissettiriyor (35 heat!).
-- **Efor:** S–M.
-
-### P1-4. İsyanlar var ama sonuçları yok
-- **Ölçüm:** 20 yılda 96–131 rebel olayı, ama vilayet sahipliği değişmiyor.
-- **Öneri:** İsyan başarılı olursa (`rebelSiege` tamamlanınca `controller = -1`) vilayet birkaç ay
-  sonra **komşu kültür krallığına** veya bağımsız hale gelsin; oyuncu için de aynı kural.
-  Ayrıca isyancı lideri `Character` olarak üret (mevcut `makeCharacter`) → ileride "eski kralın
-  oğlu döndü" tipi anlatı.
-- **Efor:** M.
-
-### P1-5. Kuşatma / savaş için geri bildirim yok
-- `Siege`'da `mode` var (`starve/assault`) ama AI hiç `assault` kullanmıyor; oyuncu da kullanmak
-  için sebep görmüyor. Savaş ekranında "ne kadar kaldı, neden yavaş" bilgisi yok.
-- **Öneri:** Kuşatma kartına "tahmini kalan gün + hangi faktör (fort/garrison/hava) yüzünden"
-  satırı; `siegeMode` değiştirmek için HUD butonu (komut zaten var: `SimWorker.ts:494`).
-- **Efor:** S.
+### P0-6. AI difficulty is only "starting treasury + aggression"
+- **Evidence:** `WorldState.ts:205` `const mul = DIFF_AI[cfg.difficulty]`; the only places it is used are
+  the starting `gold` (`~241`) and `ai.aggression`. On normal 305k gold, on brutal 98k gold, but the
+  **province counts are identical** → difficulty only touches the AI's first treasury, not the player.
+- **Proposal:** a `DifficultyConfig` table: AI income, manpower refill rate, peace acceptance threshold,
+  thinking frequency, upkeep tax for the player. A `--difficulty` flag already exists on the harness so it
+  can be measured.
+- **Effort:** S–M.
 
 ---
 
-## 4. P2 — Oyuncu hissi / öğrenilebilirlik (yeni oyuncuyu kaybediyoruz)
+## 3. P1 — Balance: "everything exists but nobody uses it"
 
-### P2-1. İlk 10 dakikada "ne yapmalıyım?" cevabı yok
-- Menüde 7 satırlık rehber var (`MainMenu.ts` `renderGuide`), ama oyun içinde **hiç hedef yok**.
-  Oyuncu başkentte 3 orduyla başlıyor, vergi otomatik, savaş 150 gün yasak (`AISystem.ts:135`
-  oyuncuya 150 gün dokunmuyor) → ilk 5 dakika boş.
-- **Öneri (en yüksek getirili UX işi): "Divan önerileri" paneli.** Ayda 2–3 somut, tıklanabilir
-  öneri üret: "Vilayet #12 refahı düşük → pazar inşa et (240 altın)", "Manpower 5000, ordu 1200 →
-  yeni alay kur", "Komşu X ile ilişki -18, hediye gönder". Veriler zaten hazır; sadece kural seti.
-  Bu panel hem tutorial hem "ne yapmalıyım" hem de P1-1'in çözümü olur.
-- **Efor:** M. **Etki: en yüksek ikinci.**
+### P1-1. Money piles up, armies do not grow (the biggest "feel" problem)
+- **Measurement (30 years):** 275k–315k gold per kingdom, monthly income +850…+1230, building levels
+  ~2.1/3 (i.e. spendable), yet armies are 1,393–3,960 soldiers against `manpowerMax` 3,553–9,049.
+  In other words **20–45% of the potential army** exists.
+- **Root cause:** `AISystem.ts:152` `want = 2 + provinceCount/14 + (at war ? 1 : 0)` → a 76-province kingdom
+  is capped at **7 armies**; `raiseArmy` also spends only 1% of income. There is no other spigot for gold.
+- **Proposal:**
+  1. Make `want` dynamic with war state: in peacetime `2 + prov/20`, at war `4 + prov/10`, and an extra
+     army if **gold > 3× monthly income**. (One line, the highest-yield change.)
+  2. Fill existing armies with `recruitUnits` (currently only `raiseArmy` exists).
+  3. A gold spigot: upkeep (`upkeepOf`) exists but there are no armies in peacetime → make **building costs
+     proportional to income** (`buildingCost` × income/300), or raise building level 3 → 5.
+  4. A conversion for surplus gold into "prestige/honour" (festival, palace, gift) — spending and diplomacy
+     at once.
+- **Effort:** S–M.
 
-### P2-2. Karakter sistemi var, drama yok
-- `Character` (yaş, 10 trait, loyalty/authority/martial/stewardship/diplomacy) tamamen modellenmiş;
-  kullanımı: hükümdar ölümü + vassal isyanı. Trait'lerin çoğu hiç okunmuyor.
-- **Öneri:** Ucuz içerik: (a) veliaht eğitimi (odak seç → stat gelişimi), (b) 3–4 saray olayı
-  (ziyafet, düello, komplo — `just/cruel/schemer` trait'lerini kullan), (c) evlilik ittifakı
-  (mevcut `alliance` treaty'sine bağla). Her biri 1 dosya, aynı event altyapısı (`emit`).
-- **Efor:** M. Etki: "hikâye" hissi, tekrar oynanabilirlik.
+### P1-2. Army usage is passive
+- **Measurement:** **44 of 47** armies are idle (`path=[]`, no battle/siege). The AI thinking interval is
+  40–90 ticks (`AISystem.ts:193`), but `manageArmies` only gives an order to a single "lead" army; the rest
+  wait in their own province with `defend/patrol`.
+- **Proposal:** separate army roles: **front army** (target province), **siege corps** (siege), **home
+  guard** (patrol border provinces only), **raider** (raid). The existing `ORDER_KINDS`
+  (`patrol/defend/hunt/raid/besiege/escort`) infrastructure is ready — only the assignment logic is missing.
+- **Effort:** M.
 
-### P2-3. Bilgi okunabilirliği
-- HUD `update()` her 250 ms'de komple yeniden kuruluyor (`clear(this.topLeft)` + yeniden DOM).
-  4 Hz DOM yeniden inşası GC ve FPS dalgalanması demek; ayrıca değerler "zıplıyor".
-- **Öneri:** anahtar bazlı güncelleme (`bu.textContent = ...`), sayı geçişlerinde kısa animasyon.
-  Bilgi panelinde de `Math.floor(tick/5)` imzası yüzünden panel her 0.5 sn yeniden çiziliyor.
-- **Efor:** S–M. Etki: algılanan kalite (FPS'ten çok "premium his").
+### P1-3. The tax/prosperity loop is one-way
+- **Measurement:** average prosperity **55**, average capacity **93** → the pool is permanently 40% short.
+  `collectTax` takes 7% of the pool every month, and daily regeneration is around ~0.4 inside
+  `dailyEconomy`.
+- **Proposal:** tie regeneration more strongly to "no war + roads/market", make the `taxHeat` penalty
+  visible (e.g. "this province has been heavily taxed for 3 months" in the info panel), and offer the
+  player an **automatic tax policy** (low/normal/heavy). Right now the player feels that manual collection
+  punishes themself (35 heat!).
+- **Effort:** S–M.
 
-### P2-4. Mobil / dokunmatik yok
-- Sağ tık = emir, `edgePan` fare tabanlı, HUD panelleri sabit genişlikte (560px / 370px), hiç
-  `@media (pointer: coarse)` yok.
-- **Öneri:** (a) seç → haritaya dokun = emir (sağ tık alternatifi), (b) iki parmak pinch zoom,
-  (c) küçük ekranda info paneli alt sheet, (d) `edgePan` dokunmatikte kapalı varsayılan.
-- **Efor:** M–L. Etki: pazar erişimi (Web oyunlarının %30–40'ı mobil).
+### P1-4. Rebellions happen but have no consequences
+- **Measurement:** 96–131 rebel events over 20 years, but no province ownership changes.
+- **Proposal:** if a rebellion succeeds (when `rebelSiege` completes, `controller = -1`), the province
+  should **join a neighbouring culture's kingdom** after a few months, or become independent; the same rule
+  for the player. Also generate the rebel leader as a `Character` (the existing `makeCharacter`) → an
+  "the old king's son has returned" kind of narrative later.
+- **Effort:** M.
 
-### P2-5. Kayıt sürümü katı
-- `WORLD_VERSION = 3`, farklıysa kayıt reddediliyor (`SimWorker.ts:346`). Her denge yaması eski
-  kayıtları öldürür ve playtest geri bildirimi kaybolur.
-- **Öneri:** `migrate(world, fromVersion)` fonksiyonu; bilinmeyen alanlar için default doldur
-  (`dynamicRoads` gibi alanlar zaten bu şekilde eklenmiş — aynı desen tüm şemaya uygulanabilir).
-- **Efor:** S.
+### P1-5. No feedback for sieges/war
+- `Siege` has a `mode` (`starve/assault`) but the AI never uses `assault`; the player also sees no reason to
+  use it. The war screen has no "how much is left, why is it slow" information.
+- **Proposal:** a line in the siege card with "estimated days remaining + which factor (fort/garrison/
+  weather) is responsible"; a HUD button to change `siegeMode` (the command already exists:
+  `SimWorker.ts:494`).
+- **Effort:** S.
 
 ---
 
-## 5. P3 — Yapı ve teknik borç (ilerisi için)
+## 4. P2 — Player feel / learnability (we are losing the new player)
 
-| Konu | Bulgu | Öneri | Efor |
+### P2-1. In the first 10 minutes there is no answer to "what should I do?"
+- The menu has a 7-line guide (`MainMenu.ts` `renderGuide`), but in-game there is **no objective at all**.
+  The player starts with 3 armies in the capital, tax is automatic, war is forbidden for 150 days
+  (`AISystem.ts:135` does not touch the player for 150 days) → the first 5 minutes are empty.
+- **Proposal (the highest-yield UX work): a "Divan advice" panel.** Produce 2–3 concrete, clickable
+  suggestions per month: "Province #12 prosperity is low → build a market (240 gold)", "Manpower 5000,
+  army 1200 → raise a new regiment", "Relations with neighbour X are -18, send a gift". The data is already
+  there; only a rule set is missing. This panel becomes the tutorial, the "what should I do", and the
+  solution to P1-1 at once.
+- **Effort:** M. **Impact: the second highest.**
+
+### P2-2. The character system exists, the drama does not
+- `Character` (age, 10 traits, loyalty/authority/martial/stewardship/diplomacy) is fully modelled; its uses
+  are: ruler death + vassal rebellion. Most traits are never read.
+- **Proposal:** cheap content: (a) heir upbringing (pick a focus → stat growth), (b) 3–4 court events
+  (banquet, duel, plot — using the `just/cruel/schemer` traits), (c) marriage alliance (tie it to the
+  existing `alliance` treaty). Each is one file, the same event infrastructure (`emit`).
+- **Effort:** M. Impact: a sense of "story", replayability.
+
+### P2-3. Information readability
+- The HUD `update()` rebuilt itself completely every 250 ms (`clear(this.topLeft)` + fresh DOM). A 4 Hz DOM
+  rebuild means GC and FPS fluctuation; values also "jump".
+- **Proposal:** key-based updates (`bu.textContent = ...`) with a short animation on number transitions.
+  The info panel also redraws every 0.5 s because of a `Math.floor(tick/5)` signature.
+- **Effort:** S–M. Impact: perceived quality (more "premium feel" than FPS).
+
+### P2-4. No mobile / touch support
+- Right click = order, `edgePan` is mouse-based, HUD panels have fixed widths (560px / 370px), and there is
+  no `@media (pointer: coarse)` anywhere.
+- **Proposal:** (a) select → tap the map = order (the right-click alternative), (b) two-finger pinch zoom,
+  (c) the info panel becomes a bottom sheet on small screens, (d) `edgePan` off by default on touch.
+- **Effort:** M–L. Impact: market reach (30–40% of web games are mobile).
+
+### P2-5. The save version is strict
+- `WORLD_VERSION = 3`; a different version rejects the save (`SimWorker.ts:346`). Every balance patch kills
+  old saves and playtest feedback is lost.
+- **Proposal:** a `migrate(world, fromVersion)` function; fill defaults for unknown fields (`dynamicRoads`
+  and similar fields were already added this way — the same pattern can be applied to the whole schema).
+- **Effort:** S.
+
+---
+
+## 5. P3 — Structure and technical debt (for later)
+
+| Topic | Finding | Proposal | Effort |
 |---|---|---|---|
-| Dosya boyutları | `SceneManager.ts` 1419, `WorldGenerator.ts` 1395, `en.ts` 766 satır | `SceneManager` → `WorldView`/`EntityView`/`MapModeView`; i18n JSON'a | M |
-| Ölü kod | `collectAll`, `wartimeRisk`, `computeScore` (aynen `monthlyEconomy` içinde tekrar), `lastCollect` alanı hiç kullanılmıyor | Sil veya kullan; skoru tek yerde hesapla | S |
-| Delta diffing | Her tick tüm entity'ler için `JSON.stringify` (`SimWorker.ts:44` `Track`) | Alan-bazlı dirty flag; 307 vilayet × 10 Hz'de ciddi tasarruf | M |
-| Test yok | `tsc` temiz, build 3.1 MB (~886 KB gzip), ama tek test yok | `simcheck`'i CI'a bağla: "10 yılda en az N vilayet el değiştirmeli" altın kural testi | S |
-| Bundle | Tek dosya 886 KB gzip | `three` tree-shake / lazy `CityInteriorView`; ilk yükleme + menü haritası ayrı chunk | M |
-| Zorluk/ayar verisi | Ayarlar `SettingsConfig` içinde dağınık, denge sabitleri `AISystem`/`EconomySystem` içine gömülü | `balance.ts` tek dosya: tüm sabitler + zorluk tablosu (mod desteğine de zemin) | S |
-| Seed/replay | Deterministik RNG var, ama `Math.random()` iki yerde (`SoundEngine` gürültüsü — zararsız) | Sim içinde `Math.random` kullanılmadığını CI'da doğrula | S |
+| File sizes | `SceneManager.ts` 1419, `WorldGenerator.ts` 1395, `en.ts` 766 lines | `SceneManager` → `WorldView`/`EntityView`/`MapModeView`; i18n to JSON | M |
+| Dead code | `collectAll`, `wartimeRisk`, `computeScore` (duplicated verbatim inside `monthlyEconomy`), the `lastCollect` field is never used | Delete or use; compute the score in one place | S |
+| Delta diffing | `JSON.stringify` for every entity every tick (`SimWorker.ts:44` `Track`) | Field-based dirty flags; a significant saving at 307 provinces × 10 Hz | M |
+| No tests | `tsc` is clean, the build is 3.1 MB (~886 KB gzip), but there is not a single test | Wire `simcheck` into CI: a golden-rule test "at least N provinces must change hands in 10 years" | S |
+| Bundle | One file, 886 KB gzip | `three` tree-shaking / lazy `CityInteriorView`; split the first load and the menu map into separate chunks | M |
+| Difficulty/settings data | Settings are scattered inside `SettingsConfig`, balance constants are hardcoded in `AISystem`/`EconomySystem` | One `balance.ts` file: all constants + the difficulty table (also groundwork for mods) | S |
+| Seed/replay | A deterministic RNG exists, but `Math.random()` appears in two places (`SoundEngine` noise — harmless) | Verify in CI that no `Math.random` is used inside the sim | S |
 
 ---
 
-## 6. "Bugün başlanacak 5 hamle" (yüksek getiri / düşük risk)
+## 6. "Five moves to start today" (high yield / low risk)
 
-1. **AI ordu talebi + doldurma** (P1-1) — `AISystem.ts:152`: dinamik `want`, `recruitUnits` ile
-   kadro tamamlama. → Kasa erimeye, ordular büyümeye başlar.
-2. **Kuşatma hızı + terk etmeme** (P0-2) — `baseDays` ve `rate` alt sınırı; `summonArmies`'e
-   kuşatma kilidi. → Kuşatmalar bitmeye başlar.
-3. **İşgal → ilhak** (P0-1) — kuşatmadan sonra N ay elde tutulan vilayet sahiplik değiştirir;
-   barış masasında hedef vilayet. → Harita değişmeye başlar. *(en büyük etki)*
-4. **Tahtı tarafsızlaştır** (P0-3) — `WorldGenerator.ts:1167`. → Bedava zafer biter.
-5. **Divan önerileri paneli** (P2-1) — ayda 2–3 tıklanabilir öneri. → Yeni oyuncu oyunda kalır.
+1. **AI army demand + filling** (P1-1) — `AISystem.ts:152`: dynamic `want`, roster completion with
+   `recruitUnits`. → Treasuries start draining, armies start growing.
+2. **Siege speed + not abandoning** (P0-2) — `baseDays` and the `rate` floor; a siege lock in
+   `summonArmies`. → Sieges start finishing.
+3. **Occupation → annexation** (P0-1) — a province held for N months after a siege changes ownership;
+   target provinces at the peace table. → The map starts changing. *(the biggest impact)*
+4. **Neutralise the throne** (P0-3) — `WorldGenerator.ts:1167`. → The free victory ends.
+5. **Divan advice panel** (P2-1) — 2–3 clickable suggestions per month. → The new player stays in the game.
 
-Her birinden sonra `npm run simprobe` ve `npm run victoryprobe` ile "hedef tablo"ya (bölüm 1)
-yaklaşıp yaklaşmadığını kontrol et. Değişiklikler birbirinden bağımsız uygulanabilir; 1+2 birlikte
-en hızlı farkı yaratır.
-
----
-
-## 7. Zaten iyi olanlar (bozmamak lazım)
-
-- **Mimari:** sim (worker, 10 TPS, deterministik RNG) / render (three.js, LOD tier) / UI ayrımı
-  temiz; delta paketleri ve `structuredClone` tabanlı kayıt akışı sağlam.
-- **Prosedürel üretim:** tek `seed`'den kıta/dağ/nehir/yol/köprü/vilayet/army banner — sıfır asset.
-- **Savaş derinliği:** lane/shield-wall/flank, shattered retreat + immunity, overrun ile sonsuz
-  kaç-kovala engellenmiş; Kurultay doktrinleri risk ölçümüyle. Bu kısım gerçekten iyi.
-- **Lojistik:** kurye rotası (hızlı/güvenli), ikmal, mevsimsel attrition — kavramsal olarak güçlü.
-- **i18n:** TR/EN satır satır eşit (766/766), `t()`/`tt()` ayrımı ve tipli anahtarlar düzgün.
-- **Ayarlar:** kalite presetleri gerçekten render'a bağlı (`terrainDetail`, `clouds`, `weatherDensity`).
+After each one, check with `npm run simprobe` and `npm run victoryprobe` whether you are approaching the
+"target table" (section 1). The changes can be applied independently; 1+2 together make the fastest
+difference.
 
 ---
 
-*Rapor, `npm run simcheck/simprobe/victoryprobe/armyprobe` çıktılarına dayanır; sayılar
-seed 123456 (aksini belirtmedikçe), normal zorluk, 5 rakip, 30–40 oyun yılı koşumlarından.*
+## 7. Things that are already good (do not break them)
+
+- **Architecture:** the sim (worker, 10 TPS, deterministic RNG) / render (three.js, LOD tier) / UI split is
+  clean; delta packets and the `structuredClone`-based save flow are solid.
+- **Procedural generation:** continent/mountain/river/road/bridge/province/army banner from a single `seed`
+  — zero assets.
+- **Combat depth:** lane/shield-wall/flank, shattered retreat + immunity, overrun preventing endless
+  chase-and-flee; War Council doctrines with risk measurement. This part is genuinely good.
+- **Logistics:** courier routing (fast/safe), supply, seasonal attrition — conceptually strong.
+- **i18n:** TR/EN line for line (766/766), the `t()`/`tt()` split and typed keys are well done.
+- **Settings:** quality presets are genuinely wired into the renderer (`terrainDetail`, `clouds`,
+  `weatherDensity`).
+
+---
+
+*The report is based on the output of `npm run simcheck/simprobe/victoryprobe/armyprobe`; numbers come from
+seed 123456 (unless stated otherwise), normal difficulty, 5 rivals, 30–40 game-year runs.*
