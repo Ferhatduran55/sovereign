@@ -15,6 +15,7 @@ import { fmtNum, clamp } from '../shared/util/math';
 import { bar, button, clear, div, el, field, hex, interactionGuard, select, span } from './dom';
 import { statValue, iconButton, glyphNode, closeButton, glyphButton, glyph } from './design/chrome';
 import { CANVAS } from './design/tokens';
+import { bound } from './i18n-bindings';
 import { repaintIcons } from './design/install';
 import { icon } from './design/icons';
 import type { IconName } from './design/icons';
@@ -570,7 +571,7 @@ export class HudOverlay {
       switch (tk.kind) {
         case 'collectTax': return t('task.collectTax');
         case 'holdCourt': return t('task.holdCourt');
-        case 'governor': return t('task.governor');
+        case 'governor': return bound('task.governor');
         case 'invest': return t('task.invest', { building: tt(`building.${tk.building}`) });
         case 'recruit': return t('task.recruit', { count: tk.count, unit: tt(`unit.${tk.unit}`) });
         case 'raiseArmy': return t('task.raiseArmy');
@@ -591,7 +592,7 @@ export class HudOverlay {
         { value: 'raiseArmy', label: t('task.raiseArmy') },
         { value: 'collectTax', label: t('task.collectTax') },
         { value: 'holdCourt', label: t('task.holdCourt') },
-        { value: 'governor', label: t('task.governor') },
+        { value: 'governor', label: bound('task.governor') },
         { value: 'invest', label: t('task.invest', { building: '...' }) },
       ], bf.taskKind, (v) => {
         bf.taskKind = v;

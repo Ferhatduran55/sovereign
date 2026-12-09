@@ -13,6 +13,7 @@ import { fmtNum } from '../shared/util/math';
 import { bar, button, clear, div, el, interactionGuard, select, span } from './dom';
 import { iconButton, warnLine, chip, closeButton, glyphButton } from './design/chrome';
 import type { IconName } from './design/icons';
+import { bound } from './i18n-bindings';
 import type { GameApi } from './GameApi';
 import { PAYLOAD_ICON, STANCE_ICON, TITLE_ICON, UNIT_ICON, armyName, realmName, riskColor } from './format';
 
@@ -160,7 +161,7 @@ export class InfoBoxPanel {
       iconButton(viaIcon, t('info.collectTax'), () => api.send({ type: 'collectTax', province: id }), 'btn small'),
       iconButton(viaIcon, t('info.holdCourt'), () => api.send({ type: 'holdCourt', province: id }), 'btn small'),
     );
-    if (p.governor < 0) acts.append(iconButton(viaIcon, t('info.appoint'), () => api.send({ type: 'governor', province: id }), 'btn small'));
+    if (p.governor < 0) acts.append(iconButton(viaIcon, bound('info.appoint'), () => api.send({ type: 'governor', province: id }), 'btn small'));
     else {
       const b = realm?.bailiffs.find((x) => x.id === p.governor);
       if (b) acts.append(chip('scroll', `${b.name} · ${Math.round(b.loyalty)}`));
@@ -191,10 +192,10 @@ export class InfoBoxPanel {
       }
       if (roadTarget < 0 && g.hubCity >= 0 && g.hubCity !== id && cw.provinces[g.hubCity]?.owner === cw.playerRealm) roadTarget = g.hubCity;
       if (roadTarget >= 0) {
-        infra.append(iconButton(viaIcon, t('settlement.buildRoad'), () => api.send({ type: 'buildRoad', from: id, to: roadTarget }), 'btn small'));
+        infra.append(iconButton(viaIcon, bound('settlement.buildRoad'), () => api.send({ type: 'buildRoad', from: id, to: roadTarget }), 'btn small'));
       }
       if (g.riverAdj) {
-        infra.append(iconButton(viaIcon, t('settlement.buildBridge'), () => api.send({ type: 'buildBridge', province: id, x: g.x, z: g.z }), 'btn small'));
+        infra.append(iconButton(viaIcon, bound('settlement.buildBridge'), () => api.send({ type: 'buildBridge', province: id, x: g.x, z: g.z }), 'btn small'));
       }
       if (infra.childElementCount > 0) this.body.append(infra);
     }
@@ -217,7 +218,7 @@ export class InfoBoxPanel {
         this.body.append(div('order-row',
           span('il', t('settlement.migrate')),
           select(targets.map((tg) => ({ value: String(tg.id), label: `${tg.name} (${Math.round(tg.fertility * 100)}%)` })), String(destId), (v) => (destId = Number(v))),
-          iconButton(viaIcon, t('settlement.migrateBtn'), () => api.send({ type: 'migrateVillage', from: id, to: destId }), 'btn tiny'),
+          iconButton(viaIcon, bound('settlement.migrateBtn'), () => api.send({ type: 'migrateVillage', from: id, to: destId }), 'btn tiny'),
         ));
       } else {
         this.body.append(div('hint', t('settlement.migrateNone')));
@@ -458,7 +459,7 @@ export class InfoBoxPanel {
               api.toast(t('city.dispatchHint'), 'info');
             }
           }, 'btn'),
-          iconButton('scroll', `${t('info.appoint')}`, () => api.send({ type: 'governor', province: pid }), 'btn'),
+          iconButton('scroll', `${bound('info.appoint')}`, () => api.send({ type: 'governor', province: pid }), 'btn'),
         );
         break;
       case 'barracks':

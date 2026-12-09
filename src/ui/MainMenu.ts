@@ -13,6 +13,7 @@ import { repaintIcons } from './design/install';
 import { icon } from './design/icons';
 import { iconButton, glyphButton } from './design/chrome';
 import type { PlainKey } from '../shared/i18n';
+import { cultureDesc } from './i18n-bindings';
 
 export interface MenuHandlers {
   newGame(cfg: NewGameConfig): void;
@@ -202,7 +203,7 @@ export class MainMenu {
 
     const cultures = div('cultures scroll');
     for (const cu of CULTURES) {
-      const card = div(`culture ${cu === c.culture ? 'active' : ''}`, div('culture-name', tt(`culture.${cu}`)), div('culture-desc', tt(`culture.${cu}.desc`)));
+      const card = div(`culture ${cu === c.culture ? 'active' : ''}`, div('culture-name', tt(`culture.${cu}`)), div('culture-desc', cultureDesc(cu)));
       card.addEventListener('click', () => {
         c.culture = cu;
         c.kingdomName = rollName(cu, 'realm');

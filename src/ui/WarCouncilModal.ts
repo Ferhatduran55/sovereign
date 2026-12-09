@@ -6,6 +6,7 @@ import { bar, button, clear, div, el, span } from './dom';
 import { closeButton, labelled } from './design/chrome';
 import type { GameApi } from './GameApi';
 import { TITLE_ICON } from './format';
+import { doctrineLine } from './i18n-bindings';
 
 export class WarCouncilModal {
   readonly root: HTMLElement;
@@ -52,7 +53,7 @@ export class WarCouncilModal {
       const card = div(`doctrine ${o.loyal ? '' : 'rival'}`,
         div('d-head', el('h3', '', tt(`doctrine.${o.doctrine}.name`)), span('d-by', `${TITLE_ICON[o.proposerTitle] ?? 'crown'} ${o.proposer}${o.loyal ? '' : ` · ${t('council.rival')}`}`)),
         div('d-desc', tt(`doctrine.${o.doctrine}.desc`)),
-        div('d-pc', div('pro', `＋ ${tt(`doctrine.${o.doctrine}.pro`)}`), div('con', `－ ${tt(`doctrine.${o.doctrine}.con`)}`)),
+        div('d-pc', div('pro', `＋ ${doctrineLine(o.doctrine, 'pro')}`), div('con', `－ ${doctrineLine(o.doctrine, 'con')}`)),
         mods,
         div('d-nums',
           div('dn', span('', t('council.success')), range, span('v', `${Math.round(lo * 100)}–${Math.round(hi * 100)}%`)),
