@@ -7,6 +7,7 @@ import { atWar, emit, newId, seasonOf } from '../sim/WorldState';
 import type { SimContext } from '../sim/WorldState';
 import { armyRecon, armyTotal } from './ArmyTemplate';
 import { findArmy } from './ArmyManager';
+import { DOCTRINE_BALANCE } from '../content/balance/doctrine';
 
 function share(a: { slots: { type: string; count: number }[] }, ...types: string[]): number {
   let n = 0;
@@ -184,7 +185,7 @@ export function chooseDoctrine(ctx: SimContext, realmId: number, sessionId: numb
     switch (doctrine) {
       case 'feignedRetreat': case 'shieldWall': case 'flankCharge': case 'ambush':
         a.doctrine = doctrine;
-        a.doctrineUntil = days(12);
+        a.doctrineUntil = days(DOCTRINE_BALANCE.battleDoctrineDays);
         break;
       case 'nightRaid':
         if (siege) {
@@ -205,7 +206,7 @@ export function chooseDoctrine(ctx: SimContext, realmId: number, sessionId: numb
       case 'starveOut':
         if (siege) siege.mode = 'starve';
         a.doctrine = doctrine;
-        a.doctrineUntil = days(40);
+        a.doctrineUntil = days(DOCTRINE_BALANCE.starveDays);
         break;
       case 'scorchedEarth': {
         const p = w.provinces[a.lastProvince];
@@ -218,7 +219,7 @@ export function chooseDoctrine(ctx: SimContext, realmId: number, sessionId: numb
       }
       case 'forcedMarch':
         a.doctrine = doctrine;
-        a.doctrineUntil = days(6);
+        a.doctrineUntil = days(DOCTRINE_BALANCE.marchDays);
         a.organization = Math.max(0.2, a.organization - 0.12);
         break;
     }

@@ -17,6 +17,7 @@ import { UNIT_BY_ID as UNIT_STATS } from '../../data/units';
 import { findArmy, groupOf, removeArmy } from './ArmyManager';
 import { aiCouncil } from './WarCouncil';
 import { SIEGE_BALANCE as S } from '../content/balance/siege';
+import { DOCTRINE_BALANCE } from '../content/balance/doctrine';
 
 /** pre-battle organization (to judge "already shattered" when defeated) */
 const startOrg = new Map<number, number>();
@@ -171,8 +172,8 @@ function compile(ctx: SimContext, side: BattleSide, b: Battle, isDef: boolean): 
       if (b.weatherMod > 0 && (st.ranged || st.mounted)) atk *= 1 - b.weatherMod;
       if ((g.biome === 'mountain' || g.biome === 'forest') && st.mounted) atk *= 0.78;
       if (dm === 'shieldWall') {
-        def *= 1.3;
-        atk *= 0.85;
+        def *= DOCTRINE_BALANCE.shieldWallDefMul;
+        atk *= DOCTRINE_BALANCE.shieldWallAtkMul;
       }
       if (dm === 'flankCharge' && st.mounted) atk *= 1.3;
       if (isDef) def *= 1 + b.terrainMod;
@@ -469,6 +470,14 @@ function besiegingArmies(ctx: SimContext, s: Siege): Army[] {
     // otherwise it kept the siege alive on paper from the road and the garrison never recovered
     if (isPassingThrough(a, s.province)) return false;
     if (a.siege === s.id) return true;
+    // A corps member converging on its leader is on the road, not at the walls. Without this, a
+    // formation order spread `besiege` onto members still riding towards the leader, and each of them
+    // held the siege open from a distance — the province stayed frozen after its besiegers died.
+    if (a.corps >= 0) {
+      const corps = w.corps.find((c) => c.id === a.corps);
+      const lead = corps?.armyIds.map((id) => w.armies.find((x) => x.id === id)).find((m) => m && m.owner === a.owner);
+      if (lead && lead.id !== a.id && lead.siege !== s.id) return false;
+    }
     return a.order.kind === 'besiege' && a.order.province === s.province;
   });
 }

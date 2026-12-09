@@ -11,6 +11,9 @@ import { armyTotal, recruitCost } from '../engine/combat/ArmyTemplate';
 import { buildingCost } from '../engine/sim/EconomySystem';
 import { fmtNum } from '../shared/util/math';
 import { bar, button, clear, div, el, interactionGuard, select, span } from './dom';
+import { iconButton, warnLine, chip, closeButton, glyphButton } from './design/chrome';
+import type { IconName } from './design/icons';
+import { bound } from './i18n-bindings';
 import type { GameApi } from './GameApi';
 import { PAYLOAD_ICON, STANCE_ICON, TITLE_ICON, UNIT_ICON, armyName, realmName, riskColor } from './format';
 
@@ -62,7 +65,7 @@ export class InfoBoxPanel {
     const anchors = sc.interior.pinAnchors();
     if (this.pins.childElementCount !== anchors.length) {
       clear(this.pins);
-      const icons: Record<CityBuildingId, string> = { keep: '👑', barracks: '⚔', market: '💰', council: '📜', granary: '🌾', gates: '🚪' };
+      const icons: Record<CityBuildingId, IconName> = { keep: 'crown', barracks: 'sword', market: 'coin', council: 'scroll', granary: 'supply', gates: 'close' };
       for (const a of anchors) {
         const b = button(`${icons[a.id]} ${t(`city.${a.id}` as 'city.keep')}`, () => this.openBuilding(a.id), 'pin');
         b.dataset.id = a.id;
@@ -112,7 +115,7 @@ export class InfoBoxPanel {
   private header(title: string, sub: string, color: number, emblem: number, banner?: import('../shared/types/world').BannerDesign): HTMLElement {
     const img = el('img', 'crest');
     img.src = crestDataUrl(banner ?? color, emblem, 56);
-    return div('ihead', img, div('ititle', div('iname', title), div('isub', sub)), button('✕', () => this.api.clearSelection(), 'qbtn'));
+    return div('ihead', img, div('ititle', div('iname', title), div('isub', sub)), closeButton(() => this.api.clearSelection()));
   }
 
   /* ---------------------------------------------------------------- province */
@@ -138,8 +141,8 @@ export class InfoBoxPanel {
       this.row(t('info.garrison'), fmtNum(p.garrison)),
       this.row(t('info.supply'), `${Math.round(p.supply)}`),
     );
-    if (p.siegeId >= 0) this.body.append(div('warn-line', `🏰 ${t('info.underSiege')}`));
-    if (g.id === cw.throneProvince) this.body.append(div('warn-line gold', `👑 ${t('info.throne')}`));
+    if (p.siegeId >= 0) this.body.append(warnLine('siege', t('info.underSiege')));
+    if (g.id === cw.throneProvince) this.body.append(warnLine('crown', t('info.throne'), true));
     if (!mine) {
       this.body.append(div('actions', button(t('info.sendArmies'), () => {
         if (api.sel.armies.length === 0) {
@@ -152,23 +155,29 @@ export class InfoBoxPanel {
     }
     const hero = cw.player ? cw.armies.get(cw.player.heroArmyId) : undefined;
     const onSite = !!hero && Math.hypot(hero.x - g.x, hero.z - g.z) < 45;
-    const viaIcon = onSite ? '🛡' : '🐎';
+    const viaIcon: IconName = onSite ? 'shield' : 'march';
     const acts = div('actions');
     acts.append(
-      button(`${viaIcon} 💰 ${t('info.collectTax')}`, () => api.send({ type: 'collectTax', province: id }), 'btn small'),
-      button(`${viaIcon} ⚖ ${t('info.holdCourt')}`, () => api.send({ type: 'holdCourt', province: id }), 'btn small'),
+      iconButton(viaIcon, t('info.collectTax'), () => api.send({ type: 'collectTax', province: id }), 'btn small'),
+      iconButton(viaIcon, t('info.holdCourt'), () => api.send({ type: 'holdCourt', province: id }), 'btn small'),
     );
-    if (p.governor < 0) acts.append(button(`${viaIcon} 📜 ${t('info.appoint')}`, () => api.send({ type: 'governor', province: id }), 'btn small'));
+    // Only offered when there is actually something to load — an empty wagon teaches nothing.
+    if ((p.heldTax ?? 0) >= 1) {
+      acts.append(iconButton(viaIcon, t('info.sendTaxCaravan'), () => api.send({ type: 'sendTaxCaravan', expedite: false }), 'btn small'));
+    }
+    if (p.governor < 0) acts.append(iconButton(viaIcon, bound('info.appoint'), () => api.send({ type: 'governor', province: id }), 'btn small'));
     else {
       const b = realm?.bailiffs.find((x) => x.id === p.governor);
-      if (b) acts.append(span('chip', `📜 ${b.name} · ${Math.round(b.loyalty)}`));
+      if (b) acts.append(chip('scroll', `${b.name} · ${Math.round(b.loyalty)}`));
     }
-    if (g.settlement === 'city' || g.settlement === 'castle') {
-      if (realm?.divan?.province === id) {
-        acts.append(span('chip', `🏛 ${t('divan.isHere')}`));
-      } else {
-        acts.append(button(`${viaIcon} 🏛 ${t('divan.establish')}`, () => api.send({ type: 'establishDivan', province: id }), 'btn small'));
-      }
+    // The Divan belongs on any owned province: on a city it governs, on unsettled ground it *founds*
+    // a settlement. Hiding it off the two settled kinds is what made "Divan kur" look useless.
+    if (realm?.divan?.province === id) {
+      acts.append(chip('diplomacy', t('divan.isHere')));
+      const founding = realm.divan.founding ?? 0;
+      if (founding > 0) acts.append(chip('city', t('divan.founding', { pct: Math.round(founding * 100) })));
+    } else {
+      acts.append(iconButton(viaIcon, g.settlement === 'none' ? t('divan.establishFrontier') : t('divan.establish'), () => api.send({ type: 'establishDivan', province: id }), 'btn small'));
     }
     this.body.append(acts);
 
@@ -189,10 +198,10 @@ export class InfoBoxPanel {
       }
       if (roadTarget < 0 && g.hubCity >= 0 && g.hubCity !== id && cw.provinces[g.hubCity]?.owner === cw.playerRealm) roadTarget = g.hubCity;
       if (roadTarget >= 0) {
-        infra.append(button(`${viaIcon} 🛤 ${t('settlement.buildRoad')}`, () => api.send({ type: 'buildRoad', from: id, to: roadTarget }), 'btn small'));
+        infra.append(iconButton(viaIcon, bound('settlement.buildRoad'), () => api.send({ type: 'buildRoad', from: id, to: roadTarget }), 'btn small'));
       }
       if (g.riverAdj) {
-        infra.append(button(`${viaIcon} 🌉 ${t('settlement.buildBridge')}`, () => api.send({ type: 'buildBridge', province: id, x: g.x, z: g.z }), 'btn small'));
+        infra.append(iconButton(viaIcon, bound('settlement.buildBridge'), () => api.send({ type: 'buildBridge', province: id, x: g.x, z: g.z }), 'btn small'));
       }
       if (infra.childElementCount > 0) this.body.append(infra);
     }
@@ -215,7 +224,7 @@ export class InfoBoxPanel {
         this.body.append(div('order-row',
           span('il', t('settlement.migrate')),
           select(targets.map((tg) => ({ value: String(tg.id), label: `${tg.name} (${Math.round(tg.fertility * 100)}%)` })), String(destId), (v) => (destId = Number(v))),
-          button(`${viaIcon} 🏕 ${t('settlement.migrateBtn')}`, () => api.send({ type: 'migrateVillage', from: id, to: destId }), 'btn tiny'),
+          iconButton(viaIcon, bound('settlement.migrateBtn'), () => api.send({ type: 'migrateVillage', from: id, to: destId }), 'btn tiny'),
         ));
       } else {
         this.body.append(div('hint', t('settlement.migrateNone')));
@@ -231,8 +240,8 @@ export class InfoBoxPanel {
       const r = div('inv-row', span('inv-name', tt(`building.${b}`)), pips);
       if (lvl < MAX_BUILDING_LEVEL) {
         r.append(
-          button(`🛡 ${cost}`, () => api.send({ type: 'invest', province: id, building: b, via: 'hero', mode: api.routeMode }), 'btn tiny', t('info.viaHero')),
-          button(`🐎 ${cost}`, () => api.send({ type: 'invest', province: id, building: b, via: 'courier', mode: api.routeMode }), 'btn tiny', t('info.viaCourier')),
+          iconButton('shield', `${cost}`, () => api.send({ type: 'invest', province: id, building: b, via: 'hero', mode: api.routeMode }), 'btn tiny', t('info.viaHero')),
+          iconButton('march', `${cost}`, () => api.send({ type: 'invest', province: id, building: b, via: 'courier', mode: api.routeMode }), 'btn tiny', t('info.viaCourier')),
         );
       }
       inv.append(r);
@@ -244,9 +253,9 @@ export class InfoBoxPanel {
       for (const u of UNIT_TYPES) {
         if (u === 'horseArcher' && realm?.culture !== 'steppe' && realm?.culture !== 'anatolian' && realm?.culture !== 'desert' && realm?.culture !== 'eastern') continue;
         const c = recruitCost(u, 100);
-        rr.append(button(`${viaIcon} ${UNIT_ICON[u]} +100 · ${c.gold}💰`, () => api.send({ type: 'recruit', province: id, unit: u, count: 100 }), 'btn tiny', tt(`unit.${u}`)));
+        rr.append(iconButton(viaIcon, `${tt(`unit.${u}`)} +100 · ${c.gold}`, () => api.send({ type: 'recruit', province: id, unit: u, count: 100 }), 'btn tiny', tt(`unit.${u}`)));
       }
-      rr.append(button(`${viaIcon} ➕ ${t('info.raiseArmy')}`, () => api.send({ type: 'raiseArmy', province: id }), 'btn tiny'));
+      rr.append(iconButton(viaIcon, t('info.raiseArmy'), () => api.send({ type: 'raiseArmy', province: id }), 'btn tiny'));
       rec.append(rr);
       this.body.append(rec);
     }
@@ -298,8 +307,8 @@ export class InfoBoxPanel {
         if (n > 0) comp.append(span('chip', `${UNIT_ICON[t0]} ${fmtNum(n)}`));
       }
       this.body.append(comp);
-      if (a.stance === 'rout') this.body.append(div('warn-line', `🏳 ${t('info.routing')}`));
-      if (a.attachedTo >= 0) this.body.append(div('warn-line gold', `👥 ${t('info.attached')}`));
+      if (a.stance === 'rout') this.body.append(warnLine('rout', t('info.routing')));
+      if (a.attachedTo >= 0) this.body.append(warnLine('manpower', t('info.attached'), true));
     } else {
       const list = div('multi');
       for (const x of armies.slice(0, 8)) {
@@ -313,20 +322,20 @@ export class InfoBoxPanel {
     const ids = armies.map((x) => x.id);
     const acts = div('actions');
     acts.append(
-      button(`⛺ ${t('act.camp')}`, () => api.send({ type: 'stance', ids, stance: 'camp' }), 'btn small'),
-      button(`🌲 ${t('act.ambush')}`, () => api.send({ type: 'stance', ids, stance: 'ambush' }), 'btn small'),
-      button(`⏹ ${t('act.stop')}`, () => api.send({ type: 'stop', ids }), 'btn small'),
-      button(a.locked ? `🔓 ${t('act.unlock')}` : `🔒 ${t('act.lock')}`, () => api.send({ type: 'lock', ids, locked: !a.locked }), 'btn small'),
+      iconButton('march', `${t('act.camp')}`, () => api.send({ type: 'stance', ids, stance: 'camp' }), 'btn small'),
+      iconButton('forest', `${t('act.ambush')}`, () => api.send({ type: 'stance', ids, stance: 'ambush' }), 'btn small'),
+      iconButton('pause', `${t('act.stop')}`, () => api.send({ type: 'stop', ids }), 'btn small'),
+      iconButton(a.locked ? 'unlock' : 'lock', a.locked ? t('act.unlock') : t('act.lock'), () => api.send({ type: 'lock', ids, locked: !a.locked }), 'btn small'),
     );
     if (armies.length === 1) {
-      acts.append(button(`⚙ ${t('act.formation')}`, () => api.openModal('formation', a.id), 'btn small'));
-      if (armyTotal(a) >= 2) acts.append(button(`✂ ${t('formation.split')}`, () => api.send({ type: 'split', id: a.id, slotIds: [] }), 'btn small'));
+      acts.append(iconButton('seal', `${t('act.formation')}`, () => api.openModal('formation', a.id), 'btn small'));
+      if (armyTotal(a) >= 2) acts.append(iconButton('close', `${t('formation.split')}`, () => api.send({ type: 'split', id: a.id, slotIds: [] }), 'btn small'));
     }
-    if (armies.length > 1) acts.append(button(`⛓ ${t('act.merge')}`, () => api.send({ type: 'merge', ids }), 'btn small'));
+    if (armies.length > 1) acts.append(iconButton('unrest', `${t('act.merge')}`, () => api.send({ type: 'merge', ids }), 'btn small'));
     acts.append(
-      button(`👥 ${t('act.summon')}`, () => api.send({ type: 'summon', leadId: a.id, ids: [] }), 'btn small', t('act.summonTip')),
-      button(`🚩 ${t('act.detach')}`, () => api.send({ type: 'detach', ids }), 'btn small'),
-      button(`🏕 ${t('act.kurultay')}`, () => api.openCouncil(a.siege >= 0 ? 'siege' : a.battle >= 0 ? 'battle' : 'campaign', a.id, -1), 'btn small'),
+      iconButton('manpower', `${t('act.summon')}`, () => api.send({ type: 'summon', leadId: a.id, ids: [] }), 'btn small', t('act.summonTip')),
+      iconButton('alert', `${t('act.detach')}`, () => api.send({ type: 'detach', ids }), 'btn small'),
+      iconButton('march', `${t('act.kurultay')}`, () => api.openCouncil(a.siege >= 0 ? 'siege' : a.battle >= 0 ? 'battle' : 'campaign', a.id, -1), 'btn small'),
     );
     this.body.append(acts);
     const orders = (['none', 'patrol', 'defend', 'hunt', 'raid', 'besiege', 'escort'] as OrderKind[]).map((o) => ({ value: o, label: tt(`order.${o}`) }));
@@ -366,9 +375,9 @@ export class InfoBoxPanel {
     );
     if (s.attacker === cw.playerRealm) {
       this.body.append(div('actions',
-        button(`⏳ ${tt('siegemode.starve')}`, () => api.send({ type: 'siegeMode', id, mode: 'starve' }), `btn small ${s.mode === 'starve' ? 'on' : ''}`),
-        button(`🪜 ${tt('siegemode.assault')}`, () => api.send({ type: 'siegeMode', id, mode: 'assault' }), `btn small ${s.mode === 'assault' ? 'on' : ''}`),
-        button(`🏕 ${t('act.kurultay')}`, () => {
+        iconButton('clock', `${tt('siegemode.starve')}`, () => api.send({ type: 'siegeMode', id, mode: 'starve' }), `btn small ${s.mode === 'starve' ? 'on' : ''}`),
+        iconButton('fort', `${tt('siegemode.assault')}`, () => api.send({ type: 'siegeMode', id, mode: 'assault' }), `btn small ${s.mode === 'assault' ? 'on' : ''}`),
+        iconButton('march', `${t('act.kurultay')}`, () => {
           const a = [...cw.armies.values()].find((x) => x.siege === id && x.owner === cw.playerRealm);
           if (a) api.openCouncil('siege', a.id, s.province);
         }, 'btn small'),
@@ -388,7 +397,7 @@ export class InfoBoxPanel {
     };
     const A = side(b.attacker.armyIds);
     const D = side(b.defender.armyIds);
-    this.body.append(this.header(t('info.battleAt', { name: g.name }), `${A.name} ⚔ ${D.name}`, cw.realmColor(A.owner), cw.realms.get(A.owner)?.emblem ?? 3));
+    this.body.append(this.header(t('info.battleAt', { name: g.name }), `${A.name} — ${D.name}`, cw.realmColor(A.owner), cw.realms.get(A.owner)?.emblem ?? 3));
     const sec = (s: typeof b.attacker): HTMLElement => div('lanes', ...s.sectors.map((v, i) => div('lane', span('', t(`lane.${i}` as 'lane.0')), bar(v, i === 1 ? 'org center' : 'org'))));
     this.body.append(
       this.row(`${A.name}`, `${fmtNum(b.attacker.strength)} / ${fmtNum(b.attacker.startStrength)}`), sec(b.attacker),
@@ -398,7 +407,7 @@ export class InfoBoxPanel {
       this.row(t('info.terrainBonus'), `+${Math.round(b.terrainMod * 100)}%`),
     );
     const mine = [...b.attacker.armyIds, ...b.defender.armyIds].map((i) => cw.armies.get(i)).find((a) => a?.owner === cw.playerRealm);
-    if (mine) this.body.append(div('actions', button(`🏕 ${t('act.kurultay')}`, () => api.openCouncil('battle', mine.id, -1), 'btn small')));
+    if (mine) this.body.append(div('actions', iconButton('march', `${t('act.kurultay')}`, () => api.openCouncil('battle', mine.id, -1), 'btn small')));
   }
 
   private renderCourier(id: number): void {
@@ -439,7 +448,7 @@ export class InfoBoxPanel {
     const g = api.geo().provinces[pid];
     if (!p || !g) return;
     this.cityBox.classList.remove('hidden');
-    this.cityBox.append(div('drawer-head', el('h3', '', `${g.name} — ${t(`city.${id}` as 'city.keep')}`), button('✕', () => {
+    this.cityBox.append(div('drawer-head', el('h3', '', `${g.name} — ${t(`city.${id}` as 'city.keep')}`), glyphButton('close', t('common.close'), () => {
       this.cityPick = null;
       this.renderCity();
     }, 'qbtn')), div('hint', t(`city.${id}.desc` as 'city.keep.desc')));
@@ -447,8 +456,8 @@ export class InfoBoxPanel {
     switch (id) {
       case 'keep':
         acts.append(
-          button(`⚖ ${t('city.holdCourt')} (${Math.round(30 + p.unrest * 1.5)}💰)`, () => api.send({ type: 'holdCourt', province: pid }), 'btn'),
-          button(`🛡 ${t('city.dispatchHero')}`, () => {
+          iconButton('stability', `${t('city.holdCourt')} · ${Math.round(30 + p.unrest * 1.5)}`, () => api.send({ type: 'holdCourt', province: pid }), 'btn'),
+          iconButton('shield', `${t('city.dispatchHero')}`, () => {
             const hero = cw.player ? cw.armies.get(cw.player.heroArmyId) : undefined;
             if (hero) {
               api.selectArmies([hero.id]);
@@ -456,29 +465,29 @@ export class InfoBoxPanel {
               api.toast(t('city.dispatchHint'), 'info');
             }
           }, 'btn'),
-          button(`📜 ${t('info.appoint')}`, () => api.send({ type: 'governor', province: pid }), 'btn'),
+          iconButton('scroll', `${bound('info.appoint')}`, () => api.send({ type: 'governor', province: pid }), 'btn'),
         );
         break;
       case 'barracks':
         for (const u of UNIT_TYPES) {
           const c = recruitCost(u, 100);
-          acts.append(button(`${UNIT_ICON[u]} ${tt(`unit.${u}`)} +100 (${c.gold}💰 ${c.manpower}👥)`, () => api.send({ type: 'recruit', province: pid, unit: u, count: 100 }), 'btn'));
+          acts.append(button(`${tt(`unit.${u}`)} +100 · ${c.gold} / ${c.manpower}`, () => api.send({ type: 'recruit', province: pid, unit: u, count: 100 }), 'btn'));
         }
-        acts.append(button(`➕ ${t('info.raiseArmy')}`, () => api.send({ type: 'raiseArmy', province: pid }), 'btn primary'));
+        acts.append(iconButton('star', `${t('info.raiseArmy')}`, () => api.send({ type: 'raiseArmy', province: pid }), 'btn primary'));
         break;
       case 'market':
-        acts.append(button(`💰 ${t('info.collectTax')}`, () => api.send({ type: 'collectTax', province: pid }), 'btn'), this.investBtn(pid, 'market'));
+        acts.append(iconButton('coin', `${t('info.collectTax')}`, () => api.send({ type: 'collectTax', province: pid }), 'btn'), this.investBtn(pid, 'market'));
         break;
       case 'council':
         for (const b of BUILDINGS) acts.append(this.investBtn(pid, b));
         break;
       case 'granary':
-        acts.append(div('irow', span('il', t('info.supply')), span('iv', `${Math.round(p.supply)}`)), div('irow', span('il', t('hud.supplies')), span('iv', fmtNum(cw.player?.supplies ?? 0))), button(`🌾 ${tt('edict.granary.name')}`, () => api.send({ type: 'edict', id: 'granary', enable: !(cw.player?.edicts.some((e) => e.id === 'granary') ?? false) }), 'btn'), this.investBtn(pid, 'irrigation'));
+        acts.append(div('irow', span('il', t('info.supply')), span('iv', `${Math.round(p.supply)}`)), div('irow', span('il', t('hud.supplies')), span('iv', fmtNum(cw.player?.supplies ?? 0))), iconButton('supply', `${tt('edict.granary.name')}`, () => api.send({ type: 'edict', id: 'granary', enable: !(cw.player?.edicts.some((e) => e.id === 'granary') ?? false) }), 'btn'), this.investBtn(pid, 'irrigation'));
         break;
       case 'gates': {
         acts.append(div('irow', span('il', t('info.garrison')), span('iv', fmtNum(p.garrison))), div('irow', span('il', t('info.walls')), span('iv', String(p.buildings.walls))), this.investBtn(pid, 'walls'), this.investBtn(pid, 'watchtower'));
         const here = [...cw.armies.values()].filter((a) => a.owner === cw.playerRealm && Math.hypot(a.x - g.x, a.z - g.z) < 40);
-        for (const a of here) acts.append(button(`➤ ${t('city.dispatch')}: ${armyName(a)} (${fmtNum(armyTotal(a))})`, () => {
+        for (const a of here) acts.append(iconButton('march', `${t('city.dispatch')}: ${armyName(a)} (${fmtNum(armyTotal(a))})`, () => {
           api.send({ type: 'move', ids: [a.id], x: g.x + Math.cos(0) * 26, z: g.z + 26, append: false, mode: api.routeMode });
           api.sfx('horn');
         }, 'btn'));
@@ -495,8 +504,8 @@ export class InfoBoxPanel {
     if (lvl < MAX_BUILDING_LEVEL) {
       const cost = buildingCost(lvl);
       wrap.append(
-        button(`🛡 ${cost}`, () => api.send({ type: 'invest', province: pid, building: b, via: 'hero', mode: api.routeMode }), 'btn tiny', t('info.viaHero')),
-        button(`🐎 ${cost}`, () => api.send({ type: 'invest', province: pid, building: b, via: 'courier', mode: api.routeMode }), 'btn tiny', t('info.viaCourier')),
+        iconButton('shield', `${cost}`, () => api.send({ type: 'invest', province: pid, building: b, via: 'hero', mode: api.routeMode }), 'btn tiny', t('info.viaHero')),
+        iconButton('march', `${cost}`, () => api.send({ type: 'invest', province: pid, building: b, via: 'courier', mode: api.routeMode }), 'btn tiny', t('info.viaCourier')),
       );
     }
     return wrap;

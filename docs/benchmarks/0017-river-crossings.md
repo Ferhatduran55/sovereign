@@ -1,132 +1,133 @@
-# 0017 — Nehir geçişi: su artık bariyer, geçitler birer yer
+# 0017 — River crossings: water is now a barrier and crossings are places
 
-Tarih: 2026-12-08 · Kapsam: `src/engine/map/{Pathfinder,WorldGenerator}.ts`,
+Date: 2026-12-08 · Scope: `src/engine/map/{Pathfinder,WorldGenerator}.ts`,
 `src/engine/combat/{CombatResolver,ArmyManager}.ts`, `src/engine/content/balance/siege.ts`,
 `src/shared/{types/world,save/migrate}.ts`, `src/engine/sim/WorldState.ts`,
 `scripts/rivercrossingprobe.ts`
 
-## Şikâyet
+## Complaint
 
-> "Nehirlerden geçmeye çalışırken ordu sürekli işlemi iptal ediyor… karşı tarafa tıklayınca ordu
-> nehire ulaşınca bir anda duruyor, hareket iptal oluyor."
+> "While trying to cross rivers the army keeps cancelling the move… clicking the far side, the army
+> reaches the river and then just stops, the move is cancelled."
 
-Kullanıcı haklıydı, ama nehir **yol bulma** sorunu değildi. Rastgele kıyı tıklamalarıyla yapılan üç
-ayrı ölçüm (`_riverprobe`, `_rivermove`, `_riverorder`) aynı şeyi gösterdi: `findPath` nehri sorunsuz
-geçiyordu. Emir başka bir yerde çöpe atılıyordu.
+The user was right, but it was not a **pathfinding** problem. Three separate measurements made with
+random shoreline clicks (`_riverprobe`, `_rivermove`, `_riverorder`) all showed the same thing:
+`findPath` crossed the river without trouble. The order was being thrown away somewhere else.
 
-## Kök neden 1 — kuşatma, yürüyüşü gasp ediyordu
+## Root cause 1 — a siege was hijacking the march
 
-`startSieges()` (`CombatResolver.ts`), hedef dışı bir düşman oturağına `SIEGE_BALANCE.siegeProximity`
-(16 birim) mesafede olan **her** orduyu kuşatmaya çeviriyor ve `a.path = []` yapıyordu. Kaleler
-birbirine ~30 birim aralıkla dizildiği için, karşı kıyıya giden bir yürüyüş yolda bir düşman kalesinin
-16 birim yakınından geçtiği anda iptal ediliyordu. Oyuncunun gördüğü şey "ordu nehirde durdu" idi.
+`startSieges()` (`CombatResolver.ts`) converted **every** army within `SIEGE_BALANCE.siegeProximity`
+(16 units) of a non-target enemy seat into a siege and set `a.path = []`. Because castles sit ~30 units
+apart, a march to the far bank was cancelled the moment it passed within 16 units of an enemy castle.
+What the player saw was "the army stopped at the river".
 
-| Ölçüm | Önce | Sonra |
+| Measurement | Before | After |
 |---|---|---|
-| Rastgele emir → kuşatmaya gasp | 3 / 15 | **0 / 15** |
-| Nehir kıyısına tıklama → `stance=siege` ile erken durma | 8 / 20 | **0 / 20** |
-| `rivercrossingprobe` gasp kontrolü | 3 / 22 ✗ | **0 / 22 ✓** |
+| Random order → hijacked into a siege | 3 / 15 | **0 / 15** |
+| Click on the river bank → early stop with `stance=siege` | 8 / 20 | **0 / 20** |
+| `rivercrossingprobe` hijack check | 3 / 22 ✗ | **0 / 22 ✓** |
 
-Düzeltme: `isPassingThrough(a, provinceId)` — yolu olan (`a.path.length > 0`) ya da **başka** bir
-vilayet için `none`/`besiege` dışında emri olan ordu, kuşatma listesine alınmıyor. Aynı kural
-`besiegingArmies`'te de geçerli: yürüyüp giden ordu artık kuşatmayı kâğıt üstünde tutmuyor. Ayrıca
-`siegeProximity` 16 → **11** (oturaklar arası mesafenin altında; gerekçe dosyada yorumda).
+Fix: `isPassingThrough(a, provinceId)` — an army that has a route (`a.path.length > 0`), or that has an
+order other than `none`/`besiege` **for another** province, is not added to the siege list. The same
+rule applies in `besiegingArmies`: an army on the move no longer holds a siege alive on paper. Also
+`siegeProximity` 16 → **11** (below the seat-to-seat distance; the reasoning is a comment in the file).
 
-## Kök neden 2 — nehir bariyer değildi, ordu içine yüzüyordu
+## Root cause 2 — the river was not a barrier, the army swam into it
 
-`costs()` derin (dar olmayan) ve köprüsüz nehir için 22 maliyet veriyordu. Optimum yol nehrin
-**içinden** geçiyor, ordu suda ~1 birim/gün hızına düşüyordu: "nehre ulaşınca duruyor" görüntüsünün
-ikinci yarısı buydu.
+`costs()` gave a deep (not narrow) unbridged river a cost of 22. The optimal route went **through** the
+river, and the army slowed to ~1 unit/day in the water: that was the second half of "it stops when it
+reaches the river".
 
-Artık su bir bariyer ve geçişler birer **yer**:
+Water is now a barrier and crossings are **places**:
 
-- `crossing` ızgarası: 0 yok, 1 geçit (ford), 2 köprü, 3 feribot.
-- `buildCrossings()`: nehir yatağının dar olduğu (en az bir eksende su hemen bitiyor) ve iki yakanın
-  yürünebilir olduğu noktalar geçit olur.
-- `costs()`: derin + köprüsüz + geçitsiz nehir ordu için `BLOCK`; geçitte 8, köprüde 2. Yol inşası
-  (`buildRoad`) her yeri 140 ile geçmeye devam eder — köprü yerleşimi bozulmadı.
+- The `crossing` grid: 0 none, 1 ford, 2 bridge, 3 ferry.
+- `buildCrossings()`: points where the river bed is narrow (water ends immediately on at least one axis)
+  and both banks are walkable become fords.
+- `costs()`: a deep, unbridged, crossing-less river is `BLOCK` for an army; a ford costs 8, a bridge 2.
+  Road construction (`buildRoad`) still passes everywhere at 140 — bridge placement is unaffected.
 
-## Kök neden 3 — bariyer haritayı ikiye bölüyordu (ve onarım yanlış yerden kaçıyordu)
+## Root cause 3 — the barrier cut the map in two (and the repair skipped the wrong places)
 
-Nehir ilk kez bariyer olunca **42.778 vilayet çiftinin 6.415'i (%15) ulaşılamaz** oldu. Naif çözüm
-(her yere geçit) nehri süslemeye çevirirdi. Bunun yerine `Pathfinder.repairCrossings()` eklendi: her
-kapalı bölge için, ana karaya **en az sayıda yeni geçitle** ulaşan yol hesaplanır ve o geçitler açılır.
-Bu bir kural, sezgisel değil — hiçbir vilayet ordunun gidemediği bir yerde kalamaz.
+The first time the river became a barrier, **6,415 of 42,778 province pairs (15%) became unreachable**.
+The naive fix (a ford everywhere) would turn the river into decoration. Instead
+`Pathfinder.repairCrossings()` was added: for every cut-off region it computes the route that reaches the
+mainland with **the fewest new crossings** and opens those. This is a rule, not a heuristic — no province
+may sit somewhere an army cannot go.
 
-Onarım ilk yazıldığında üç kez yanlış "bağlandı" ve üçü de ayrı bir ders bıraktı (hepsi probe ile
-yakalandı):
+The first version of the repair "connected" things wrongly three times, and each left a lesson (all
+caught by probes):
 
-1. **Hatalı maliyetli BFS.** 0-1 BFS'te "yeni geçit" adımı 1, "mevcut kara" adımı 0'dı ama kara
-   adımı `passable`, arama maskesi `open` üzerinden değerlendiriliyordu — iki farklı ızgara. Onarım
-   kâğıt üzerinde bağladı, `findPath` reddetti. Artık tek Dijkstra, tek maske.
-2. **Köşe kesme.** `components()`/`findPath` çapraz adımda iki dik komşunun da açık olmasını şart
-   koşuyor. Onarım bu kuralı atlayınca nehir kıyısındaki köşelerden "geçti". Aynı kural, harfi harfine.
-3. **Zirvedeki oturaklar.** Asıl sürpriz buradaydı: bazı vilayet oturakları **70 m üstünde**, yani
-   ordunun hiç yürüyemediği zirvelerde. Bunlar onarılamaz çünkü oturağın kendisi yürünemez.
-   `MARCH_MAX_SLOPE` / `MARCH_MAX_HEIGHT` tek kaynağa (`shared/types/world.ts`) taşındı; `chooseSeat`
-   ve yer değiştirme araması artık oturağı bu sınırların altına koyuyor. Aynı haritada 6 oturak
-   (hepsi `mountain`, biri dolu bir şehir) düzeldi.
+1. **BFS with inconsistent costs.** In the 0-1 BFS the "new crossing" step cost 1 and "existing land"
+   cost 0, but the land step was evaluated against `passable` while the search mask was `open` — two
+   different grids. The repair connected on paper and `findPath` refused. Now: one Dijkstra, one mask.
+2. **Corner cutting.** `components()`/`findPath` require both orthogonal neighbours to be open on a
+   diagonal step. The repair skipped that rule and "crossed" at riverbank corners. Same rule, verbatim.
+3. **Seats on peaks.** This was the real surprise: some province seats sat **above 70 m**, i.e. on peaks an
+   army can never walk to. Those cannot be repaired because the seat itself is unwalkable.
+   `MARCH_MAX_SLOPE` / `MARCH_MAX_HEIGHT` moved to a single source (`shared/types/world.ts`); `chooseSeat`
+   and the relocation search now place the seat below those limits. 6 seats on the same map (all
+   `mountain`, one on a filled city) were fixed.
 
-| Ölçüm (seed 123456) | Önce | Ara | Sonra |
+| Measurement (seed 123456) | Before | Interim | After |
 |---|---|---|---|
-| Ulaşılabilir vilayet çifti | %84,99 | %99,35 | **%100,00** |
-| Geçit düğümü | 0 | 25 → 39 | **39** |
-| Köprü düğümü | 68 | 68 | **68** |
-| Feribot düğümü (gerçek ada) | 0 | 0 | **11** |
-| Geçitsiz derin nehirden geçen optimum yol | 5 (örneklemde) | 0 | **0** |
-| Dünya üretimi | ~1,0 s | — | ~1,4 s |
+| Reachable province pairs | 84.99% | 99.35% | **100.00%** |
+| Ford nodes | 0 | 25 → 39 | **39** |
+| Bridge nodes | 68 | 68 | **68** |
+| Ferry nodes (real island) | 0 | 0 | **11** |
+| Optimal routes crossing a deep river without a crossing | 5 (in the sample) | 0 | **0** |
+| World generation | ~1.0 s | — | ~1.4 s |
 
-Ada notu: tek bir "dağınık kara parçası"nda şehir vardı ve anakaraya yalnızca **1 nav hücresi** su
-geçidi vardı. Bu, haritayı yeniden döşemekle değil, bir feribot bağlantısıyla çözüldü: su en pahalı
-adım (3 puan, geçit 1) olduğu için onarım feribotu ancak hiç geçit yokken kullanıyor.
+Island note: a single "detached landmass" held a city and had only **1 nav cell** of water passage to the
+mainland. This was solved not by re-tiling the map but with a ferry link: since water is the most
+expensive step (3 points, a ford is 1), the repair only uses a ferry when there is no ford at all.
 
-## Kalıcı kapı: `scripts/rivercrossingprobe.ts` (verify adımı)
+## Permanent gate: `scripts/rivercrossingprobe.ts` (a verify step)
 
-7 kontrol; hepsi kullanıcının gördüğü sonuç üzerinden yazıldı, iç detay üzerinden değil:
+7 checks, all written against the outcome the user sees rather than internals:
 
-1. derin + köprüsüz nehir yaz ızgarasını bloklar (açık kalan < %8);
-2. geçitler **bir yer**, her yer değil (39 geçit + 68 köprü düğümü > 0);
-3. 1.375 örnek rotanın hiçbiri geçitsiz derin nehirden geçmez;
-4. 307 vilayet oturağının tamamı tek yürünebilir bileşende;
-5. 22 yürüyüşün hiçbiri emredilmediği bir kuşatmaya çevrilmez;
-6. nehir kıyısı emirlerinin tamamı rota üretir (164/164);
-7. bu rotaların tamamı **karşı kıyıda** biter (164/164, 0 yakın kıyıda).
+1. a deep unbridged river blocks the summer grid (open cells left < 8%);
+2. fords are **a place**, not everywhere (39 fords + 68 bridge nodes > 0);
+3. none of 1,375 sampled routes crosses a deep river without a crossing;
+4. all 307 province seats are in a single walkable component;
+5. none of 22 marches is converted into a siege it was not ordered to fight;
+6. every river-bank order produces a route (164/164);
+7. every one of those routes ends on the **far bank** (164/164, 0 on the near bank).
 
-Probe'un gerçekten yakaladığı kanıtlandı: `isPassingThrough` koruması kaldırılınca kontrol 5 →
-`3 / 22 ✗`; su maliyeti 22'ye döndürülünce kontroller 1, 3 ve 7 kırmızı oldu (o eski dünyada nehir
-hâlâ bariyer değildi).
+It was proven that the probe really catches things: removing the `isPassingThrough` guard made check 5 go
+`3 / 22 ✗`; setting the water cost back to 22 turned checks 1, 3 and 7 red (in that old world the river
+was still not a barrier).
 
-## Denge etkisi (30 yıl, seed 123456)
+## Balance impact (30 years, seed 123456)
 
-Nehir bariyer olunca ordular artık düz çizgi yerine geçitlerden gidiyor; savaş sayıları düştü, fetih
-yavaşladı. KPI'lar kötüleşmiyor ama kayda geçmesi gerekiyor:
+With water as a barrier, armies now travel through crossings instead of in a straight line; battles fell
+and conquest slowed. The KPIs are not worse, but it has to be on the record:
 
-| Ölçüm | 0016 sonrası | Bu commit |
+| Measurement | After 0016 | This commit |
 |---|---|---|
-| El değiştiren vilayet (15 yıl) | 108 tamamlanan kuşatma (0015) | 1078 denetim değişimi, 67 tamamlanan kuşatma |
-| Kuşatma (15 yıl) | başlayan 108 tamamlanan (0015) | başlayan 1770, tamamlanan 67, kalkan 101 |
-| En uzun ordusuz donan il | 3,9 gün | **3,9 gün** (değişmedi) |
-| Muharebe (30 yıl) | 115 (0015) | 80 |
-| Boşta duran ordu | — | 11/54 |
-| Determinizm | `7121701cef64fc50` (v6) | **`e9dc750842175f85`** (v7) |
+| Provinces changing hands (15 years) | 108 completed sieges (0015) | 1,078 control changes, 67 completed sieges |
+| Sieges (15 years) | 108 completed (0015) | 1,770 started, 67 completed, 101 lifted |
+| Longest army-less frozen province | 3.9 days | **3.9 days** (unchanged) |
+| Battles (30 years) | 115 (0015) | 80 |
+| Idle armies | — | 11/54 |
+| Determinism | `7121701cef64fc50` (v6) | **`e9dc750842175f85`** (v7) |
 
-Muharebe 115 → 80: ordular nehir geçidinde düğümleniyor, daha az temas oluyor. Bu bilinçli bir sonuç —
-"her yerde yüzebilen" ordu kaldırıldı. Dengesizlik hissedilirse `crossing` maliyeti (8) veya onarımın
-eklediği geçit sayısı (39) ayarlanır; ikisi de tek yerde.
+Battles 115 → 80: armies bunch up at river crossings, so there is less contact. This is a deliberate
+consequence — the "swim anywhere" army was removed. If it feels unbalanced, the `crossing` cost (8) or the
+number of crossings the repair adds (39) can be tuned; both live in one place.
 
-## Format değişikliği
+## Format change
 
-`WORLD_VERSION` 6 → **7**, `CURRENT_SAVE_VERSION` 7. `migrateV6toV7`: su kuralı değiştiği için v6
-kayıtlarındaki **tüm ordu rotaları silinir** ve `stance='march'` olan ordular `idle`'a alınır — eski
-kuralla çizilmiş bir rota, artık olmayan bir geçitten geçiyor olabilir. `migrateprobe` iki yeni
-kontrolle bunu sabitliyor (rota boş, orduda `march` kalmıyor) ve v3 → v7 zincirini doğruluyor.
+`WORLD_VERSION` 6 → **7**, `CURRENT_SAVE_VERSION` 7. `migrateV6toV7`: because the water rule changed,
+**every army route in a v6 save is deleted** and armies with `stance='march'` are set to `idle` — a route
+drawn under the old rule may cross a crossing that no longer exists. `migrateprobe` pins this with two new
+checks (the route is empty, no army is left in `march`) and verifies the v3 → v7 chain.
 
-## Bilinçli sınırlar
+## Deliberate limits
 
-- **Feribot bir asset değil, bir geçit türü.** Görsel tekne modeli Faz 4'e (deniz katmanı) bırakıldı;
-  bugün feribot yalnızca yol bulma izni. Su üstünde yürüyen ordu *görüntüsü* yok çünkü ordu su
-  hücresine girmeden kıyıda bekliyor ve geçitten geçiyor.
-- **Mevsimsel su ağı yok.** `Pathfinder.crossing` yorumu `WaterNetwork.ts`'i işaret ediyor; ilkbahar
-  taşkını / kış buzunu o modül kuracak. Şimdilik yaz ağı tek.
-- **Nehir ağzı/deniz kavşağı render artefaktları bu commit'te değil** (kullanıcı listesinin 2.
-  maddesi): `TerrainMeshBuilder` üst üste binen katman kenarları ayrı bir iş.
+- **A ferry is a crossing type, not an asset.** The visual boat model was left to Phase 4 (the naval
+  layer); today a ferry is only pathfinding permission. There is no *visual* of an army walking on water,
+  because the army waits on the bank and crosses at the crossing.
+- **No seasonal water network.** The `Pathfinder.crossing` comment points at `WaterNetwork.ts`; spring
+  flooding / winter ice will be built in that module. For now there is a single summer network.
+- **River-mouth/sea-junction render artefacts are not in this commit** (item 2 on the user's list):
+  overlapping layer edges in `TerrainMeshBuilder` are a separate job.

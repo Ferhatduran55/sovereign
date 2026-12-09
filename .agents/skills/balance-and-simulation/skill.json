@@ -1,0 +1,56 @@
+{
+  "$schema": "../schema/skill.schema.json",
+  "id": "balance-and-simulation",
+  "version": 2,
+  "title": "Balance and simulation",
+  "summary": "Change a number that affects the simulated world, and prove the change with a measurement.",
+  "triggers": [
+    "editing anything under src/engine/content/balance/",
+    "touching a tick order, a system's update, or a difficulty multiplier",
+    "a KPI in docs/benchmarks/ moved and someone wants to know why",
+    "adding or changing an army, siege, or economy constant"
+  ],
+  "gates": [
+    {
+      "id": "determinism",
+      "run": "npm run determinism -- 5 123456",
+      "blocks": "commit",
+      "means": "the seed still produces the same world hash."
+    },
+    {
+      "id": "verify",
+      "run": "npm run verify",
+      "blocks": "merge",
+      "means": "bootcheck + frameloop + scene smoke + determinism all pass."
+    }
+  ],
+  "tools": [
+    {
+      "name": "bench",
+      "run": "npx tsx .agents/skills/balance-and-simulation/tools/bench.ts --years 30 --seed 123456",
+      "input": "--years, --seed, --difficulty, --rivals, --json",
+      "output": "the KPI set from a headless 30-year run, in the same shape as docs/benchmarks",
+      "why": "one command that produces a comparable benchmark record instead of five ad-hoc harnesses"
+    },
+    {
+      "name": "compare",
+      "run": "npx tsx .agents/skills/balance-and-simulation/tools/compare.ts /tmp/sovereign-a.json /tmp/sovereign-b.json",
+      "input": "two benchmark JSON files (the loader generates a matched pair before running it)",
+      "output": "a per-KPI delta table with the direction of movement and a verdict",
+      "why": "a balance claim is a *difference*; this makes the difference legible instead of a feeling"
+    },
+    {
+      "name": "determinism",
+      "run": "npx tsx .agents/skills/balance-and-simulation/tools/determinism.ts",
+      "input": "nothing",
+      "output": "the world hash for the canonical seed pair, plus a pass/fail against the recorded baseline",
+      "why": "the hash is the contract; a UI-only change must not move it, a sim change must explain why it did"
+    }
+  ],
+  "stopConditions": [
+    "`npm run determinism` PASS",
+    "a benchmark file is written under docs/benchmarks/ when a KPI moved",
+    "the commit body names the KPI that moved and by how much"
+  ],
+  "escalate": "A sim change moves the hash. That is allowed \u2014 but it must be stated, with the new hash and the reason, in the commit body. A silent hash change is a defect."
+}

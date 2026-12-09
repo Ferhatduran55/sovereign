@@ -25,17 +25,24 @@
     "siegeholdprobe": "tsx scripts/siegeholdprobe.ts",
     "assetprobe": "tsx scripts/assetprobe.ts",
     "rivercrossingprobe": "tsx scripts/rivercrossingprobe.ts",
-    "scene-smoke": "tsx scripts/smoke/scene.ts"
+    "scene-smoke": "tsx scripts/smoke/scene.ts",
+    "design:plates": "tsx scripts/design/plate.ts",
+    "design:gallery": "tsx scripts/design/gallery.ts",
+    "design:audit": "tsx scripts/design/audit.ts",
+    "design": "npm run design:gallery && npm run design:plates && npm run design:audit",
+    "uidomprobe": "tsx scripts/uidomprobe.ts",
+    "i18nprobe": "tsx scripts/i18nprobe.ts"
   },
   "dependencies": {
-    "clsx": "2.1.1",
+    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/eb-garamond": "^5.3.1",
     "d3-delaunay": "^6.0.6",
     "react": "19.2.6",
     "react-dom": "19.2.6",
-    "tailwind-merge": "3.4.0",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/vite": "4.1.17",
     "@types/d3-delaunay": "^6.0.4",
     "@types/node": "22.19.17",
@@ -44,6 +51,7 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "5.1.1",
     "jsdom": "^25.0.1",
+    "playwright-core": "^1.65.2",
     "tailwindcss": "4.1.17",
     "tsx": "^4.23.15",
     "typescript": "5.9.3",

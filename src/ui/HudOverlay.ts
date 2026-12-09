@@ -13,9 +13,15 @@ import { MAP_MODES } from '../render/scene/TerrainShader';
 import type { MapMode } from '../render/scene/TerrainShader';
 import { fmtNum, clamp } from '../shared/util/math';
 import { bar, button, clear, div, el, field, hex, interactionGuard, select, span } from './dom';
+import { statValue, iconButton, glyphNode, closeButton, glyphButton, glyph } from './design/chrome';
+import { CANVAS } from './design/tokens';
+import { bound } from './i18n-bindings';
+import { repaintIcons } from './design/install';
+import { icon } from './design/icons';
+import type { IconName } from './design/icons';
 import type { GameApi } from './GameApi';
 import type { ClientWorld } from '../engine/bridge/ClientWorld';
-import { PAYLOAD_ICON, SEASON_ICON, STANCE_ICON, TITLE_ICON, WEATHER_ICON, armyName, describeEvent, riskColor } from './format';
+import { PAYLOAD_ICON, SEASON_ICON, STANCE_ICON, TITLE_ICON, armyName, describeEvent, riskColor } from './format';
 
 type Drawer = 'ledger' | 'couriers' | 'log' | null;
 
@@ -95,10 +101,17 @@ export class HudOverlay {
     const doy = Math.floor(cw.tick / 10) % 360;
     const season: Season = SEASONS[Math.floor(doy / 90)]!;
     set(this.nodes.date?.querySelector('.d'), formatDate(st.day, START_YEAR));
-    set(this.nodes.date?.querySelector('.icon'), SEASON_ICON[season]);
+    set(this.nodes.date?.querySelector('.season'), SEASON_ICON[season]);
     const pauseBtn = this.nodes.speed?.firstElementChild as HTMLButtonElement | null;
     if (pauseBtn) {
-      set(pauseBtn, st.paused ? '▶' : '⏸');
+      // swap the glyph element only when the state flipped (a 4 Hz text write on a node that already
+      // holds an SVG would wipe the icon)
+      const want = st.paused ? 'play' : 'pause';
+      if (pauseBtn.dataset.glyph !== want) {
+        pauseBtn.dataset.glyph = want;
+        clear(pauseBtn);
+        pauseBtn.append(icon(want, { size: 12 }));
+      }
       pauseBtn.classList.toggle('active', st.paused);
     }
     if (this.nodes.modes) [...this.nodes.modes.children].forEach((b, i) => b.classList.toggle('active', MAP_MODES[i] === st.mapMode));
@@ -188,21 +201,26 @@ export class HudOverlay {
     clear(this.topLeft);
     const crest = el('img', 'crest');
     crest.src = crestDataUrl(realm.banner ?? realm.color, realm.emblem, 72);
-    const portrait = div('portrait', span('crown', '♛'), span('initial', realm.ruler.name.slice(0, 1)));
+    const portrait = div('portrait', glyphNode('crown', 15, 'crown'), span('initial', realm.ruler.name.slice(0, 1)));
     portrait.style.setProperty('--c', hex(realm.color));
-    const stat = (icon: string, val: string, sub: string, tip: string): HTMLElement => {
-      const d = div('stat', span('icon', icon), span('val', val), sub ? span('sub', sub) : null);
-      d.title = tip;
-      return d;
-    };
+    // Emoji used to live here; they render differently on every platform (and not at all on some),
+    // which changed the HUD's hierarchy by OS. `statValue` draws an engraved glyph, a tabular number
+    // and the label, so a column of statistics lines up and a screen reader gets a name.
+    const stat = (glyphName: IconName, val: string, sub: string, tip: string, low = false): HTMLElement =>
+      statValue({ glyph: glyphName, label: tip, value: val, sub, low });
     const net = realm.income;
     const head = div('dynasty', portrait, crest, div('names', div('kname', realm.name), div('rname', `${t('court.house', { name: realm.dynasty })} · ${realm.ruler.name} (${realm.ruler.age})`)));
+    // Tax is assessed into the provinces and only lands here when a caravan arrives, so the gold
+    // column shows what is still out there. Otherwise the player sees a healthy rate but a frozen
+    // treasury and has no way to learn that the wagons are the missing link.
+    const held = cw.provinces.reduce((a, p) => (p.owner === cw.playerRealm ? a + (p.heldTax ?? 0) : a), 0);
+    const goldSub = held >= 1 ? `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')} · ${t('hud.heldTax', { gold: fmtNum(held) })}` : `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')}`;
     const stats = div('stats',
-      stat('💰', fmtNum(realm.gold), `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')}`, t('hud.gold')),
-      stat('👥', fmtNum(realm.manpower), `+${fmtNum(realm.manpowerRate)}`, t('hud.manpower')),
-      stat('🌾', fmtNum(realm.supplies), '', t('hud.supplies')),
-      stat('⚖', `${Math.round(realm.stability)}`, '', t('hud.stability')),
-      stat('⭐', fmtNum(realm.score), `${Math.round(realm.prestige)}`, t('hud.prestige')),
+      stat('coin', fmtNum(realm.gold), goldSub, t('hud.gold'), net < 0),
+      stat('manpower', fmtNum(realm.manpower), `+${fmtNum(realm.manpowerRate)}`, t('hud.manpower'), realm.manpower < 500),
+      stat('supply', fmtNum(realm.supplies), '', t('hud.supplies')),
+      stat('stability', `${Math.round(realm.stability)}`, '', t('hud.stability'), realm.stability < 0),
+      stat('prestige', fmtNum(realm.score), `${Math.round(realm.prestige)}`, t('hud.prestige')),
     );
     // remember the value nodes so `patch()` can update them in place
     this.nodes.stats = [...stats.children].map((c) => c.querySelector('.val') as HTMLElement).filter(Boolean);
@@ -221,20 +239,22 @@ export class HudOverlay {
     const sieges = [...cw.sieges.values()].filter((s) => s.attacker === cw.playerRealm || cw.provinces[s.province]?.owner === cw.playerRealm);
     const offers = (cw.diplomacy?.offers ?? []).filter((o) => o.to === cw.playerRealm);
     const flags = div('flags');
-    const flag = (icon: string, n: number, tip: string, fn: () => void): void => {
+    const flag = (glyphName: IconName, n: number, tip: string, fn: () => void): void => {
       if (n <= 0) return;
-      const b = button(`${icon} ${n}`, fn, 'flag', tip);
+      const b = button('', fn, 'flag', tip);
+      b.append(icon(glyphName, { size: 13 }), span('flag-n', String(n)));
+      b.setAttribute('aria-label', `${tip} (${n})`);
       flags.append(b);
     };
-    flag('📨', unread, t('hud.flagReports'), () => this.openDrawer('log'));
-    flag('⚠', lowCount, t('hud.flagLoyalty'), () => {
+    flag('scroll', unread, t('hud.flagReports'), () => this.openDrawer('log'));
+    flag('alert', lowCount, t('hud.flagLoyalty'), () => {
       const g = geo.provinces[lowLoyal];
       if (g) {
         this.api.focusOn(g.x, g.z, 160);
         this.api.selectProvince(lowLoyal);
       }
     });
-    flag('🏰', sieges.length, t('hud.flagSieges'), () => {
+    flag('siege', sieges.length, t('hud.flagSieges'), () => {
       const s = sieges[0];
       if (s) {
         const g = geo.provinces[s.province]!;
@@ -242,20 +262,27 @@ export class HudOverlay {
         this.api.selectEntity('siege', s.id);
       }
     });
-    flag('✉', offers.length, t('hud.flagOffers'), () => this.api.openModal('diplomacy'));
+    flag('diplomacy', offers.length, t('hud.flagOffers'), () => this.api.openModal('diplomacy'));
+    const qbtn = (glyphName: IconName, label: string, fn: () => void): HTMLButtonElement => {
+      const b = button('', fn, 'qbtn', label);
+      b.append(icon(glyphName, { size: 16 }));
+      b.setAttribute('aria-label', label);
+      return b;
+    };
     const quick = div('quick',
-      button('🕊', () => this.api.openModal('diplomacy'), 'qbtn', t('hud.diplomacy')),
-      button('👑', () => this.api.openModal('court'), 'qbtn', t('hud.court')),
-      button('📜', () => this.api.openModal('edicts'), 'qbtn', t('hud.edicts')),
-      button('⚔', () => this.api.openModal('ledger'), 'qbtn', t('hud.ledger')),
-      button('⛺', () => {
+      qbtn('diplomacy', t('hud.diplomacy'), () => this.api.openModal('diplomacy')),
+      qbtn('crown', t('hud.court'), () => this.api.openModal('court')),
+      qbtn('scroll', t('hud.edicts'), () => this.api.openModal('edicts')),
+      qbtn('sword', t('hud.ledger'), () => this.api.openModal('ledger')),
+      qbtn('seal', t('hud.kurultay'), () => {
         const a = this.api.sel.armies[0] ?? [...cw.armies.values()].find((x) => x.owner === cw.playerRealm && (x.battle >= 0 || x.siege >= 0))?.id;
         if (a === undefined) this.toast(t('hud.selectArmyFirst'), 'warn');
         else this.api.openCouncil(cw.armies.get(a)?.siege !== undefined && (cw.armies.get(a)?.siege ?? -1) >= 0 ? 'siege' : cw.armies.get(a)?.battle !== undefined && (cw.armies.get(a)?.battle ?? -1) >= 0 ? 'battle' : 'campaign', a, -1);
-      }, 'qbtn', t('hud.kurultay')),
-      button('🐎', () => this.api.openModal('couriers'), 'qbtn', t('hud.couriers')),
+      }),
+      qbtn('march', t('hud.couriers'), () => this.api.openModal('couriers')),
     );
     this.topLeft.append(head, stats, flags, quick);
+    repaintIcons(this.topLeft);
     this.nodes.flags = flags;
     this.nodes.flagSig = [unread, lowCount, sieges.length, offers.length].map((n) => (n > 0 ? 1 : 0)).join('');
     // time / map control cluster
@@ -265,11 +292,17 @@ export class HudOverlay {
     const rw = cw.weather[clamp(Math.floor((cam.z / WORLD_SIZE) * WEATHER_GRID), 0, 3) * 4 + clamp(Math.floor((cam.x / WORLD_SIZE) * WEATHER_GRID), 0, 3)];
     const night = this.api.scene.nightAmount;
     const sunElev = Math.sin(this.api.scene.dayTime * Math.PI * 2);
-    const todIcon = night > 0.55 ? '🌙' : Math.abs(sunElev) < 0.28 ? '🌅' : '☀';
+    const todGlyph: IconName = night > 0.55 ? 'star' : Math.abs(sunElev) < 0.28 ? 'clock' : 'clock';
     const todLabel = night > 0.55 ? t('daytime.night') : Math.abs(sunElev) < 0.28 ? t('daytime.dusk') : t('daytime.day');
-    const date = div('date', span('icon', SEASON_ICON[season]), span('d', formatDate(cw.day, START_YEAR)), span('icon', todIcon), span('sub', `${todLabel}${rw ? ` · ${WEATHER_ICON[rw.kind]} ${tt(`weather.${rw.kind}`)}` : ''}`));
+    const date = div('date', span('season', SEASON_ICON[season]), span('d', formatDate(cw.day, START_YEAR)));
+    const tod = span('tod');
+    tod.append(icon(todGlyph, { size: 14 }), span('sub', `${todLabel}${rw ? ` · ${tt(`weather.${rw.kind}`)}` : ''}`));
+    date.append(tod);
     const speed = div('speed');
-    speed.append(button(cw.paused ? '▶' : '⏸', () => this.api.setPaused(!cw.paused), `sbtn ${cw.paused ? 'active' : ''}`, t('hud.pause')));
+    const pauseBtn = button('', () => this.api.setPaused(!cw.paused), `sbtn ${cw.paused ? 'active' : ''}`, t('hud.pause'));
+    pauseBtn.append(icon(cw.paused ? 'play' : 'pause', { size: 12 }));
+    pauseBtn.setAttribute('aria-label', t('hud.pause'));
+    speed.append(pauseBtn);
     for (let i = 1; i <= 5; i++) speed.append(button(`${i}x`, () => this.api.send({ type: 'setSpeed', speed: i }), `sbtn ${!cw.paused && cw.speed === i ? 'active' : ''} ${cw.speed === i ? 'cur' : ''}`));
     const modes = div('modes');
     for (const m of MAP_MODES) modes.append(button(tt(`mapmode.${m}`), () => {
@@ -278,6 +311,7 @@ export class HudOverlay {
     }, `mbtn ${this.mode === m ? 'active' : ''}`));
     clear(this.clusterBox);
     this.clusterBox.append(date, speed, modes);
+    repaintIcons(this.clusterBox);
     this.nodes.date = date;
     this.nodes.speed = speed;
     this.nodes.modes = modes;
@@ -384,11 +418,11 @@ export class HudOverlay {
     for (const a of cw.armies.values()) {
       const mine = a.owner === cw.playerRealm;
       if (!mine && !this.api.scene.isFriendlyRealm(a.owner) && cw.sandbox.fogOfWar && !this.api.scene.fog.isVisible(a.x, a.z)) continue;
-      ctx.fillStyle = mine ? '#ffffff' : this.api.scene.isFriendlyRealm(a.owner) ? '#7fe08a' : '#ff5a4a';
+      ctx.fillStyle = mine ? CANVAS.self : this.api.scene.isFriendlyRealm(a.owner) ? CANVAS.ally : CANVAS.enemy;
       ctx.fillRect(a.x * k - 1.5, a.z * k - 1.5, 3, 3);
     }
     for (const b of cw.battles.values()) {
-      ctx.fillStyle = '#ff9a2a';
+      ctx.fillStyle = CANVAS.battle;
       ctx.beginPath();
       ctx.arc(b.x * k, b.z * k, 3.5, 0, Math.PI * 2);
       ctx.fill();
@@ -400,14 +434,14 @@ export class HudOverlay {
       if (p) pts.push(p);
     }
     if (pts.length === 4) {
-      ctx.strokeStyle = 'rgba(255,240,180,0.95)';
+      ctx.strokeStyle = CANVAS.viewport;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x * k, p.z * k) : ctx.lineTo(p.x * k, p.z * k)));
       ctx.closePath();
       ctx.stroke();
     }
-    ctx.strokeStyle = '#d9b84a';
+    ctx.strokeStyle = CANVAS.frame;
     ctx.lineWidth = 2;
     ctx.strokeRect(1, 1, N - 2, N - 2);
   }
@@ -426,7 +460,7 @@ export class HudOverlay {
     }
     this.drawerBox.classList.remove('hidden');
     const title = this.drawer === 'ledger' ? t('hud.ledger') : this.drawer === 'couriers' ? t('couriers.title') : t('log.title');
-    this.drawerBox.append(div('drawer-head', el('h3', '', title), button('✕', () => this.openDrawer(this.drawer), 'qbtn')));
+    this.drawerBox.append(div('drawer-head', el('h3', '', title), closeButton(() => this.openDrawer(this.drawer))));
     const body = div('drawer-body');
     if (this.drawer === 'ledger') this.fillLedger(body);
     else if (this.drawer === 'couriers') this.fillCouriers(body);
@@ -466,7 +500,7 @@ export class HudOverlay {
         this.api.selectArmies([a.id]);
         this.api.focusOn(a.x, a.z, 140);
       });
-      row.append(button('⚙', () => this.api.openModal('formation', a.id), 'qbtn', t('formation.title')));
+      row.append(glyphButton('gear', t('formation.title'), () => this.api.openModal('formation', a.id)));
       body.append(row);
     }
     const corps = [...cw.corps.values()].filter((c) => c.owner === cw.playerRealm);
@@ -484,9 +518,9 @@ export class HudOverlay {
     if (!mine.length) body.append(div('hint', t('couriers.empty')));
     for (const c of mine) {
       const row = div('courier-row',
-        span('ic', c.type === 'caravan' ? '🐫' : PAYLOAD_ICON[c.payload]),
+        glyph(c.type === 'caravan' ? 'caravan' : (PAYLOAD_ICON[c.payload] as IconName), 13),
         div('lr-main',
-          div('lr-name', `${tt(`payload.${c.trade ? 'trade' : c.payload}`)}${c.gold > 0 ? ` · ${fmtNum(c.gold)}💰` : ''}${c.manpower > 0 ? ` · ${fmtNum(c.manpower)}👥` : ''}`),
+          div('lr-name', `${tt(`payload.${c.trade ? 'trade' : c.payload}`)}${c.gold > 0 ? ` · ${fmtNum(c.gold)}` : ''}${c.manpower > 0 ? ` · ${fmtNum(c.manpower)}` : ''}`),
           div('lr-sub', `${geo.provinces[c.origin]?.name ?? ''} → ${geo.provinces[c.dest]?.name ?? ''}`),
           div('lr-sub', `${t('couriers.eta', { d: c.eta.toFixed(1) })} · ${tt(`route.${c.mode}`)} · ${c.reroutes ? t('couriers.rerouted', { n: c.reroutes }) : ''}`),
         ),
@@ -521,7 +555,7 @@ export class HudOverlay {
       field(t('couriers.to'), select(provOpts, String(f.to), (v) => (f.to = Number(v)))),
     );
     if (f.kind === 'gold' || f.kind === 'reinforce') body.append(field(f.kind === 'gold' ? t('couriers.gold') : t('couriers.men'), goldIn));
-    if (f.kind === 'gold') body.append(field(t('couriers.invest'), select([{ value: '', label: t('couriers.noInvest') }, ...BUILDINGS.map((b) => ({ value: b as string, label: `${tt(`building.${b}`)} (${buildingCost(cw.provinces[f.to]?.buildings[b] ?? 0)}💰)` }))], f.invest, (v) => (f.invest = v as BuildingId | ''))));
+    if (f.kind === 'gold') body.append(field(t('couriers.invest'), select([{ value: '', label: t('couriers.noInvest') }, ...BUILDINGS.map((b) => ({ value: b as string, label: `${tt(`building.${b}`)} · ${buildingCost(cw.provinces[f.to]?.buildings[b] ?? 0)}` }))], f.invest, (v) => (f.invest = v as BuildingId | ''))));
     if (f.kind === 'order' || f.kind === 'reinforce') body.append(field(t('couriers.army'), select(armies.map((a) => ({ value: String(a.id), label: armyName(a) })), String(f.armyId), (v) => (f.armyId = Number(v)))));
     if (f.kind === 'order') body.append(field(t('couriers.order'), select(ORDER_KINDS.filter((o) => o !== 'none').map((o) => ({ value: o, label: tt(`order.${o}`) })), f.order, (v) => (f.order = v))));
     body.append(
@@ -542,7 +576,7 @@ export class HudOverlay {
       switch (tk.kind) {
         case 'collectTax': return t('task.collectTax');
         case 'holdCourt': return t('task.holdCourt');
-        case 'governor': return t('task.governor');
+        case 'governor': return bound('task.governor');
         case 'invest': return t('task.invest', { building: tt(`building.${tk.building}`) });
         case 'recruit': return t('task.recruit', { count: tk.count, unit: tt(`unit.${tk.unit}`) });
         case 'raiseArmy': return t('task.raiseArmy');
@@ -551,7 +585,7 @@ export class HudOverlay {
     };
     const taskList = div('task-list');
     this.bundleTasks.forEach((tk, idx) => {
-      taskList.append(div('task-item', span('', `${idx + 1}. ${taskLabel(tk)}`), button('✕', () => {
+      taskList.append(div('task-item', span('', `${idx + 1}. ${taskLabel(tk)}`), glyphButton('close', t('common.close'), () => {
         this.bundleTasks.splice(idx, 1);
         this.renderDrawer();
       }, 'btn tiny')));
@@ -563,7 +597,7 @@ export class HudOverlay {
         { value: 'raiseArmy', label: t('task.raiseArmy') },
         { value: 'collectTax', label: t('task.collectTax') },
         { value: 'holdCourt', label: t('task.holdCourt') },
-        { value: 'governor', label: t('task.governor') },
+        { value: 'governor', label: bound('task.governor') },
         { value: 'invest', label: t('task.invest', { building: '...' }) },
       ], bf.taskKind, (v) => {
         bf.taskKind = v;
@@ -586,7 +620,7 @@ export class HudOverlay {
     }
     bBox.append(
       div('row tight',
-        button(`➕ ${t('couriers.addTask')}`, () => {
+        iconButton('star', `${t('couriers.addTask')}`, () => {
           if (bf.taskKind === 'recruit') this.bundleTasks.push({ kind: 'recruit', unit: bf.unit, count: bf.count });
           else if (bf.taskKind === 'invest') this.bundleTasks.push({ kind: 'invest', building: bf.building });
           else if (bf.taskKind === 'raiseArmy') this.bundleTasks.push({ kind: 'raiseArmy' });
@@ -601,7 +635,7 @@ export class HudOverlay {
         }, 'btn small'),
       ),
       taskList,
-      button(`🐎 ${t('couriers.sendBundle')} (${this.bundleTasks.length})`, () => {
+      button(`${t('couriers.sendBundle')} (${this.bundleTasks.length})`, () => {
         if (this.bundleTasks.length === 0) return;
         this.api.send({ type: 'courierBundle', from: originProv, to: bf.to, mode: bf.mode, tasks: [...this.bundleTasks] });
         this.bundleTasks = [];

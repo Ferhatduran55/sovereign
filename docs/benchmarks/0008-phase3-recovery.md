@@ -1,54 +1,55 @@
-# 0008 — Faz 3.6/3.7: savaş sonrası toparlanma + isyan bastırma dengesi
+# 0008 — Phase 3.6/3.7: post-war recovery + rebel suppression balance
 
-Tarih: 2026-12-08 · Kapsam: `engine/content/balance/{economy,victory}.ts`,
+Date: 2026-12-08 · Scope: `engine/content/balance/{economy,victory}.ts`,
 `engine/sim/EconomySystem.ts`
 
 ## Problem
 
-Faz 3.3'te dünya "değişmeye" başladı, ama **kalıcı hasar** birikiyordu:
+In Phase 3.3 the world started "changing", but **permanent damage** was piling up:
 
-- `devastation` günde 0.15 azalıyor, kuşatma sırasında günde 0.3 ekleniyordu → savaş alanı
-  vilayetler hiç iyileşmiyordu.
-- 30 yılda `prosperity 55.2 → 37.3`, `unrest 1.3 → 5.3`, 8 isyancı ordusu kalıcı hale gelmişti.
-- İsyancı bastırma emri (3.3) çalışıyordu ama isyanlar yeniden ürüyordu.
+- `devastation` fell by 0.15/day and rose by 0.3/day during a siege → battlefield provinces never
+  recovered.
+- Over 30 years `prosperity 55.2 → 37.3`, `unrest 1.3 → 5.3`, and 8 rebel armies became permanent.
+- The rebel suppression order (3.3) worked, but rebellions kept regenerating.
 
-## Değişiklik
+## Change
 
-`ECONOMY_BALANCE` içine barış toparlanması eklendi (savaşta eski değerler geçerli):
+Peace-time recovery was added to `ECONOMY_BALANCE` (the old values still apply during war):
 
-| Anahtar | Değer | Etki |
+| Key | Value | Effect |
 |---|---|---|
-| `peaceDevastationDecay` | 0.2 (savaşta 0.15) | yıkım barışta daha hızlı silinir |
-| `peaceUnrestDecay` | 0.35/gün | huzursuzluk barışta düşer |
-| `peaceProsperityBonus` | 0.15/gün | vilayet refaha döner |
-| `peaceManpowerRegen` | 0.004·max/gün | ordular barışta yeniden dolar |
-| `peaceRecoveryDays` | 365 | (kullanım: raporlama) |
+| `peaceDevastationDecay` | 0.2 (0.15 at war) | devastation clears faster in peacetime |
+| `peaceUnrestDecay` | 0.35/day | unrest falls in peacetime |
+| `peaceProsperityBonus` | 0.15/day | the province returns to prosperity |
+| `peaceManpowerRegen` | 0.004·max/day | armies refill in peacetime |
+| `peaceRecoveryDays` | 365 | (used for reporting) |
 
-Ayrıca `sovereigntyChaserShare 0.6 → 0.7` — barışta büyüme hızlandığı için liderlik şartı sıkılaştı.
+Also `sovereigntyChaserShare 0.6 → 0.7` — because growth speeds up in peacetime, the leadership
+requirement was tightened.
 
-## Sonuç (30 yıl, seed 123456)
+## Result (30 years, seed 123456)
 
-| Metrik | Faz 3.5 | Şimdi |
+| Metric | Phase 3.5 | Now |
 |---|---|---|
-| İsyancı ordusu | 8 | **2** |
+| Rebel armies | 8 | **2** |
 | `unrest` | 5.3 | **3.0** |
-| En büyük alem | 86 | 79 |
-| Aç ordusu | 76 | 64 |
-| Gönüllü ordu (idle) | 34/76 | 31/64 |
-| Toplam asker | 23.1k | 22.4k |
-| Altın (en zengin) | 264k | 354k |
+| Largest realm | 86 | 79 |
+| Idle armies | 76 | 64 |
+| Idle armies (of total) | 34/76 | 31/64 |
+| Total soldiers | 23.1k | 22.4k |
+| Gold (richest) | 264k | 354k |
 
-Savaş hâlâ haritayı değiştiriyor (30 yılda 20 el değişimi), ama artık dünya **toparlanabiliyor**:
-isyanlar söndürülüyor, refah geri dönüyor, ordular barışta doluyor.
+War still changes the map (20 ownership changes over 30 years), but the world can now **recover**:
+rebellions are put down, prosperity returns, armies refill in peacetime.
 
-## Zafer süreleri (150 yıl, seed 123456)
+## Time to victory (150 years, seed 123456)
 
-| Zafer | Faz 3.5 | Şimdi |
+| Victory | Phase 3.5 | Now |
 |---|---|---|
 | `sovereignty` | y32.7 | y34.3 |
-| `throne` | y15.5 | y40.3 (taht daha sık el değiştiriyor) |
-| `conquest` | yok | yok (5 alem hayatta) |
+| `throne` | y15.5 | y40.3 (the throne changes hands more often) |
+| `conquest` | none | none (5 realms alive) |
 
-## Kapı
+## Gate
 
-`npm run verify` **PASS 8/8** (177 s). Determinizm `45488418418e68c6`.
+`npm run verify` **PASS 8/8** (177 s). Determinism `45488418418e68c6`.

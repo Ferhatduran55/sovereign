@@ -1,51 +1,51 @@
-# 0009 — Faz 3.8/3.9: oynanış temposu (ateşkes, savaş sıklığı, manpower)
+# 0009 — Phase 3.8/3.9: gameplay pacing (truce, war frequency, manpower)
 
-Tarih: 2026-12-08 · Kapsam: `engine/content/balance/{ai,economy}.ts`,
+Date: 2026-12-08 · Scope: `engine/content/balance/{ai,economy}.ts`,
 `engine/sim/DiplomacySystem.ts`
 
 ## Problem
 
-Dünya "hareket ediyordu" ama temposu düşüktü ve savaşlar kendini yeniden üretemiyordu:
+The world "moved", but its pacing was slow and wars could not reproduce themselves:
 
-| Belirti | Ölçüm |
+| Symptom | Measurement |
 |---|---|
-| Kazanılmış muharebe | 30 yılda **6** |
-| Savaş | 30 yılda 3–4, yıllar boyu 0 |
-| Ateşkes | **1080 gün (3 yıl)** — savaş bitince dünya donuyordu |
-| Manpower | 30 yıl sonunda 4 alimin 400–900 (max'ın %4–8'i) |
-| `unrest` | 18.3 (kuşatma yükü) |
+| Battles won | **6** over 30 years |
+| Wars | 3–4 over 30 years, zero for years at a time |
+| Truce | **1080 days (3 years)** — the world froze once a war ended |
+| Manpower | after 30 years, 4 realms sat at 400–900 (4–8% of max) |
+| `unrest` | 18.3 (siege load) |
 
-## Değişiklik
+## Change
 
-| Anahtar | Önce | Sonra | Gerekçe |
+| Key | Before | After | Rationale |
 |---|---|---|---|
-| `truceDays` | 1080 (sabit) | **360** | kazanılan savaşın ardından takip gelebilsin |
-| `warGraceDays` | 60 | 45 | dünya daha erken hareket etsin |
-| `warChanceBase` | 0.10 | 0.14 | savaş ilanı sıklığı |
-| `manpowerReplenishRate` | 4.5%/ay | **7%/ay** | iki savaşı üst üste yapan alem 5 yıl boyunca ordusuz kalıyordu; 0'dan dolum ~14 ay |
+| `truceDays` | 1080 (fixed) | **360** | a follow-up can come after a won war |
+| `warGraceDays` | 60 | 45 | the world moves earlier |
+| `warChanceBase` | 0.10 | 0.14 | war declaration frequency |
+| `manpowerReplenishRate` | 4.5%/month | **7%/month** | a realm fighting two wars back to back sat army-less for 5 years; refilling from 0 took ~14 months |
 
-## Sonuç (30 yıl, seed 123456)
+## Result (30 years, seed 123456)
 
-| Metrik | Faz 3.7 | Şimdi |
+| Metric | Phase 3.7 | Now |
 |---|---|---|
-| `battle` olayı | 6–111 | **115** |
+| `battle` events | 6–111 | **115** |
 | `overrun` | 1 | **52** |
 | `siegeEnd` | 0 | **12** |
-| Manpower (max'ları 4.8k–12.5k olan alemler) | 264–4.883 | **149–10.881** |
+| Manpower (realms with max 4.8k–12.5k) | 264–4,883 | **149–10,881** |
 | `unrest` | 18.3 | **4.8** |
-| Savaş (y30) | 4 | 4 |
-| En büyük / en küçük alem | 74 / 21 | **94 / 18** |
+| Wars (y30) | 4 | 4 |
+| Largest / smallest realm | 74 / 21 | **94 / 18** |
 
-## Zafer süreleri (150 yıl)
+## Time to victory (150 years)
 
-| Zafer | Faz 3.7 | Şimdi |
+| Victory | Phase 3.7 | Now |
 |---|---|---|
 | `sovereignty` | y34.3 | **y40.7** (b0) |
-| `throne` | y40.3 | **y59.7** (b4 — taht el değiştiriyor) |
-| `conquest` | yok | yok |
+| `throne` | y40.3 | **y59.7** (b4 — the throne changes hands) |
+| `conquest` | none | none |
 
-Üç zafer de artık "oynanabilir uzunluk"ta (40 / 60 / >150 yıl) ve hiçbiri bedava değil.
+All three victories are now at a "playable length" (40 / 60 / >150 years) and none of them is free.
 
-## Kapı
+## Gate
 
-`npm run verify` **PASS 8/8** (222 s). Determinizm `696f872ed4aca4a8`.
+`npm run verify` **PASS 8/8** (222 s). Determinism `696f872ed4aca4a8`.

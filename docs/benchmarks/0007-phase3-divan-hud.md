@@ -1,60 +1,60 @@
-# 0007 — Faz 3.5: divan ekonomisi + diff-tabanlı HUD
+# 0007 — Phase 3.5: the Divan economy + a diff-based HUD
 
-Tarih: 2026-12-08 · Kapsam: `engine/sim/AISystem.ts`, `engine/sim/VassalGovernance.ts`,
+Date: 2026-12-08 · Scope: `engine/sim/AISystem.ts`, `engine/sim/VassalGovernance.ts`,
 `engine/content/balance/{ai,economy}.ts`, `ui/HudOverlay.ts`
 
-## A. Divan (meclis) hiç çalışmıyordu
+## A. The Divan (council) never worked
 
-`monthlyDivan()` vergi/bina/asker otomasyonu ve odak (focus) auraları içeriyor, ama **AI hiçbir
-zaman `autoTax/autoBuild/autoRecruit` açmıyordu** → oynanışın yarısı ölü koddu.
+`monthlyDivan()` contained tax/building/recruit automation and focus auras, but **the AI never turned
+`autoTax/autoBuild/autoRecruit` on** → half of the gameplay was dead code.
 
-| Eklenen | Değer |
+| Added | Value |
 |---|---|
 | `divanAutoTax / divanAutoBuild / divanAutoRecruit` | true |
 | `divanBudgetReserve` | 220 |
 | `divanFocus{Expansionist,Defensive,Merchant}` | military / defense / economy |
-| `manualTaxShare` | 0.5 (kalan vergi elle toplanır) |
+| `manualTaxShare` | 0.5 (the remaining tax is collected by hand) |
 
-Bunun yanında **AI artık vergi de topluyor** (`collectTax`), önceden sadece Divan toplardı.
+Alongside that, **the AI now also collects tax** (`collectTax`); previously only the Divan did.
 
-## B. Asker arzı manpower'tan kopmuştu (kritik hata)
+## B. Troop supply had come loose from manpower (a critical bug)
 
-Divan her ay `recruitUnits(..., 100)` çağırıyordu; bu **her ay yeni bir 100 kişilik ordu**
-yaratıyor ve `manpower` tükendiğinde bile devam ediyordu. Yıl 20'de bir alem:
+The Divan called `recruitUnits(..., 100)` every month; that created **a new 100-man army every month**
+and continued even once `manpower` was exhausted. At year 20 one realm read:
 
 ```
 realm 2: troops=39.016   manpower=3.554   manpowerMax=3.555
 ```
 
-Yani 11 kat fazla asker. Üç düzeltme:
+That is 11 times more soldiers than manpower. Three fixes:
 
-1. `recruitUnits(..., hostId)` — Divan takviyesi **Divan koltuğundaki mevcut orduyu** büyütür.
-2. `divanRecruitMinIncome = 40` — geliri negatife dönmüş alem asker basmaz.
-3. `divanRecruitMaxTroopShare = 0.85` — saha askeri manpowerMax'ın %85'ini geçtiyse dur.
+1. `recruitUnits(..., hostId)` — Divan reinforcement **grows the existing army** at the Divan seat.
+2. `divanRecruitMinIncome = 40` — a realm whose income has turned negative does not raise troops.
+3. `divanRecruitMaxTroopShare = 0.85` — stop once field soldiers exceed 85% of manpowerMax.
 
-| Metrik (30 yıl) | Önce | Sonra |
+| Metric (30 years) | Before | After |
 |---|---|---|
-| Toplam asker | 59.513 | 23.132 |
-| En kötü sapma | 39.016 asker / 3.554 manpower | 5.662 / 4.899 |
-| Altın (realm 0) | 388.041 | 264.356 |
-| En büyük alem | 113 vilayet (nüfus patlaması) | 86 |
-| Zafer (sovereignty) | y52.9 | **y32.7** |
-| Zafer (throne) | y22.7 | **y15.5** |
+| Total soldiers | 59,513 | 23,132 |
+| Worst deviation | 39,016 soldiers / 3,554 manpower | 5,662 / 4,899 |
+| Gold (realm 0) | 388,041 | 264,356 |
+| Largest realm | 113 provinces (population explosion) | 86 |
+| Victory (sovereignty) | y52.9 | **y32.7** |
+| Victory (throne) | y22.7 | **y15.5** |
 
-## C. HUD: 4 Hz tam yeniden kurulum → diff
+## C. HUD: a 4 Hz full rebuild → a diff
 
-`Game.onFrame` 4 Hz'de `hud.update()` çağırıyor ve `update()` **tüm sol-üst paneli sıfırdan**
-kuruyordu: ~40 düğüm, her seferinde. İki sonucu vardı: (1) imlecin altındaki düğme tıklama
-sırasında yok olabiliyordu, (2) sürekli GC baskısı.
+`Game.onFrame` called `hud.update()` at 4 Hz, and `update()` **rebuilt the entire top-left panel from
+scratch**: ~40 nodes, every time. Two consequences: (1) the button under the cursor could vanish
+mid-click, (2) constant GC pressure.
 
-Yeni model: ağaç bir kez kurulur (`nodes` alanında tutulur), 4 Hz'de `patch()` yalnızca
-**değişen metni** yazar (`textContent` karşılaştırmalı). Bayrak (flag) sayıları değişince sadece
-sayı güncellenir; bir bayrak sıfırdan farklı hale gelirse (imza değişimi) o satır yeniden kurulur.
-Harita modu düğmeleri ve hız düğmeleri sınıf karşılaştırmasıyla güncellenir.
+New model: the tree is built once (kept in the `nodes` field), and at 4 Hz `patch()` writes only the
+**changed text** (with a `textContent` comparison). When the flag numbers change only the number is
+updated; if a flag goes from zero to non-zero (a signature change) that row is rebuilt. Map mode buttons
+and speed buttons update via a class comparison.
 
-Tam yeniden kurulum artık yalnızca: dil değişimi, panel açma/kapama, harita modu, oyuncu değişimi.
+A full rebuild now happens only on: language change, panel open/close, map mode, player change.
 
-## Kapı
+## Gate
 
-`npm run verify` **PASS 8/8** (171 s). Determinizm `4a15e9426f6794a5`.
-`victoryprobe`: sovereignty y32.7 (b0), throne y15.5 (b0), conquest yok.
+`npm run verify` **PASS 8/8** (171 s). Determinism `4a15e9426f6794a5`.
+`victoryprobe`: sovereignty y32.7 (b0), throne y15.5 (b0), conquest none.

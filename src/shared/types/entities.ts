@@ -88,7 +88,13 @@ export interface Corps {
   order: ArmyOrder;
 }
 
-export type CourierPayload = 'order' | 'report' | 'gold' | 'reinforce';
+/**
+ * What a courier is carrying.
+ *
+ * `tax` is the treasury run: it loads `heldTax` out of provinces and only pays into `realm.gold` on
+ * arrival. The others are player-ordered shipments and reports.
+ */
+export type CourierPayload = 'order' | 'report' | 'gold' | 'reinforce' | 'tax';
 export const COURIER_PAYLOADS: readonly CourierPayload[] = ['order', 'report', 'gold', 'reinforce'];
 
 export type CourierTask =
@@ -103,7 +109,8 @@ export type CourierTask =
   | { kind: 'moveDivan' }
   | { kind: 'migrateVillage'; to: number }
   | { kind: 'buildRoad'; to: number }
-  | { kind: 'buildBridge'; x: number; z: number };
+  | { kind: 'buildBridge'; x: number; z: number }
+  | { kind: 'buildRoadAt'; ax: number; az: number; bx: number; bz: number };
 
 export interface Courier {
   id: number;
@@ -117,6 +124,11 @@ export interface Courier {
   origin: number;
   dest: number;
   gold: number;
+  /**
+   * Province ids whose tax this caravan is carrying. Empty for every payload except `tax`. Tracked
+   * so a lost caravan can report which provinces it never paid.
+   */
+  taxFrom?: readonly number[];
   manpower: number;
   /** investment building to commission on arrival ('' none) */
   invest: string;

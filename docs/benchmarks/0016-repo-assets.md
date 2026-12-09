@@ -1,93 +1,97 @@
-# 0016 — Asset Factory'de üretim bitti: modeller, yazı ve arma artık repo dosyası
+# 0016 — Generation inside the Asset Factory is over: models, text and heraldry are repository files
 
-Tarih: 2026-12-08 · Kapsam: `src/render/assets/{AssetFactory,heraldry,font,kits}.ts`,
+Date: 2026-12-08 · Scope: `src/render/assets/{AssetFactory,heraldry,font,kits}.ts`,
 `src/render/assets/banner.png`, `src/render/scene/{SceneManager,CityInteriorView,TerrainMeshBuilder}.ts`,
-`src/ui/*` (arma çağrıları aynı API'de kaldı), `scripts/{assetprobe,smoke/scene,architecture-check}`,
+`src/ui/*` (heraldry call sites kept the same API), `scripts/{assetprobe,smoke/scene,architecture-check}`,
 `docs/adr/0006-assets-are-repo-files.md`
 
-## Direktif
+## Directive
 
-> "Asset Factory içerisinden üretim olmayacak." — tüm model, grafik ve dosyalar repoda asset olarak
-> duracak ve ilgili mimari katmanın **kodu içinden import** edilerek kullanılacak.
+> "There will be no generation from inside the Asset Factory." — every model, graphic and file will live
+> in the repo as an asset and be used by **importing** it from the relevant architectural layer's code.
 
-Önceki durum tam tersiydi: `AssetFactory` dünyayı çizmiyor, **kuruyordu**.
+The previous state was the opposite: `AssetFactory` did not draw the world, it **built** it.
 
-| Ne | Nasıl üretiliyordu | Nerede |
+| What | How it was generated | Where |
 |---|---|---|
-| 24 yerleşim modeli | `GeoBuilder` + `mergeGeometries` ile primitif birleştirme | `AssetFactory.buildSettlement` |
-| 48 birlik modeli (gövde + takım) | aynı yöntem, kültür başına palet | `buildUnit` |
-| köprü (2), ağaç (2) | aynı yöntem | `buildBridge`, `buildTree` |
-| şehir içi 8 parça × 8 kültür | her açılışta yeniden birleştirme | `CityInteriorView.build` |
-| bayrak | `document.createElement('canvas')` → `toDataURL`/`CanvasTexture` | `bannerTexture` |
-| arma (HUD/menü/harita) | aynı canvas, `toDataURL()` | `crestDataUrl` |
-| harita yazısı | tarayıcı fontuyla geçici canvas + `CanvasTexture` | `buildLabelMesh` |
+| 24 settlement models | primitive merging with `GeoBuilder` + `mergeGeometries` | `AssetFactory.buildSettlement` |
+| 48 unit models (body + kit) | the same method, palette per culture | `buildUnit` |
+| bridges (2), trees (2) | the same method | `buildBridge`, `buildTree` |
+| 8 city-interior parts × 8 cultures | re-merged on every open | `CityInteriorView.build` |
+| flag | `document.createElement('canvas')` → `toDataURL`/`CanvasTexture` | `bannerTexture` |
+| coat of arms (HUD/menu/map) | the same canvas, `toDataURL()` | `crestDataUrl` |
+| map labels | temporary canvas + `CanvasTexture` with the browser font | `buildLabelMesh` |
 
-## Yapılan
+## What was done
 
-### 1. Modeller: `src/render/assets/kits.ts` (veri)
+### 1. Models: `src/render/assets/kits.ts` (data)
 
-196 kit: 8 kültür × (3 yerleşim + 6 birlik × 2 parça + 8 şehir içi parçası) + 2 ağaç + 2 köprü +
-8 tek parça prop. Her kit nicemlenmiş:
+196 kits: 8 cultures × (3 settlements + 6 units × 2 parts + 8 city-interior parts) + 2 trees + 2 bridges +
+8 single-piece props. Every kit is quantised:
 
-- `s` ölçeğinde int16 pozisyon (dünya birimi = saklanan / `s`), int8 normal, palet indeksi;
-- `vi`: (pozisyon indeksi, palet indeksi) çiftleri, signed-LEB128 → base64;
-- `n`: vertex sayısı (varint uzunluğundan türetilemez).
+- int16 positions scaled by `s` (world unit = stored / `s`), int8 normals, a palette index;
+- `vi`: (position index, palette index) pairs, signed-LEB128 → base64;
+- `n`: vertex count (it cannot be derived from the varint length).
 
-`AssetFactory` artık yalnızca **çözer + önbelleğe alır**. Eksik anahtar sessiz yedek üretmez:
+`AssetFactory` now only **decodes and caches**. A missing key does not produce a silent fallback:
 
 ```ts
 kit('settlement.does.not.exist')  // → missing asset "…" — add it to src/render/assets/kits.ts
 ```
 
-### 2. Yazı: `src/render/assets/font.ts` (veri)
+### 2. Text: `src/render/assets/font.ts` (data)
 
-DejaVu Serif Bold, ASCII 32–126, 19 px'te bir kez rasterize edilmiş 256×120 alfa atlası; başlık `GLY1`,
-boyutlar + glif başına `(x, y, w, h, adv)` LEB128, ardından atlas. `buildLabelMesh` glif başına tek dörtgen
-kurar ve `DataTexture` kullanır — font ölçümü, canvas, tarayıcı fontu yok. Harf şekli artık makineye göre
-değişmiyor.
+DejaVu Serif Bold, ASCII 32–126, a 256×120 alpha atlas rasterised once at 19 px; the header is `GLY1`,
+dimensions + per-glyph `(x, y, w, h, adv)` in LEB128, then the atlas. `buildLabelMesh` builds one quad per
+glyph and uses a `DataTexture` — no font measuring, no canvas, no browser font. Glyph shape no longer
+varies by machine.
 
-### 3. Arma/bayrak: `src/render/assets/heraldry.ts` (markup)
+### 3. Heraldry/flag: `src/render/assets/heraldry.ts` (markup)
 
-`BannerDesign` zaten kapalı kümelerden oluşan veri (`pattern`, `emblem`, `border`). Aynı tasarım SVG
-olarak ifade edildi:
+`BannerDesign` is already data made of closed sets (`pattern`, `emblem`, `border`). The same design was
+expressed as SVG:
 
-- `crestSvg` / `crestDataUrl` → HUD, menü, harita sayaçları, diplomasi ekranı (aynı imza, çağrı yerleri
-  değişmedi);
-- bayrak kumaşı `banner.png` (nötr bez + fildişi kenar, alfa kesim) ve sahip rengi/amblem materyalde:
-  **tüm bayraklar tek dokuyu paylaşıyor**.
+- `crestSvg` / `crestDataUrl` → HUD, menu, map counters, diplomacy screen (same signature; call sites did
+  not change);
+- the flag cloth is `banner.png` (neutral cloth + ivory edge, alpha-cut) with the owner colour/emblem
+  applied in the material: **all flags share a single texture**.
 
-### 4. Tek parça objeler de asset
+### 4. Single-piece objects are assets too
 
-Seçim küresi, ateş, sal, savaş halkası, kılıç, bayrak direği/kumaşı `prop.*` olarak `kits.ts`'te. Sahne
-kodu primitif kurmuyor (`SceneManager`/`CityInteriorView` içinde `new THREE.XGeometry` yok).
+Selection sphere, fire, raft, battle ring, sword, flag pole/cloth are `prop.*` in `kits.ts`. Scene code
+builds no primitives (no `new THREE.XGeometry` inside `SceneManager`/`CityInteriorView`).
 
-## Ölçüm
+## Measurement
 
-| Ölçüm | Önce | Sonra |
+| Measurement | Before | After |
 |---|---|---|
-| `dist/index.html` | 3.199 kB | **2.756 kB** (−%14) |
-| Üretim kodu (`GeoBuilder` + birleştirme) | 668 satır `AssetFactory` | silindi (0) |
-| Runtime canvas dokusu | bayrak + arma + harita yazısı | **0** |
-| Asset kaynağı | kod içinde gömülü | `kits.ts` (196 kit) + `font.ts` (95 glif) + `banner.png` |
-| Kit çözme maliyeti | her oturumda yeniden kurma | istek üzerine bir kez, önbellekte |
+| `dist/index.html` | 3,199 kB | **2,756 kB** (−14%) |
+| Generation code (`GeoBuilder` + merging) | 668 lines in `AssetFactory` | deleted (0) |
+| Runtime canvas textures | flag + heraldry + map labels | **0** |
+| Asset source | embedded in code | `kits.ts` (196 kits) + `font.ts` (95 glyphs) + `banner.png` |
+| Kit decode cost | rebuilt every session | once on demand, cached |
 
-## Kalıcı kapılar
+## Permanent gates
 
-- `scripts/architecture-check.sh`: `assets-not-generated` (render katmanı mesh kurmaz) ve
-  `assets-no-canvas` (`CanvasTexture`/`toDataURL` yok — arma markup, model kit).
-- `scripts/assetprobe.ts` (**yeni**, `verify` adımı 17): 10 kontrol — render katmanında geometri kurma yok,
-  asset modülünde prosedürel kurucu ve DOM/canvas yok, 8 kültür × 23 kit + prop + ağaç/köprü eksiksiz,
-  paletler tam, şehir pinleri/torch'ları veri, boş/bozuk kit yok, arma SVG ve tasarımı taşıyor.
-- `scripts/smoke/scene.ts` (**yeni**, `verify` adımı 6): menü testi dünyayı hiç açmıyordu; bu probe
-  Vite üzerinden gerçek asset modüllerini yükleyip kit çözmeyi, NaN'siz dünya birimi koordinatları,
-  eksik-asset hatasını, önbelleği, arma SVG'sini ve glif atlasından kurulan yazı mesh'ini doğrular.
+- `scripts/architecture-check.sh`: `assets-not-generated` (the render layer builds no meshes) and
+  `assets-no-canvas` (no `CanvasTexture`/`toDataURL` — heraldry is markup, models are kits).
+- `scripts/assetprobe.ts` (**new**, `verify` step 17): 10 checks — no geometry building in the render
+  layer, no procedural builder and no DOM/canvas in the asset module, 8 cultures × 23 kits + props +
+  trees/bridges complete, palettes complete, city pins/torches are data, no empty/broken kits, and the
+  heraldry SVG carries the design.
+- `scripts/smoke/scene.ts` (**new**, `verify` step 6): the menu test never opened the world at all; this
+  probe loads the real asset modules through Vite and verifies kit decoding, NaN-free world-unit
+  coordinates, the missing-asset error, the cache, the heraldry SVG, and a text mesh built from the glyph
+  atlas.
 
-## Bilinçli kararlar / sınırlar
+## Deliberate decisions / limits
 
-- **Üretici commit edilmedi.** Kalan bir `_genkits.ts`, runtime üretimin başka adı olurdu; dosya silindi,
-  `kits.ts`'in başlığı "elle/tool ile üretilir, kodla üretilmez" diyor.
-- Şehir içi yerleşimi (hangi parça nerede) **kod** olarak kaldı: bu bir *sahne düzeni*, model değil.
-  Modellerin kendisi asset.
-- Bayrak amblemi shader'da iki aileye (disk / baklava) indirgendi; arma SVG'si 12 amblemin tamamını
-  taşımaya devam ediyor. Geometri birebir korunuyor, amblem çeşitliliği HUD/arma tarafında tam.
-- `prop.*` objeleri primitif şekillerdir ama artık **veri**: sahnede `new THREE.SphereGeometry` yok.
+- **The generator was not committed.** A leftover `_genkits.ts` would be runtime generation under another
+  name; the file was deleted and `kits.ts`'s header says "generated by hand/tool, not by code".
+- The city-interior layout (which part goes where) stayed **code**: that is a *scene layout*, not a
+  model. The models themselves are assets.
+- The flag emblem was reduced to two families in the shader (disc / lozenge); the heraldry SVG still
+  carries all 12 emblems. Geometry is preserved exactly; emblem variety is complete on the HUD/heraldry
+  side.
+- `prop.*` objects are primitive shapes, but they are now **data**: there is no
+  `new THREE.SphereGeometry` in the scene.

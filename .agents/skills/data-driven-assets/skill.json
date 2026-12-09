@@ -1,0 +1,57 @@
+{
+  "$schema": "../schema/skill.schema.json",
+  "id": "data-driven-assets",
+  "version": 2,
+  "title": "Data-driven assets",
+  "summary": "Add or change a thing that exists in the world \u2014 a unit, building, culture, terrain, or crest \u2014 as data, not as code.",
+  "triggers": [
+    "adding a unit, building, culture, edict, or doctrine",
+    "changing a terrain's yield or a crest's geometry",
+    "a new model or texture is needed for the scene",
+    "an icon or a label does not match its data entry"
+  ],
+  "gates": [
+    {
+      "id": "arch",
+      "run": "npm run arch",
+      "blocks": "commit",
+      "means": "assets-not-generated and assets-no-canvas hold."
+    },
+    {
+      "id": "scene-smoke",
+      "run": "npm run scene-smoke",
+      "blocks": "commit",
+      "means": "every repo asset still decodes and labels."
+    },
+    {
+      "id": "i18n",
+      "run": "npm run i18nprobe",
+      "blocks": "commit",
+      "means": "no locale value carries a game number, every parameterised key is bound, and tr/en agree on placeholders."
+    }
+  ],
+  "tools": [
+    {
+      "name": "catalog",
+      "run": "npx tsx .agents/skills/data-driven-assets/tools/catalog.ts [--json]",
+      "input": "an optional filter such as `unit` or `terrain`",
+      "output": "every data-driven entry the app ships, with its id, its file, and the fields it defines",
+      "why": "the catalogue is the source of truth; this reads it the same way the game does"
+    },
+    {
+      "name": "validate",
+      "run": "npx tsx .agents/skills/data-driven-assets/tools/validate.ts",
+      "input": "nothing",
+      "output": "per-entry structural checks: required fields, numeric ranges, i18n keys, asset references",
+      "why": "a data change fails loudly here instead of rendering as a blank tile at runtime"
+    }
+  ],
+  "stopConditions": [
+    "`npm run arch` exits 0",
+    "`npm run scene-smoke` passes",
+    "`validate` reports 0 errors",
+    "`i18nprobe` passes \u2014 a price or duration in a locale string is a binding that was not made",
+    "every new id has a `t()` label in both en.ts and tr.ts in the same commit"
+  ],
+  "escalate": "A new entry needs a field that no existing entry has. Add it to the type in src/data/, not to one entry: a field that only some entries carry will silently drop to undefined everywhere else."
+}

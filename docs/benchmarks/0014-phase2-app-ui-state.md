@@ -1,111 +1,115 @@
-# 0014 — Faz 2.6 + 2.5 + 2.10: `app/` katmanı, UI store ve biten askı maddeleri
+# 0014 — Phase 2.6 + 2.5 + 2.10: the `app/` layer, the UI store, and closing open items
 
-Tarih: 2026-12-08 · Kapsam: `src/app/*` (Game, SaveManager, input/selection),
+Date: 2026-12-08 · Scope: `src/app/*` (Game, SaveManager, input/selection),
 `src/ui/state/{store,uiState}.ts`, `src/shared/types/save.ts`,
 `src/engine/content/balance/difficulty.ts`, `src/engine/sim/{EconomySystem,DiplomacySystem}.ts`,
 `src/shared/save/migrate.ts`, `scripts/{selectionprobe,hudprobe,uistateprobe}.ts`, `verify.sh`
 
-## Kapsam
+## Scope
 
-Plan sıradaki iki adımı istiyordu: **2.6 (app/ ayrımı)** ve **2.5 (ui/state store)**. İkisi birlikte
-yapıldı çünkü ikisi de aynı soruyu soruyor: *"hangi katman hangi bilgiyi sahiplenir?"* Ayrıca
-raporda **açık kalan üç madde** kapandı: `sense` yoktu — `peaceRecoveryDays` ve zorluk çarpanları.
+The plan asked for the next two steps: **2.6 (splitting out app/)** and **2.5 (the ui/state store)**.
+They were done together because both ask the same question: *"which layer owns which piece of
+information?"* Three items left open in the report were also closed: `peaceRecoveryDays` and the
+difficulty multipliers were defined but nothing `sense`d them.
 
-| Adım | İş | Sonuç |
+| Step | Work | Result |
 |---|---|---|
-| 2.6a | `git mv src/game/Game.ts → src/app/Game.ts` | ayrı commit, diff %100 rename |
-| 2.6b | seçim kuralları `app/input/selection.ts`'e | 23 kontrol, 2 gerçek bug düzeltildi |
-| 2.6c | `git mv src/persistence/SaveManager.ts → src/app/SaveManager.ts` | ayrı commit |
-| 2.6d | `ui/` → `app/` bağımlılığı kesildi | `shared/types/save.ts` `SaveStore` sözleşmesi |
-| 2.5a | `ui/state/store.ts` + `ui/state/uiState.ts` | seçici abonelik kanalı |
-| 2.5b | HUD saati/mod/drawer store'a bağlandı | ölçülü: 60 tick → 60 küme yazımı, 0 panel yeniden kurulumu |
-| 2.10 | zorluk çarpanları + savaş sonrası toparlanma | `save v4 → v5` |
+| 2.6a | `git mv src/game/Game.ts → src/app/Game.ts` | a separate commit, a 100% rename diff |
+| 2.6b | selection rules moved to `app/input/selection.ts` | 23 checks, 2 real bugs fixed |
+| 2.6c | `git mv src/persistence/SaveManager.ts → src/app/SaveManager.ts` | a separate commit |
+| 2.6d | the `ui/` → `app/` dependency was cut | a `SaveStore` contract in `shared/types/save.ts` |
+| 2.5a | `ui/state/store.ts` + `ui/state/uiState.ts` | a selector subscription channel |
+| 2.5b | HUD clock/mode/drawer wired to the store | measured: 60 ticks → 60 set writes, 0 panel rebuilds |
+| 2.10 | difficulty multipliers + post-war recovery | `save v4 → v5` |
 
-## Bulunan gerçek hatalar
+## Real bugs found
 
-### 1. Seçim: düşman ordusuna tıklamak seçimi siliyordu
+### 1. Selection: clicking an enemy army wiped the selection
 
-`Game.selectArmies` şunu yapıyordu:
+`Game.selectArmies` did this:
 
 ```ts
 const mine = valid.filter((i) => this.cw.armies.get(i)!.owner === this.cw.playerRealm);
 this.mutateSel('armies', mine.length ? mine : [valid[0]!], -1, -1);
 ```
 
-Yorum "kendi ordun yoksa ilkini seç" diyordu, kod ise **her zaman** `valid[0]`'ı seçiyordu — yani
-düşman ordusuna tıklayınca `owner` kontrolü olmadan düşman ordusu seçiliyor, sonra `sfx('click')`
-çalıyor ve `InfoBoxPanel` düşman verisini gösteriyordu. Ama shift-tıklamada ölü bir id seçime
-girdiğinde `valid.length === 0` oluyor ve **tüm seçim temizleniyordu**. İkisi de renderer olmadan
-görülemezdi. Kural artık saf fonksiyon: `resolveArmySelection(world, current, ids, additive)`.
+The comment said "if you have no army of your own, select the first one", but the code **always**
+selected `valid[0]` — so clicking an enemy army selected that enemy army without an `owner` check,
+then played `sfx('click')` and showed enemy data in `InfoBoxPanel`. And on a shift-click, when a dead id
+entered the selection, `valid.length === 0` became true and **the whole selection was cleared**. Neither
+was visible without a renderer. The rule is now a pure function:
+`resolveArmySelection(world, current, ids, additive)`.
 
-### 2. `peaceRecoveryDays` hiç okunmuyordu
+### 2. `peaceRecoveryDays` was never read
 
-`ECONOMY_BALANCE`'ta Faz 1'den beri tanımlı, hiçbir yerde kullanılmıyordu — çünkü dünyada
-"savaşın ne zaman bittiği" bilgisi yoktu. Sonuç niyetin **tersiydi**: savaş sonrası bonus
-(hızlı yıkım/huzursuzluk azalması, refah bonusu) barıştaki **her** vilayete **sonsuza kadar**
-uygulanıyordu. Yıl 3'te savaşmış bir düklük yıl 60'ta hâlâ savaş sonrası hızda iyileşiyordu.
+Defined in `ECONOMY_BALANCE` since Phase 1 and used nowhere — because the world had no notion of "when
+the war ended". The result was the **opposite** of the intent: the post-war bonus (faster devastation
+and unrest decay, a prosperity bonus) applied to **every** province at peace **for ever**. A duchy that
+had fought in year 3 was still healing at post-war speed in year 60.
 
-- `Realm.lastWarTick` (son savaşın tick'i, -1 = hiç) → `endWar()` iki tarafa da yazar.
-- Bonus yalnızca barışta **ve** savaş `peaceRecoveryDays` içinde bittiyse verilir; hiç savaşmamış
-  alem bonus almaz (-1 bir toparlanma dönemi değildir).
-- Kayıt şekli değişti → `WORLD_VERSION 4 → 5` + v4→v5 migrasyonu (`lastWarTick = -1`).
+- `Realm.lastWarTick` (the tick of the last war, -1 = never) → `endWar()` writes it on both sides.
+- The bonus is granted only while at peace **and** if the war ended within `peaceRecoveryDays`; a realm
+  that never fought gets no bonus (-1 is not a recovery window).
+- The save shape changed → `WORLD_VERSION 4 → 5` + a v4→v5 migration (`lastWarTick = -1`).
 
-### 3. Zorluk profili gerçekten fark yaratmıyordu
+### 3. The difficulty profile did not actually make a difference
 
-`DIFFICULTY_PROFILES` yedi alan tanımlıyor, sadece `aiGoldStart` okunuyordu. `aiIncomeMul`,
-`aiManpowerMul`, `playerUpkeepMul` artık değerin **üretildiği yerde** uygulanıyor (gelir projeksiyonu,
-manpower tavanı, upkeep). `playerGraceDays` ve `aiWarArmyBonus` bilinçli olarak hâlâ kullanılmıyor —
-AI ordu talebi işine ait, burada kredi vermek hayal satmak olurdu.
+`DIFFICULTY_PROFILES` defined seven fields and only `aiGoldStart` was read. `aiIncomeMul`,
+`aiManpowerMul` and `playerUpkeepMul` are now applied **where the value is produced** (income
+projection, manpower cap, upkeep). `playerGraceDays` and `aiWarArmyBonus` are deliberately still
+unused — they belong to the AI army demand work, and taking credit for them here would be selling a
+dream.
 
-| Zorluk | Samat manpower | Cordoion manpower |
+| Difficulty | Samat manpower | Cordoion manpower |
 |---|---|---|
-| easy | 225 | 4.491 |
-| normal | 649 | 4.875 |
-| brutal | 3.488 | 6.716 |
+| easy | 225 | 4,491 |
+| normal | 649 | 4,875 |
+| brutal | 3,488 | 6,716 |
 
-*(12 yıl, seed 123456; `normal` kimlik satırı olduğu için varsayılan hash değişmedi.)*
+*(12 years, seed 123456; the default hash did not change because `normal` is the identity row.)*
 
-## UI store: önce ölçüm, sonra iddia
+## UI store: measure first, then claim
 
-HUD'un 4 Hz tam yeniden kurulumu raporun **R4** maddesiydi ve "ölçülmedi, algısal" diye işaretliydi.
-Bu sandbox'ta gerçek GPU olmadığı için **zamanlama** numarası üretmek hayal olurdu; onun yerine
-**bildirim sayısı** ölçüldü (`scripts/hudprobe.ts`):
+The HUD's 4 Hz full rebuild was item **R4** in the report and was marked "not measured, perceptual".
+Since this sandbox has no real GPU, producing a **timing** number would have been fiction; instead the
+**notification count** was measured (`scripts/hudprobe.ts`):
 
-| Senaryo | Küme yazımı | Drawer | Map-mode | Hazine |
+| Scenario | Slice writes | Drawer | Map-mode | Treasury |
 |---|---|---|---|---|
-| 60 gün tick'i | 60 | 0 | 0 | 0 |
-| 40 aynı gün push'u | 0 | 0 | 0 | 0 |
-| drawer aç | 0 | 1 | 0 | 0 |
-| mod değiştir | 0 | 0 | 1 | 0 |
+| 60 day ticks | 60 | 0 | 0 | 0 |
+| 40 pushes of the same day | 0 | 0 | 0 | 0 |
+| open drawer | 0 | 1 | 0 | 0 |
+| change mode | 0 | 0 | 1 | 0 |
 
-Yani bir tick yalnızca altını değiştirdiğinde saat **hiç** dokunulmuyor; saat değiştiğinde panel
-yeniden kurulmuyor. Store bunu iki kuralla sağlıyor: (1) değişmeyen alan snapshot'ı korur,
-(2) `select(pick, cb)` yalnızca kendi dilimi değişince çağırır.
+So when a tick changes only gold, the clock is **not touched at all**; when the clock changes, the panel
+is not rebuilt. The store achieves this with two rules: (1) an unchanged field keeps its previous
+snapshot, (2) `select(pick, cb)` only calls when its own slice changed.
 
-## Kapı
+## Gate
 
-10 → **15 adım** (yeni: `selectionprobe` 23, `uistateprobe` 25, `hudprobe` 12 kontrol).
+10 → **15 steps** (new: `selectionprobe` 23, `uistateprobe` 25, `hudprobe` 12 checks).
 
-`VERIFY: PASS` · süre ~305 s · determinizm **`0a379a8000a12473`** (davranış değiştiği için yeni hash,
-`run1 == run2` korunuyor).
+`VERIFY: PASS` · ~305 s · determinism **`0a379a8000a12473`** (a new hash because behaviour changed;
+`run1 == run2` preserved).
 
-## Simülasyon KPI'ları (30 yıl, seed 123456)
+## Simulation KPIs (30 years, seed 123456)
 
-| Metrik | Önce | Sonra | Not |
+| Metric | Before | After | Note |
 |---|---|---|---|
-| `unrest` ort. | 4.8 | **2.3** | savaş sonrası toparlanma artık sınırlı |
-| `unrest>50` vilayet | 18 | **10** | |
-| isyancı | 7 | **3** | |
-| işgal altındaki vilayet | 11 | **3** | |
+| `unrest` avg. | 4.8 | **2.3** | post-war recovery is no longer unlimited |
+| provinces with `unrest>50` | 18 | **10** | |
+| rebels | 7 | **3** | |
+| occupied provinces | 11 | **3** | |
 | `battle` | 115 | 104 | |
-| refah ort. | 39.4 | 38.1 | toparlanma bonusu artık bedava değil |
-| boşta ordu | 45/70 | 33/72 | |
-| zafer (150 yıl) | sover. y40.7 / throne y59.7 | sover. y39.6 / throne y30.5 | |
+| prosperity avg. | 39.4 | 38.1 | the recovery bonus is no longer free |
+| idle armies | 45/70 | 33/72 | |
+| victory (150 years) | sover. y40.7 / throne y59.7 | sover. y39.6 / throne y30.5 | |
 
-## Kalan iş (sıradaki adımlar)
+## Remaining work (next steps)
 
-- **2.7** `SimWorker` bölünmesi (`workerEntry` + `bridge/*` + `systemRegistry`) — en yüksek riskli
-  adım, çağrı sırası korunmalı.
-- **2.5b (devam)** `InfoBoxPanel.refresh()` hâlâ 0.5 sn'de bir imza karşılaştırıyor; seçim dilimine
-  bağlanabilir.
-- **3.x** kalan oynanış hamleleri; `playerGraceDays` / `aiWarArmyBonus` AI ordu talebi işiyle birlikte.
+- **2.7** the `SimWorker` split (`workerEntry` + `bridge/*` + `systemRegistry`) — the highest-risk step;
+  the call order must be preserved.
+- **2.5b (continued)** `InfoBoxPanel.refresh()` still compares a signature every 0.5 s; it could be
+  wired to the selection slice.
+- **3.x** the remaining gameplay moves; `playerGraceDays` / `aiWarArmyBonus` together with the AI army
+  demand work.

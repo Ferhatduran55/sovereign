@@ -1,0 +1,49 @@
+{
+  "$schema": "../schema/skill.schema.json",
+  "id": "architecture-boundaries",
+  "version": 2,
+  "title": "Architecture boundaries",
+  "summary": "Decide where a new file belongs, and prove the layering still holds.",
+  "triggers": [
+    "moving or adding a source file",
+    "a module needs something from a layer it should not know about",
+    "importing render/engine code into shared or data",
+    "reviewing a diff that crosses layer lines"
+  ],
+  "gates": [
+    {
+      "id": "arch",
+      "run": "npm run arch",
+      "blocks": "commit",
+      "means": "no rule in skip."
+    }
+  ],
+  "tools": [
+    {
+      "name": "where",
+      "run": "npx tsx .agents/skills/architecture-boundaries/tools/where.ts src/ui/design/chrome.ts",
+      "input": "a repo-relative path or an exported symbol name (default example: src/ui/design/chrome.ts)",
+      "output": "the layer, the allowed import set, and the rule that governs it",
+      "why": "answers 'where does this go' from the real tree instead of from prose that drifts"
+    },
+    {
+      "name": "layers",
+      "run": "npx tsx .agents/skills/architecture-boundaries/tools/layers.ts",
+      "input": "nothing",
+      "output": "the layer table scraped from script/architecture-check.sh + src/, with live file counts",
+      "why": "the rules are code; this renders them, so a new rule shows up without a doc edit"
+    },
+    {
+      "name": "violations",
+      "run": "npx tsx .agents/skills/architecture-boundaries/tools/violations.ts",
+      "input": "nothing (or a --json flag)",
+      "output": "structured violations from `npm run arch`, grouped by rule id",
+      "why": "makes the gate machine-readable so an agent can act on it instead of parsing colour output"
+    }
+  ],
+  "stopConditions": [
+    "`npm run arch` exits 0",
+    "every new file's layer is stated in the commit message body"
+  ],
+  "escalate": "A rule blocks something that is genuinely correct. Do not weaken the rule silently: write the reason in the commit body and change the rule in the same commit."
+}

@@ -1,58 +1,59 @@
-# 0003 — Faz 3.1: AI ordu talebi ve alay takviyesi
+# 0003 — Phase 3.1: AI army demand and regiment reinforcement
 
-Tarih: 2026-12-08 · Kapsam: `engine/content/balance/ai.ts`, `engine/sim/AISystem.ts`,
+Date: 2026-12-08 · Scope: `engine/content/balance/ai.ts`, `engine/sim/AISystem.ts`,
 `engine/combat/ArmyManager.ts`, `engine/map/Pathfinder.ts`
 
 ## Problem
 
-`simpcheck` (30 yıl, seed 123456, normal) baseline'ında dünya 47 orduda takılıyordu:
-6 alem ~34.000 manpower biriktiriyor, kasaları ~300.000 altın tutuyor ama sahada
-toplam ~3.400 asker vardı. Ordu talebi `armyBase 2 + prov/14` idi; savaş +1 ordu
-ekliyordu. Yani **altın ve manpower sahaya hiç dönmüyordu** — savaşlar, kuşatmalar ve
-fetihler bu yüzden temkinli ve yavaştı.
+In the `simcheck` baseline (30 years, seed 123456, normal) the world stalled at 47 armies: the
+6 realms accumulated ~34,000 manpower and their treasuries held ~300,000 gold, yet only ~3,400
+soldiers were in the field. Army demand was `armyBase 2 + prov/14`; being at war added 1 army. So
+**gold and manpower never returned to the field** — which is why wars, sieges and conquests were
+cautious and slow.
 
-## Değişiklik
+## Change
 
-Yeni denge anahtarları (`AI`):
+New balance keys (`AI`):
 
-| Anahtar | Değer | Anlamı |
+| Key | Value | Meaning |
 |---|---|---|
-| `armyPerProvinces` | 20 (14 idi) | barışta her 20 vilayet 1 saha ordusu |
-| `armyWarBase` / `armyPerProvincesWar` | 4 / 10 | savaşta talep: 4 + prov/10 |
-| `surplusGoldMonths` | 3 | 3 aylık gelirin üstündeki kasa +1 ordu talebi |
-| `reinforceBelowRatio` | 0.7 | saha askeri manpowerMax'ın %70'inin altındaysa takviye |
-| `reinforceBatch` | 100 | takviye başına asker |
-| `reinforceManpowerReserve` | 0.5 | mana rezervi — alemi kurutma |
+| `armyPerProvinces` | 20 (was 14) | in peacetime, one field army per 20 provinces |
+| `armyWarBase` / `armyPerProvincesWar` | 4 / 10 | demand at war: 4 + prov/10 |
+| `surplusGoldMonths` | 3 | a treasury above 3 months of income adds +1 army demand |
+| `reinforceBelowRatio` | 0.7 | reinforce when field soldiers are below 70% of manpowerMax |
+| `reinforceBatch` | 100 | soldiers per reinforcement batch |
+| `reinforceManpowerReserve` | 0.5 | manpower reserve — do not drain the realm dry |
 
-`recruitUnits()` artık `hostId` alıyor: takviye **mevcut alayı büyütür**, her parti için
-yeni ordu yaratmaz (ilk denemede 74 → 268 orduya patlamıştı; bu yüzden eklendi).
+`recruitUnits()` now takes a `hostId`: reinforcement **grows an existing regiment** instead of
+creating a new army per batch (the first attempt exploded from 74 to 268 armies, which is why this was
+added).
 
-## Sonuç (simcheck 30y 123456 normal 5)
+## Result (simcheck 30y 123456 normal 5)
 
-| Metrik | Önce | Sonra |
+| Metric | Before | After |
 |---|---|---|
-| Saha ordusu | 44–47 | 74 |
-| Toplam asker | ~3.400 | ~29.800 (+%780) |
-| İsyan (rebels alive) | 6 | 5 |
-| prosperity ort. | 55.2 | 53.6 |
-| unrest ort. | 1.3 | 1.1 |
-| En zengin kasa | 313.401 | 285.026 |
-| Determinizm | `7e6ce0bb4e380b16` | `1d6866e10897b318` (beklenen: davranış değişimi) |
+| Field armies | 44–47 | 74 |
+| Total soldiers | ~3,400 | ~29,800 (+780%) |
+| Rebels (alive) | 6 | 5 |
+| prosperity avg. | 55.2 | 53.6 |
+| unrest avg. | 1.3 | 1.1 |
+| Richest treasury | 313,401 | 285,026 |
+| Determinism | `7e6ce0bb4e380b16` | `1d6866e10897b318` (expected: a behaviour change) |
 
-## Yan bulgu: yol bulma performansı (ayrı commit)
+## Side finding: pathfinding performance (separate commit)
 
-Ordu sayısı artınca 30 yıllık simülasyon **7 s → 184 s** çıktı. Profil (dosya bazlı
-zamanlama): maliyetin %96'sı `Pathfinder.findPath`, 38.811 **başarısız** arama,
-ortalama 3.4 ms, en yavaş 18 ms. Ordular ulaşılamaz hedeflere (denizle/dağla kopmuş
-vilayetler) yol arıyor, A* tüm kıtayı tarayıp pes ediyordu.
+As the army count grew, the 30-year simulation went from **7 s → 184 s**. The profile (timing per file)
+showed 96% of the cost in `Pathfinder.findPath`: 38,811 **failed** searches, 3.4 ms on average, 18 ms
+worst case. Armies were searching for paths to unreachable targets (provinces cut off by sea or
+mountains), and A* scanned the whole continent before giving up.
 
-Çözüm: `Pathfinder.components()` — maliyet grid'i başına union-find **bağlı bileşen**
-dizisi (versiyonla önbelleklenir). `findPath` A*'dan önce `comp[start] !== comp[goal]`
-kontrolü yapıp O(1)'de `null` döner. Sonuç aynı (aynı çağrı/başarısızlık sayısı,
-determinizm ve KPI'lar bit-bit aynı), süre **184 s → 8.3 s**.
+Fix: `Pathfinder.components()` — a union-find **connected component** array per cost grid (cached by
+version). Before running A*, `findPath` checks `comp[start] !== comp[goal]` and returns `null` in O(1).
+The result is identical (same number of calls/failures, determinism and KPIs bit for bit); the duration
+went **184 s → 8.3 s**.
 
-## Kapı
+## Gate
 
-`npx tsc --noEmit` temiz · `npm run arch` PASS · `npm run build` 3.3 s ·
+`npx tsc --noEmit` clean · `npm run arch` PASS · `npm run build` 3.3 s ·
 `npm run determinism` PASS ·
-`victoryprobe`: sovereignty y23.9 (b5), throne y5.0 (b5), conquest 150 y'de yok.
+`victoryprobe`: sovereignty y23.9 (b5), throne y5.0 (b5), conquest not within 150y.

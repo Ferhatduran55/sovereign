@@ -99,6 +99,29 @@ export interface EconomyBalance {
   readonly govMinGold: number;
   readonly govChance: number;
   /**
+   * One-off action prices.
+   *
+   * These were literals buried in the systems that charge them (50 in VassalGovernance, 60/70/80 in
+   * SettlementSystem), which meant the UI caption could not reference them and drifted: the button
+   * said "Build road (60🔥)" while the engine said ROAD_COST. A price the player is shown must be a
+   * name in here, so the caption and the charge are the same number.
+   */
+  readonly baliffCost: number;
+  readonly giftCost: number;
+  readonly roadCost: number;
+  readonly bridgeCost: number;
+  readonly migrateCost: number;
+  /** days between automatic treasury runs; the wagon carries the interval's accumulation */
+  readonly taxCaravanIntervalDays: number;
+  /** below this, a wagon is not worth hitching — the tax stays in the province */
+  readonly taxCaravanMinLoad: number;
+  /** base travel speed of a tax caravan, world units per day */
+  readonly taxCaravanSpeed: number;
+  /** "send now" costs a premium for the express run */
+  readonly taxCaravanExpediteMul: number;
+  /** share of a caravan's cargo the escort keeps it safe from */
+  readonly taxCaravanEscortBonus: number;
+  /**
    * Divan auto-recruit (Phase 3.5). The Divan used to spawn a fresh 100-man army every month,
    * which by year 20 had one realm at 39k troops with 3.5k manpower. Recruits now reinforce an
    * existing host instead (report: army supply must be tied to manpower).
@@ -182,6 +205,16 @@ export const ECONOMY_BALANCE: EconomyBalance = {
   govMinProsperity: 55,
   govMinGold: 250,
   govChance: 0.2,
+  baliffCost: 50,
+  giftCost: 100,
+  roadCost: 60,
+  bridgeCost: 70,
+  migrateCost: 80,
+  taxCaravanIntervalDays: 90,
+  taxCaravanMinLoad: 25,
+  taxCaravanSpeed: 26,
+  taxCaravanExpediteMul: 1.6,
+  taxCaravanEscortBonus: 0.5,
   divanRecruitSize: 100,
   divanRecruitMinIncome: 40,
   divanRecruitMaxTroopShare: 0.85,

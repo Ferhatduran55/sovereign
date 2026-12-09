@@ -64,13 +64,20 @@ for dir in src/ui src/render; do
 done
 
 # ---------------------------------------------------------------- i18n key parity (cheap, catches half-translated commits)
-if [ -f src/i18n/locales/en.ts ] && [ -f src/i18n/locales/tr.ts ]; then
-  en=$(grep -o "^  '[^']*':" src/i18n/locales/en.ts | sort)
-  tr=$(grep -o "^  '[^']*':" src/i18n/locales/tr.ts | sort)
+# The path used to be src/i18n/locales/, which does not exist — so this whole block was inert and
+# reported parity on a file it never read. Locale files live under src/shared/i18n/locales/.
+I18N_EN=src/shared/i18n/locales/en.ts
+I18N_TR=src/shared/i18n/locales/tr.ts
+if [ -f "$I18N_EN" ] && [ -f "$I18N_TR" ]; then
+  en=$(grep -o "^  '[^']*':" "$I18N_EN" | sort)
+  tr=$(grep -o "^  '[^']*':" "$I18N_TR" | sort)
   missing_tr=$(comm -23 <(echo "$en") <(echo "$tr"))
   missing_en=$(comm -13 <(echo "$en") <(echo "$tr"))
   [ -n "$missing_tr" ] && viol "i18n-parity" "tr.ts missing" "$missing_tr"
   [ -n "$missing_en" ] && viol "i18n-parity" "en.ts missing" "$missing_en"
+else
+  # A missing locale file must fail loudly, not skip: that is exactly how the block went dead.
+  viol "i18n-parity" "locale file not found" "expected $I18N_EN and $I18N_TR"
 fi
 
 # ---------------------------------------------------------------- assets are repo files, not runtime output
@@ -83,6 +90,13 @@ if [ -d src/render ]; then
   hits=$(grep -rn "CanvasTexture\|toDataURL" src/render src/ui --include=*.ts 2>/dev/null | grep -v ":[0-9]*: *\*" | grep -v ":[0-9]*: *//" || true)
   [ -n "$hits" ] && viol "assets-no-canvas" "no runtime-painted textures (heraldry is markup, models are kits)" "$hits"
 fi
+
+# ---------------------------------------------------------------- design-system own-source rules
+# Palette and glyphs have exactly two homes: src/ui/design/tokens.ts and src/ui/design/icons.ts.
+# A literal hex or emoji elsewhere in src/ui means the interface has forked from its own design
+# system (the plates would show one thing and the game another). The rules live in a Python file
+# because they need Unicode ranges, which grep cannot express portably.
+python3 scripts/design/check.py || FAIL=1
 
 # ---------------------------------------------------------------- file size budget (systems stay small)
 big=$(find src -name '*.ts' -o -name '*.tsx' 2>/dev/null | xargs wc -l 2>/dev/null | awk '$1 > 1450 && $2 != "total" {print $1" lines: "$2}')

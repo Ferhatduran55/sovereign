@@ -49,12 +49,25 @@ const check = (label: string, ok: boolean): void => {
 };
 
 const r1 = migrateSave(structuredClone(v3));
-check(`v3 -> v${CURRENT_SAVE_VERSION} applied (${r1.applied.join(' -> ')})`, r1.save.version === CURRENT_SAVE_VERSION && r1.applied.join(',') === [4, 5, 6, 7].join(','));
+check(`v3 -> v${CURRENT_SAVE_VERSION} applied (${r1.applied.join(' -> ')})`, r1.save.version === CURRENT_SAVE_VERSION && r1.applied.join(',') === [4, 5, 6, 7, 8].join(','));
 check('war-council registry created', typeof r1.save.world.councils === 'object' && r1.save.world.councils !== null);
 check('world version advanced', r1.save.world.version === CURRENT_SAVE_VERSION);
 // v4 -> v5: post-war recovery needs a war stamp; an old save must not get a free recovery window
 const realmsAfter = (r1.save.world.realms ?? []) as { lastWarTick?: number }[];
 check('v5 backfills lastWarTick on every realm', realmsAfter.length > 0 && realmsAfter.every((r) => r.lastWarTick === -1));
+
+// v7 -> v8: tax stopped being instant, so an old province needs a held-tax pool to hold it
+const v8Provs = (r1.save.world.provinces ?? []) as { heldTax?: number; id: number }[];
+check('v8 backfills heldTax on every province', v8Provs.length > 0 && v8Provs.every((p) => p.heldTax === 0));
+const v8Realms = (r1.save.world.realms ?? []) as { taxCaravanTimer?: number }[];
+check('v8 gives every realm a caravan timer', v8Realms.every((r) => r.taxCaravanTimer === 0));
+// a save that somehow already carries a pool must not be reset: it is the player's money
+const withTax = structuredClone(r1.save) as SaveGame & { world: Record<string, unknown> };
+(withTax.world.provinces as { heldTax: number }[])[0]!.heldTax = 42;
+withTax.version = 7;
+withTax.world.version = 7;
+const rKeep = migrateSave(withTax);
+check('v8 preserves tax a province already holds', ((rKeep.save.world.provinces as { heldTax: number }[])[0]!.heldTax) === 42);
 
 // v5 -> v6: sieges that no army can hold any more must not survive into v6 (that freeze is the bug)
 const stale = structuredClone(r1.save) as SaveGame & { world: Record<string, unknown> };

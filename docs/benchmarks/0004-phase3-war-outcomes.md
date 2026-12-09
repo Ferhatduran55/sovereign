@@ -1,54 +1,57 @@
-# 0004 — Faz 3.2: savaşlar sonuç üretsin (fetih + savaş döngüsü)
+# 0004 — Phase 3.2: make wars produce outcomes (conquest + the war cycle)
 
-Tarih: 2026-12-08 · Kapsam: `engine/content/balance/ai.ts`, `engine/sim/AISystem.ts`,
+Date: 2026-12-08 · Scope: `engine/content/balance/ai.ts`, `engine/sim/AISystem.ts`,
 `scripts/armyprobe.ts`
 
-## Problem (baseline, 30 ve 60 yıllık ölçüm)
+## Problem (baseline, measured over 30 and 60 years)
 
-1. **Hiç fetih yok**: 30 yılda `ownerChanges = 0`. Kuşatmalar %99.7'ye gelip iptal ediliyordu;
-   365 kuşatma kaldırıldı, hepsi "besiegers=0" (ordu savaş alanına çekilmiş ya da kaçmış).
-2. **Savaş döngüsü ölüyor**: yıl 11'den sonra `wars = 0` kalıcı hale geliyordu. 6 alem,
-   ~10 savaş ilan şansı/yıl, sıfır savaş.
-3. Barış çok erken: `warscore < -22` veya 480 gün → savaşlar birkaç kuşatma bile bitmeden kapanıyordu.
+1. **No conquest at all:** `ownerChanges = 0` over 30 years. Sieges reached 99.7% and were then
+   cancelled; 365 sieges were lifted, every one of them "besiegers=0" (the army had been pulled to a
+   battlefield or had fled).
+2. **The war cycle was dead:** from year 11 onward `wars = 0` permanently. Six realms, ~10 war
+   declaration chances per year, zero wars.
+3. Peace came far too early: `warscore < -22` or 480 days → wars closed before even a few sieges could
+   finish.
 
-## Kök neden (ölçümle bulundu)
+## Root cause (found by measurement)
 
-Faz 3.1'deki sürekli takviye tüm alemleri **denk güce** getiriyordu (güç oranları 0.5–1.4).
-Savaş ilan kapısı `ratio < 1.0` (savunmacı 0.6) olduğu için kimse saldıramıyordu; üstelik
-2 alem `merchant` kişiliğinde ve o kişilik hiç savaş ilan etmiyordu. Sonuç: kalıcı barış.
+The continuous reinforcement from Phase 3.1 brought every realm to **equal strength** (power ratios
+0.5–1.4). The declaration gate was `ratio < 1.0` (defender 0.6), so nobody could attack; on top of
+that, 2 realms had the `merchant` personality and that personality never declared war. Result:
+permanent peace.
 
-## Değişiklik
+## Change
 
-| Anahtar | Önce | Sonra | Gerekçe |
+| Key | Before | After | Rationale |
 |---|---|---|---|
-| `attackRatioDefault` + `aggressionRatioBonus` | 1.0 (sabit) | 1.0 + agg×0.75 | agresif hükümdar daha kötü orana razı olur (1.0–1.75) |
-| `merchantAttackRatio` | (savaş yok) | 0.6 | tüccar alem yalnız zayıf hedefe saldırır |
-| `peaceWarscoreLow` | -22 | -35 | yenilgi kabullenmesi geç |
+| `attackRatioDefault` + `aggressionRatioBonus` | 1.0 (fixed) | 1.0 + agg×0.75 | an aggressive ruler accepts a worse ratio (1.0–1.75) |
+| `merchantAttackRatio` | (no war) | 0.6 | a merchant realm only attacks a weak target |
+| `peaceWarscoreLow` | -22 | -35 | accepting defeat comes later |
 | `peaceExhaustion` | 62 | 72 | |
-| `peaceMaxWarTicks` | 480 gün | 720 gün | bir kuşatma+yürüyüş döngüsüne yer |
-| `peaceWarscoreHigh` | 35 | 45 | kazanan taraf daha fazla toprak ister |
+| `peaceMaxWarTicks` | 480 days | 720 days | leaves room for one siege+march cycle |
+| `peaceWarscoreHigh` | 35 | 45 | the winner demands more land |
 
-`armyprobe` artık barış eşiklerini sabit metin değil `AI_BALANCE`'tan okuyor (tuning sonrası
-yanlış rapor vermesin).
+`armyprobe` now reads the peace thresholds from `AI_BALANCE` instead of hardcoded text (so it does not
+report stale numbers after tuning).
 
-## Sonuç
+## Result
 
-| Metrik (60 yıl) | Baseline | Şimdi |
+| Metric (60 years) | Baseline | Now |
 |---|---|---|
-| `ownerChanges` (vilayet el değişimi) | 0 | 46 |
-| `controllerChanges` (işgal) | ~193 (12 yılda) | 919 |
-| Savaşsız geçen yıl | 11–60 (hiç savaş yok) | 0 (her yıl 1–4 savaş) |
-| Savaş ilanı | 1 | 5 (60 yılda) + sürekli |
-| `battle` olayı | 4 | 93 |
+| `ownerChanges` (province ownership change) | 0 | 46 |
+| `controllerChanges` (occupation) | ~193 (over 12 years) | 919 |
+| Years without war | 11–60 (no war at all) | 0 (1–4 wars every year) |
+| War declarations | 1 | 5 (over 60 years) + continuous |
+| `battle` events | 4 | 93 |
 | `overrun` | 1 | 49 |
 | `siegeEnd` | 0 | 2 |
 
-30 yıllık simcheck: prestij 55–324 → 62–485 (savaş kazanılıyor), mana 5.1k–9.8k → 0.7k–5.5k
-(birlikler gerçekten besleniyor), isyan 5–6 → 25 (fetih + savaş yorgunluğu; 3.3/3.6 hedefi).
+30-year simcheck: prestige 55–324 → 62–485 (wars are being won), manpower 5.1k–9.8k → 0.7k–5.5k
+(units are actually being fed), rebels 5–6 → 25 (conquest + war exhaustion; the 3.3/3.6 target).
 
-`victoryprobe`: sovereignty y26.0 (oyuncu kazanıyor — 3.4'te zorlaştırılacak),
-throne y5.0 (3.4), conquest 150 y'de yok (3.4).
+`victoryprobe`: sovereignty y26.0 (the player wins — to be made harder in 3.4),
+throne y5.0 (3.4), conquest not within 150 years (3.4).
 
-## Kapı
+## Gate
 
-`npm run verify` **PASS 8/8** (95 s). Determinizm: `88e013e9d21dded8` (davranış değişimi beklenen).
+`npm run verify` **PASS 8/8** (95 s). Determinism: `88e013e9d21dded8` (a behaviour change, expected).

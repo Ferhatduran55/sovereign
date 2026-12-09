@@ -30,6 +30,7 @@ import '../../data/buildings';
 import '../../data/edicts';
 import '../../data/doctrines';
 import { chooseDoctrine, openCouncil } from '../combat/WarCouncil';
+import { dispatchTaxCaravan } from './TaxSystem';
 
 const scope = self as unknown as { postMessage: (m: WorkerMessage, t?: Transferable[]) => void; onmessage: ((e: MessageEvent<Command>) => void) | null };
 const post = (m: WorkerMessage, t: Transferable[] = []): void => scope.postMessage(m, t);
@@ -383,6 +384,13 @@ function handle(cmd: Command): void {
       else sendCourier(c, me, { kind: 'order', from: heroOriginProvince(c, me), to: cmd.from, gold: 0, manpower: 0, armyId: -1, mode: 'fastest', invest: '', tasks: [{ kind: 'buildRoad', to: cmd.to }] });
       break;
     }
+    case 'buildRoadAt': {
+      const p = w.provinces[cmd.province];
+      if (!p || p.owner !== me) break;
+      if (heroNear(c, me, cmd.province)) constructRoad(c, me, { x: cmd.ax, z: cmd.az }, { x: cmd.bx, z: cmd.bz });
+      else sendCourier(c, me, { kind: 'order', from: heroOriginProvince(c, me), to: cmd.province, gold: 0, manpower: 0, armyId: -1, mode: 'fastest', invest: '', tasks: [{ kind: 'buildRoadAt', ax: cmd.ax, az: cmd.az, bx: cmd.bx, bz: cmd.bz }] });
+      break;
+    }
     case 'buildBridge': {
       if (heroNear(c, me, cmd.province)) constructBridge(c, me, cmd.province, cmd.x, cmd.z);
       else sendCourier(c, me, { kind: 'order', from: heroOriginProvince(c, me), to: cmd.province, gold: 0, manpower: 0, armyId: -1, mode: 'fastest', invest: '', tasks: [{ kind: 'buildBridge', x: cmd.x, z: cmd.z }] });
@@ -399,6 +407,12 @@ function handle(cmd: Command): void {
         const r = w.realms[me]!;
         if (r.gold >= cost) sendCourier(c, me, { kind: 'gold', from: heroOriginProvince(c, me), to: cmd.province, gold: cost, manpower: 0, armyId: -1, mode: cmd.mode, invest: cmd.building });
       }
+      break;
+    }
+    case 'sendTaxCaravan': {
+      // On demand, and deliberately not instant: the wagon still has to make the journey. The
+      // expedited run buys speed for a fee; it never buys delivery.
+      dispatchTaxCaravan(c, me, cmd.expedite);
       break;
     }
     case 'collectTax': {

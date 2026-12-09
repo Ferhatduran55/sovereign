@@ -13,6 +13,7 @@ import { tickCouriers } from './CourierSystem';
 import { dailyDiplomacy, monthlyDiplomacy, checkRealmDeath } from './DiplomacySystem';
 import { monthlyDynasty, seasonTransition, updateWeather } from './DynastySystem';
 import { dailyEconomy, monthlyEconomy, governorInvestments, recalcRealms } from './EconomySystem';
+import { monthlyTax } from './TaxSystem';
 import { dailySupply, monthlySupply } from './SupplySystem';
 import { dailyGovernance, monthlyGovernance, monthlyDivan } from './VassalGovernance';
 import { tickAI } from './AISystem';
@@ -44,6 +45,7 @@ export function advanceDay(c: SimContext): void {
   const day = Math.floor(w.tick / TICKS_PER_DAY);
   if (day % 30 === 0) {
     monthlyEconomy(c);
+    monthlyTax(c);
     governorInvestments(c);
     monthlySupply(c);
     monthlyGovernance(c);

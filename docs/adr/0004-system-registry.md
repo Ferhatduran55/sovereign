@@ -1,18 +1,19 @@
-# 0004 — Sistem kayıt mekanizması ve sabit çağrı sırası
+# 0004 — The system registration mechanism and the fixed call order
 
-- **Durum:** Kabul
-- **Tarih:** 2025-12-08
-- **Bağlam:** `SimWorker.ts` (507 satır) aynı anda mesaj hattı, delta diffing, tick orkestrasyonu,
-  ~20 komut handler'ı, kayıt/yükleme ve sandbox kancalarını barındırıyor. Yeni bir mekanik eklemek
-  `daily()` fonksiyonunu düzenlemeyi gerektiriyor → her özellik aynı dosyada çakışıyor ve
-  çağrı sırası (dengeyi belirleyen şey) kodun içinde görünmez.
-- **Seçenekler:**
-  1. Mevcut `daily()` fonksiyonunu koru, sadece dosyayı böl (orkestrasyon `workerEntry.ts`'te kalır).
-  2. **Kayıtlı sistemler:** her sistem `SystemDef { id, daily?, monthly?, order }` bildirir;
-     registry sıralı bir liste tutar; `workerEntry` listeden iterasyon yapar.
-  3. Event-bus / pub-sub (sistemler birbirini çağırır) — reddedildi (determinizm ve sıra
-     anlaşılmaz hale gelir).
-- **Karar:** **2.** Registry sırası **açık ve sabittir**:
+- **Status:** Accepted
+- **Date:** 2025-12-08
+- **Context:** `SimWorker.ts` (507 lines) carried the message pipeline, delta diffing, tick
+  orchestration, ~20 command handlers, save/load and sandbox hooks all at once. Adding a new mechanic
+  meant editing the `daily()` function, so every feature collided in the same file and the call order
+  (the thing that determines balance) was invisible inside the code.
+- **Options:**
+  1. Keep the current `daily()` function and only split the file (orchestration stays in
+     `workerEntry.ts`).
+  2. **Registered systems:** each system declares
+     `SystemDef { id, daily?, monthly?, order }`; the registry holds an ordered list; `workerEntry`
+     iterates the list.
+  3. Event-bus / pub-sub (systems call each other) — rejected (determinism and order become opaque).
+- **Decision:** **2.** The registry order is **explicit and fixed**:
 
 ```ts
 // engine/sim/registry/systemRegistry.ts
@@ -26,15 +27,17 @@ export const MONTHLY_SYSTEMS: readonly SystemDef[] = [
 ];
 ```
 
-- Sıra, bugünkü `SimWorker.daily()` çağrı sırasının **birebir** karşılığıdır. Sıra değişikliği =
-  denge değişikliği → ayrı `feat`/`fix` commit'i + benchmark karşılaştırması + bu ADR'ye not.
-- `workerEntry.ts` rolleri: `tick` döngüsü, registry iterasyonu, delta flush, `postMessage`,
-  komut yönlendirme (`bridge/commands.ts`), kayıt (`bridge/save.ts`), sandbox (`bridge/sandbox.ts`).
-- Komut handler'ları `bridge/commands.ts` içinde `Record<Command['type'], Handler>` olarak;
-  `workerEntry` yalnız `handlers[cmd.type]?.(ctx, cmd)` çağırır. Bilinmeyen komut → dev'de uyarı.
-- **Sonuçlar:**
-  - Olumlu: yeni mekanik = yeni dosya + registry satırı; çakışma yüzeyi küçülür; çağrı sırası
-    tek yerde okunabilir (denge denetimi kolaylaşır); `verify`+`determinism` sıra hatasını yakalar.
-  - Olumsuz: dolaylılık bir seviye artar (registry → sistem); performans etkisi ihmal edilebilir
-    (30 yıllık koşum 6.2 sn'de kalmalı — ölçülür).
-  - Geri alma: orta — registry tek dosyada, eski `daily()` geri getirilebilir.
+- The order is the **exact** equivalent of today's `SimWorker.daily()` call order. Changing the order
+  equals changing balance → a separate `feat`/`fix` commit + a benchmark comparison + a note in this
+  ADR.
+- `workerEntry.ts` roles: the `tick` loop, registry iteration, delta flush, `postMessage`, command
+  routing (`bridge/commands.ts`), saving (`bridge/save.ts`), sandbox (`bridge/sandbox.ts`).
+- Command handlers live in `bridge/commands.ts` as `Record<Command['type'], Handler>`; `workerEntry`
+  only calls `handlers[cmd.type]?.(ctx, cmd)`. Unknown command → a warning in dev.
+- **Consequences:**
+  - Positive: a new mechanic = a new file + a registry line; the collision surface shrinks; the call
+    order is readable in one place (balance review gets easier); `verify`+`determinism` catch an order
+    mistake.
+  - Negative: one extra level of indirection (registry → system); the performance impact is negligible
+    (a 30-year run must stay at 6.2 s — measured).
+  - Reversal: medium — the registry is one file, and the old `daily()` can be brought back.

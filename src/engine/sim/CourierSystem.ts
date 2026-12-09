@@ -8,6 +8,7 @@ import { armyRecon, armyTotal } from '../combat/ArmyTemplate';
 import { raiseArmy, recruitUnits } from '../combat/ArmyManager';
 import { provinceAt } from '../map/WorldGenerator';
 import { collectTax, recalcRealms, tryInvest } from './EconomySystem';
+import { arriveTax } from './TaxSystem';
 import { constructBridge, constructRoad, migrateVillage } from './SettlementSystem';
 import { appointGovernor, establishDivan, setDivanDirective } from './VassalGovernance';
 import { atWar, emit, isFriendly, newId, seasonOf, stepAlong } from './WorldState';
@@ -143,6 +144,8 @@ function arrive(ctx: SimContext, c: Courier): void {
     for (const task of c.tasks) {
       switch (task.kind) {
         case 'collectTax': {
+          // Assessment: the gold lands in the province's heldTax. A treasury caravan carries it from
+          // there — the courier that assessed it is not the courier that delivers it.
           const gold = collectTax(ctx, c.owner, c.dest, true);
           if (gold > 0) emit(ctx, 'tax', c.owner, { gold: Math.round(gold) }, 'good', { province: c.dest });
           break;
@@ -193,6 +196,9 @@ function arrive(ctx: SimContext, c: Courier): void {
         case 'buildBridge':
           constructBridge(ctx, c.owner, c.dest, task.x, task.z);
           break;
+        case 'buildRoadAt':
+          constructRoad(ctx, c.owner, { x: task.ax, z: task.az }, { x: task.bx, z: task.bz });
+          break;
       }
     }
     recalcRealms(ctx);
@@ -200,6 +206,10 @@ function arrive(ctx: SimContext, c: Courier): void {
     return;
   }
   switch (c.payload) {
+    case 'tax':
+      // The treasury run: this is the only path by which assessed tax becomes spendable gold.
+      arriveTax(ctx, c.owner, c.gold, c.dest);
+      break;
     case 'gold':
       if (c.invest && tryInvest(ctx, c.owner, c.dest, c.invest as BuildingId, 'courier', true)) break;
       if (dest.owner === c.owner) dest.prosperity = Math.min(dest.prosperityCap, dest.prosperity + c.gold / 25);

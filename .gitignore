@@ -7,3 +7,6 @@ dist/
 
 # local harness artefacts (keep reproducible output out of git)
 /tmp/rel-*.json
+
+# the design gate is Python; its bytecode cache is not source
+__pycache__/

@@ -1,35 +1,36 @@
 # Architecture Decision Records (ADR)
 
-Bu dizin, geri alınması pahalı veya tekrar tartışılmaması gereken mimari kararları tutar.
-Kod "ne" yaptığını anlatır; ADR "neden böyle" olduğunu anlatır.
+This directory holds architectural decisions that are expensive to reverse or should not be relitigated.
+The code says *what* it does; an ADR says *why it is this way*.
 
 ## Format
 
-MADR'ın kısaltılmış hali. Dosya adı: `NNNN-kisa-baslik.md` (sıfır dolgulu, 4 hane).
+A shortened MADR. File name: `NNNN-short-title.md` (zero-padded, 4 digits).
 
 ```markdown
-# NNNN — Başlık
+# NNNN — Title
 
-- **Durum:** Kabul | Öneri | Reddedildi | Yerine geçti (NNNN)
-- **Tarih:** YYYY-AA-GG
-- **Bağlam:** kararın verildiği ortam
-- **Karar:** ne yapıldı
-- **Sonuçlar:** olumlu/olumsuz, geri alma maliyeti
+- **Status:** Accepted | Proposed | Rejected | Superseded by (NNNN)
+- **Date:** YYYY-MM-DD
+- **Context:** the situation the decision was made in
+- **Decision:** what was done
+- **Consequences:** positive/negative, cost of reversal
 ```
 
-## Kurallar
+## Rules
 
-- Bir karar **değiştiğinde** eski ADR silinmez: `Durum: Yerine geçti (NNNN)` yapılır ve yeni ADR yazılır.
-- ADR yazmadan yapısal değişiklik yapılmaz (dosya taşıma, katman sınırı, çağrı sırası, save formatı).
-- `docs/status/current-phase.md` her ADR'ye bağlantı verir.
+- When a decision **changes**, the old ADR is not deleted: set `Status: Superseded by (NNNN)` and write
+  a new ADR.
+- No structural change without an ADR (moving files, layer boundaries, call order, save format).
+- `docs/status/current-phase.md` links every ADR.
 
-## İndeks
+## Index
 
-| # | Karar | Durum |
+| # | Decision | Status |
 |---|---|---|
-| [0001](0001-ui-reactivity-model.md) | UI tepkisellik modeli: imperatif controller + `ui/state` diff aboneliği, yeni paneller için React | Kabul |
-| [0002](0002-shared-types-direction.md) | `shared/` katmanı ve `types → engine` ters bağımlılığının kesilmesi | Kabul |
-| [0003](0003-data-vs-balance-split.md) | `data/` (tanım) ile `engine/content/balance/` (denge) ayrımı | Kabul |
-| [0004](0004-system-registry.md) | Sistem kayıt mekanizması ve sabit çağrı sırası | Kabul |
-| [0005](0005-determinism-contract.md) | Determinizm sözleşmesi ve zorunlu doğrulama kapısı | Kabul |
-| 0006 | Occupation → annexation döngüsü (Faz 3.3) | Öneri |
+| [0001](0001-ui-reactivity-model.md) | UI reactivity model: imperative controller + `ui/state` diff subscription, React for new panels | Accepted |
+| [0002](0002-shared-types-direction.md) | The `shared/` layer and cutting the reverse `types → engine` dependency | Accepted |
+| [0003](0003-data-vs-balance-split.md) | The split between `data/` (definition) and `engine/content/balance/` (balance) | Accepted |
+| [0004](0004-system-registry.md) | The system registration mechanism and the fixed call order | Accepted |
+| [0005](0005-determinism-contract.md) | The determinism contract and the mandatory verification gate | Accepted |
+| [0006](0006-assets-are-repo-files.md) | Assets are repository files; no runtime generation | Accepted |

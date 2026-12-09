@@ -43,9 +43,13 @@ export type Command =
   | { type: 'setDivanDirective'; focus: DivanFocus; autoTax: boolean; autoBuild: boolean; autoRecruit: boolean; budgetReserve: number }
   | { type: 'migrateVillage'; from: number; to: number }
   | { type: 'buildRoad'; from: number; to: number }
+  /** Draw a road between two points the player picked, inside a province they own. */
+  | { type: 'buildRoadAt'; province: number; ax: number; az: number; bx: number; bz: number }
   | { type: 'buildBridge'; province: number; x: number; z: number }
   | { type: 'invest'; province: number; building: BuildingId; via: 'hero' | 'courier'; mode: RouteMode }
   | { type: 'collectTax'; province: number }
+  /** Player-ordered treasury run: faster than the interval, but the express fee is real gold. */
+  | { type: 'sendTaxCaravan'; expedite: boolean }
   | { type: 'holdCourt'; province: number }
   | { type: 'diplomacy'; action: DiplomacyAction; target: number; terms?: PeaceTerms }
   | { type: 'answerOffer'; id: number; accept: boolean }

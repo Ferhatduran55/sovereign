@@ -1,19 +1,19 @@
-# 0002 — `shared/` katmanı ve ters bağımlılığın kesilmesi
+# 0002 — The `shared/` layer and cutting the reverse dependency
 
-- **Durum:** Kabul
-- **Tarih:** 2025-12-08
-- **Bağlam:** `src/types` katmanı engine'e bağımlı: `src/types/protocol.ts:7`
-  `import type { WorldState } from '../engine/sim/WorldState'`. Bu, "types" katmanını kalınlaştırır
-  ve döngü riskini doğurur (bugün kırılmamış olsa da: `WorldState` alanları `types/*`'ı import ediyor).
-  `tsc` döngüyü tolere ettiği için hata sessizce derinleşir. Ayrıca i18n, RNG, math gibi saf
-  yardımcılar `engine/` altında oldukları için UI katmanı "engine"e bağımlı görünüyor — halbuki
-  bağımlılık yönü yanlış değil, dosya yanlış yerde.
-- **Seçenekler:**
-  1. `types/` yerinde kalır, yalnız `WorldState` tipini ayır (minimal düzeltme).
-  2. **Tam `shared/` katmanı:** `types/*`, `protocol.ts`, `util/{math,rng,names}`, `i18n/*` buraya
-     taşınır; hiçbir şeye bağımlı olmaz.
-  3. `WorldState` tipini `types/`'a kopyalamak (döngüyü "gizler") — reddedildi.
-- **Karar:** **2.** `src/shared/` tek yönlü en alt katmandır:
+- **Status:** Accepted
+- **Date:** 2025-12-08
+- **Context:** The `src/types` layer depended on engine: `src/types/protocol.ts:7`
+  `import type { WorldState } from '../engine/sim/WorldState'`. That thickens the "types" layer and
+  invites a cycle (not yet broken today, but `WorldState`'s fields import from `types/*`). Because
+  `tsc` tolerates cycles, the error deepens silently. On top of that, pure helpers such as i18n, RNG
+  and math lived under `engine/`, so the UI layer *looked* dependent on "engine" — the dependency
+  direction was not wrong, the file was in the wrong place.
+- **Options:**
+  1. Keep `types/` where it is and separate only the `WorldState` type (minimal fix).
+  2. **A full `shared/` layer:** `types/*`, `protocol.ts`, `util/{math,rng,names}`, `i18n/*` move there;
+     it depends on nothing.
+  3. Copy the `WorldState` type into `types/` (which "hides" the cycle) — rejected.
+- **Decision:** **2.** `src/shared/` is the one-way bottom layer:
 
 ```
 shared/types/{world,entities,config,diplomacy,events,worldState}.ts
@@ -22,12 +22,15 @@ shared/util/{math,rng,names}.ts
 shared/i18n/{index,locales/*}
 ```
 
-- `WorldState` **tipi** `shared/types/worldState.ts`'e taşınır; `engine/sim/state/world.ts` yalnız
-  yaratma/mutasyon fonksiyonlarını tutar ve bu tipi import eder.
-- Alias: `@shared/*`, `@data/*`, `@engine/*`, `@render/*`, `@ui/*` (`tsconfig.paths` + `vite.config`).
-- Geçiş kuralı: taşıma commit'i `git mv` (diff %100 rename), import düzeltmesi ayrı commit.
-- **Sonuçlar:**
-  - Olumlu: döngü kökten biter; UI'ın `i18n`/`math` importu artık "engine'e bağımlı" sayılmaz;
-    alias'lar refactor diff'ini ~%70 küçültür. 117 import tek geçişte düzeltilebilir.
-  - Olumsuz: bir kerelik büyük diff (Faz 2.1, en riskli adım); shim'siz geçiş yapılamaz.
-  - Geri alma: orta — Faz 2.1 tek commit revert edilebilir, alias'lar kalır.
+- The `WorldState` **type** moves to `shared/types/worldState.ts`; `engine/sim/state/world.ts` keeps
+  only the creation/mutation functions and imports that type.
+- Aliases: `@shared/*`, `@data/*`, `@engine/*`, `@render/*`, `@ui/*` (`tsconfig.paths` + `vite.config`).
+- Migration rule: the move is a `git mv` commit (a 100% rename diff); fixing imports is a separate
+  commit.
+- **Consequences:**
+  - Positive: the cycle is gone at the root; the UI's import of `i18n`/`math` no longer counts as
+    "depending on engine"; the aliases shrink the refactor diff by ~70%. 117 imports can be fixed in a
+    single pass.
+  - Negative: a one-off large diff (Phase 2.1, the riskiest step); the migration cannot be done without
+    shims.
+  - Reversal: medium — the Phase 2.1 commit can be reverted on its own; the aliases stay.

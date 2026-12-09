@@ -1,72 +1,76 @@
-# 0002 — Faz 1: veri/denge çıkarımı (davranış değişmedi)
+# 0002 — Phase 1: data/balance extraction (behaviour unchanged)
 
-- **Tarih:** 2025-12-08
-- **Amaç:** Faz 1'in **bit-birebir** davranış koruduğunu kanıtlamak ve yeni veri katmanını belgelemek.
+- **Date:** 2025-12-08
+- **Purpose:** Prove that Phase 1 preserved behaviour **bit for bit**, and document the new data layer.
 
-## 1. Determinizm (ana kanıt)
+## 1. Determinism (the main proof)
 
-| Koşum | Hash |
+| Run | Hash |
 |---|---|
-| Faz 0 tabanı (5 yıl / 123456) | `7e6ce0bb4e380b16` |
-| Faz 1.2 (units + cultures) | `7e6ce0bb4e380b16` ✅ |
-| Faz 1.3 (buildings + edicts + doctrines) | `7e6ce0bb4e380b16` ✅ |
-| Faz 1.4 (AI + siege sabitleri) | `7e6ce0bb4e380b16` ✅ |
-| Faz 1.6 (ekonomi katsayıları) | `7e6ce0bb4e380b16` ✅ |
-| Faz 1.7 (zorluk + zafer + ikmal) | `7e6ce0bb4e380b16` ✅ |
+| Phase 0 baseline (5 years / 123456) | `7e6ce0bb4e380b16` |
+| Phase 1.2 (units + cultures) | `7e6ce0bb4e380b16` ✅ |
+| Phase 1.3 (buildings + edicts + doctrines) | `7e6ce0bb4e380b16` ✅ |
+| Phase 1.4 (AI + siege constants) | `7e6ce0bb4e380b16` ✅ |
+| Phase 1.6 (economy coefficients) | `7e6ce0bb4e380b16` ✅ |
+| Phase 1.7 (difficulty + victory + supply) | `7e6ce0bb4e380b16` ✅ |
 
-**Sonuç:** veri çıkarımı simülasyon sonucunu tek bit değiştirmedi.
+**Result:** the data extraction did not change the simulation result by a single bit.
 
-## 2. Denge KPI'ları — `simcheck 30y`, `simprobe 15y`, `victoryprobe`, `armyprobe`
+## 2. Balance KPIs — `simcheck 30y`, `simprobe 15y`, `victoryprobe`, `armyprobe`
 
-Faz 0 tabanıyla **satır satır aynı**:
+**Line for line identical** to the Phase 0 baseline:
 
-| KPI | Faz 0 | Faz 1 |
+| KPI | Phase 0 | Phase 1 |
 |---|---|---|
-| realm 0 (Aldermark) altın / asker | 311.228 / 1.393 | 311.228 / 1.393 |
-| Refah / kapasite / taxHeat | 55.2 / 93.3 / 5.9 | 55.2 / 93.3 / 5.9 |
-| Boşta ordu | 44/47 | 44/47 |
-| Olay sayacı | invest 352, rebel 96, siegeStart 18, war 3, peace 2 | aynı |
-| Sahiplik değişimi / tamamlanan kuşatma | 4 / 0 | 4 / 0 |
-| `throne` / `sovereignty` / `conquest` | 5.0y / 24.2y / yok | 5.0y / 24.2y / yok |
-| Kuşatma matematiği (200/400/1000 güç) | 259 / 203 / 81 gün | aynı |
+| realm 0 (Aldermark) gold / soldiers | 311,228 / 1,393 | 311,228 / 1,393 |
+| Prosperity / capacity / taxHeat | 55.2 / 93.3 / 5.9 | 55.2 / 93.3 / 5.9 |
+| Idle armies | 44/47 | 44/47 |
+| Event counter | invest 352, rebel 96, siegeStart 18, war 3, peace 2 | same |
+| Ownership changes / completed sieges | 4 / 0 | 4 / 0 |
+| `throne` / `sovereignty` / `conquest` | 5.0y / 24.2y / none | 5.0y / 24.2y / none |
+| Siege maths (200/400/1000 strength) | 259 / 203 / 81 days | same |
 
-## 3. Yeni yapı
+## 3. New structure
 
-### `src/data/` (tanımlar)
-| Dosya | İçerik | Eski yeri |
+### `src/data/` (definitions)
+| File | Contents | Former home |
 |---|---|---|
-| `registry.ts` | `createRegistry`, `validateDefinitions`, `register` | yeni |
-| `units.ts` | 6 birim tanımı (`UNIT_DEFS`, `UNIT_BY_ID`) | `ArmyTemplate.ts` |
-| `cultures.ts` | 8 kültür profili (`CULTURE_DEFS`, `CULTURE_BY_ID`) | `ArmyTemplate.ts` |
-| `buildings.ts` | 5 bina (`BUILDING_DEFS`, `BUILDING_IDS`) | `types/world.ts` |
-| `edicts.ts` | 8 ferman + `aggregateEdicts` | `types/diplomacy.ts` |
-| `doctrines.ts` | 10 doktrin + `DOCTRINES_BY_CONTEXT` | `types/diplomacy.ts` |
+| `registry.ts` | `createRegistry`, `validateDefinitions`, `register` | new |
+| `units.ts` | 6 unit definitions (`UNIT_DEFS`, `UNIT_BY_ID`) | `ArmyTemplate.ts` |
+| `cultures.ts` | 8 culture profiles (`CULTURE_DEFS`, `CULTURE_BY_ID`) | `ArmyTemplate.ts` |
+| `buildings.ts` | 5 buildings (`BUILDING_DEFS`, `BUILDING_IDS`) | `types/world.ts` |
+| `edicts.ts` | 8 edicts + `aggregateEdicts` | `types/diplomacy.ts` |
+| `doctrines.ts` | 10 doctrines + `DOCTRINES_BY_CONTEXT` | `types/diplomacy.ts` |
 
-### `src/engine/content/balance/` (denge)
-| Dosya | Kapsam |
+### `src/engine/content/balance/` (balance)
+| File | Scope |
 |---|---|
-| `ai.ts` | 26 AI sabiti (savaş ilanı, barış eşikleri, ordu talebi, düşünme aralığı, yatırım) |
-| `siege.ts` | 14 kuşatma sabiti (süre formülü, power bounds, assault, lift radius) |
-| `economy.ts` | 70 ekonomi katsayısı (vergi, refah, nüfus, bina maliyeti, skor, iflas) |
-| `supply.ts` | 30 ikmal/attrition katsayısı |
-| `difficulty.ts` | 4 zorluk profili (şu an yalnız `aiGoldStart` aktif — Faz 3'te genişleyecek) |
-| `victory.ts` | zafer eşikleri (taht süresi, sovereignty payı, yıl limiti) |
+| `ai.ts` | 26 AI constants (declaring war, peace thresholds, army demand, thinking interval, investment) |
+| `siege.ts` | 14 siege constants (duration formula, power bounds, assault, lift radius) |
+| `economy.ts` | 70 economy coefficients (tax, prosperity, population, building cost, score, bankruptcy) |
+| `supply.ts` | 30 supply/attrition coefficients |
+| `difficulty.ts` | 4 difficulty profiles (only `aiGoldStart` is active for now — expanded in Phase 3) |
+| `victory.ts` | victory thresholds (throne duration, sovereignty share, year limit) |
 
-### Shim'ler (Faz 2.9'da silinecek)
+### Shims (deleted in Phase 2.9)
 `ArmyTemplate.ts` → `UNIT_STATS`, `CULTURE_PROFILE`, `UnitStats`, `CultureProfile`
 `types/diplomacy.ts` → `EDICT_DEFS`, `EDICT_PILLARS`, `ZERO_EFFECTS`, `aggregateEdicts`, `DOCTRINES_BY_CONTEXT`
 `types/world.ts` → `BUILDINGS`
 
-## 4. Kazanç
+## 4. Gain
 
-- Denge tuning'i artık sistem dosyasına dokunmuyor: ör. kuşatma süresi = `content/balance/siege.ts`.
-- `validateDefinitions()` worker boot'unda çalışıyor: çift/eksik id oyunu başlatmıyor (dev'de throw).
-- `ArmyTemplate.ts` 196 → 160 satır; `types/diplomacy.ts` 169 → 105; `types/world.ts` veri tablosundan arındı.
-- `npm run arch` yeni `data/` katmanını da denetliyor (DOM/engine importu yasak).
+- Balance tuning no longer touches a system file: e.g. siege duration = `content/balance/siege.ts`.
+- `validateDefinitions()` runs at worker boot: a duplicate/missing id prevents the game from starting
+  (throws in dev).
+- `ArmyTemplate.ts` 196 → 160 lines; `types/diplomacy.ts` 169 → 105; `types/world.ts` was stripped of
+  data tables.
+- `npm run arch` also audits the new `data/` layer (DOM/engine imports are forbidden).
 
-## 5. Bilinen borç
+## 5. Known debt
 
-- Zafer eşikleri ve ekonomi skor ağırlıkları **iki yerde** tekrar ediyor (`economy.ts` skor ağırlıkları
-  ve `victory.ts` bölge puanları). Faz 3.3'te tek kaynağa indirilecek (`victory.ts` tek doğru).
-- `difficulty.ts` profilinin 5 alanı henüz kullanılmıyor (Faz 3.1'de AI ekonomisine bağlanacak).
-- `data/doctrines.ts` sıralaması `WarCouncil` davranışını belirliyor; sıra değişikliği = denge değişikliği.
+- Victory thresholds and economy score weights are **duplicated in two places** (`economy.ts` score
+  weights and `victory.ts` province scores). To be reduced to a single source in Phase 3.3 (`victory.ts`
+  is the correct one).
+- 5 fields of the `difficulty.ts` profile are not used yet (to be wired into the AI economy in Phase 3.1).
+- The ordering of `data/doctrines.ts` determines `WarCouncil` behaviour; a change of order equals a
+  balance change.

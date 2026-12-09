@@ -9,6 +9,11 @@ import { onLanguageChange, t, tt } from '../shared/i18n';
 import { crestDataUrl } from '../render/assets/AssetFactory';
 import { rollName } from '../shared/util/names';
 import { button, checkbox, clear, div, el, field, hex, select, slider, span, textInput } from './dom';
+import { repaintIcons } from './design/install';
+import { icon } from './design/icons';
+import { iconButton, glyphButton } from './design/chrome';
+import type { PlainKey } from '../shared/i18n';
+import { cultureDesc } from './i18n-bindings';
 
 export interface MenuHandlers {
   newGame(cfg: NewGameConfig): void;
@@ -69,12 +74,18 @@ export class MainMenu {
     if (this.screen === 'main') this.renderMain();
     else if (this.screen === 'new') this.renderNew();
     else this.renderGuide();
+    // legacy emoji that survived the migration are repainted as engraved glyphs, once per render
+    repaintIcons(this.body);
   }
 
   private renderMain(): void {
     const box = div('menu-card');
-    box.append(div('logo', span('logo-mark', '♛'), div('logo-text', el('h1', '', t('app.title')), div('tagline', t('app.tagline')))));
-    const mk = (key: Parameters<typeof t>[0], fn: () => void, cls = 'btn big', disabled = false): HTMLElement => {
+    const mark = span('logo-mark');
+    mark.append(icon('crown', { size: 46 }));
+    box.append(div('logo', mark, div('logo-text', el('h1', '', t('app.title')), div('tagline', t('app.tagline')))));
+    // A menu label is never parameterised, so the key type is narrowed to plain keys. Widening it to
+    // any TKey would make this helper accept 'edict.timed' and render a literal '{d}' to the player.
+    const mk = (key: PlainKey, fn: () => void, cls = 'btn big', disabled = false): HTMLElement => {
       const b = button(t(key), fn, cls);
       b.disabled = disabled;
       return b;
@@ -119,11 +130,11 @@ export class MainMenu {
     k.append(el('h3', '', t('new.kingdom')));
     const nameField = (label: string, val: string, set: (v: string) => void, kind: 'realm' | 'dynasty' | 'person' | 'city'): HTMLElement => {
       const inp = textInput(val, set);
-      return field(label, div('roll-row', inp, button('🎲', () => {
+      return field(label, div('roll-row', inp, glyphButton('dice', t('new.seed'), () => {
         const next = rollName(c.culture, kind);
         set(next);
         inp.value = next;
-      }, 'btn small', t('new.rollName'))));
+      }, 'btn small')));
     };
     k.append(
       nameField(t('new.kingdomName'), c.kingdomName, (v) => (c.kingdomName = v), 'realm'),
@@ -165,7 +176,7 @@ export class MainMenu {
       em.append(img);
     }
     const designer = div('banner-designer',
-      div('banner-preview', previewImg, button(`🎲 ${t('new.rollFlag')}`, () => {
+      div('banner-preview', previewImg, iconButton('seal', `${t('new.rollFlag')}`, () => {
         c.banner = randomBanner();
         c.bannerColor = c.banner.primary;
         c.emblem = c.banner.emblem;
@@ -192,7 +203,7 @@ export class MainMenu {
 
     const cultures = div('cultures scroll');
     for (const cu of CULTURES) {
-      const card = div(`culture ${cu === c.culture ? 'active' : ''}`, div('culture-name', tt(`culture.${cu}`)), div('culture-desc', tt(`culture.${cu}.desc`)));
+      const card = div(`culture ${cu === c.culture ? 'active' : ''}`, div('culture-name', tt(`culture.${cu}`)), div('culture-desc', cultureDesc(cu)));
       card.addEventListener('click', () => {
         c.culture = cu;
         c.kingdomName = rollName(cu, 'realm');
@@ -209,10 +220,10 @@ export class MainMenu {
     w.append(el('h3', '', t('new.world')));
     const seed = textInput(c.seed, (v) => (c.seed = v), 24);
     w.append(
-      field(t('new.seed'), div('row tight', seed, button('🎲', () => {
+      field(t('new.seed'), div('row tight', seed, glyphButton('dice', t('new.seed'), () => {
         c.seed = String(Math.floor(Math.random() * 900000 + 100000));
         seed.value = c.seed;
-      }, 'btn small', t('new.randomize')))),
+      }, 'btn small'))),
       field(t('new.worldType'), select(WORLD_TYPES.map((wt) => ({ value: wt, label: tt(`worldtype.${wt}`) })), c.worldType, (v) => (c.worldType = v))),
       field(t('new.provinceScale'), select(PROVINCE_SCALES.map((ps) => ({ value: ps, label: tt(`scale.${ps}`) })), c.provinceScale, (v) => (c.provinceScale = v))),
       field(t('new.waterRatio'), slider(0.2, 0.75, 0.05, c.waterRatio, (v) => (c.waterRatio = v), (v) => `${Math.round(v * 100)}%`)),

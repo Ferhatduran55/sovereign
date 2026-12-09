@@ -5,10 +5,13 @@ import { clamp, lerp } from '../../shared/util/math';
 import { generateName } from '../../shared/util/names';
 import { emit } from './WorldState';
 import type { SimContext } from './WorldState';
+import { ECONOMY_BALANCE } from '../content/balance/economy';
+import { provinceAt } from '../map/WorldGenerator';
 
-const MIGRATE_COST = 80;
-const ROAD_COST = 60;
-const BRIDGE_COST = 70;
+// The prices live in the balance file, not here: the UI captions quote them, and a price with two
+// homes is a price that will disagree with itself.
+const MIGRATE_COST = ECONOMY_BALANCE.migrateCost;
+const BRIDGE_COST = ECONOMY_BALANCE.bridgeCost;
 
 function flowAngleAt(ctx: SimContext, x: number, z: number): number | null {
   const d = ctx.geo.hf.data;
@@ -23,22 +26,94 @@ function flowAngleAt(ctx: SimContext, x: number, z: number): number | null {
   return Math.atan2(fz, fx) + Math.PI / 2;
 }
 
-/** Build a road between two provinces and auto-bridge river crossings (reusing bridges within 32 units). */
-export function constructRoad(ctx: SimContext, realmId: number, fromId: number, toId: number, free = false): boolean {
+/** Terrain surcharges: a road costs what the ground costs, not a flat fee per province pair. */
+const ROAD_TERRAIN_MUL: Record<string, number> = {
+  plains: 1,
+  farmland: 1,
+  steppe: 1.1,
+  desert: 1.5,
+  forest: 1.35,
+  hills: 1.6,
+  marsh: 1.9,
+  mountain: 2.6,
+};
+
+/**
+ * Price a road drawn between two arbitrary points.
+ *
+ * Length is the real ground the road covers, and each sample is priced by the terrain under it, so
+ * a short mountain road can cost more than a long one across the plain. The old flat price is the
+ * baseline, so a road of its old length stays affordable.
+ */
+export function roadCostFor(ctx: SimContext, a: Vec2, b: Vec2): number {
+  const straight = Math.hypot(b.x - a.x, b.z - a.z);
+  const samples = Math.max(2, Math.ceil(straight / 16));
+  let mul = 0;
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const x = a.x + (b.x - a.x) * t;
+    const z = a.z + (b.z - a.z) * t;
+    mul += ROAD_TERRAIN_MUL[ctx.geo.hf.biomeAt(x, z)] ?? 1;
+  }
+  mul /= samples + 1;
+  // 60 units is the length the flat price was balanced against.
+  return Math.max(10, Math.round(ECONOMY_BALANCE.roadCost * (straight / 60) * mul));
+}
+
+/**
+ * Build a road and auto-bridge river crossings (reusing bridges within 32 units).
+ *
+ * Two forms, both kept because each is the right tool somewhere:
+ *   - province ids: the "connect these two seats" shortcut, straight between the province centres
+ *   - two arbitrary points: the player draws the road where they want it, in their own province
+ *
+ * `free` is for scripted/investment roads that already paid for themselves.
+ */
+export function constructRoad(ctx: SimContext, realmId: number, fromId: number, toId: number, free?: boolean): boolean;
+export function constructRoad(ctx: SimContext, realmId: number, from: Vec2, to: Vec2, free?: boolean): boolean;
+export function constructRoad(
+  ctx: SimContext,
+  realmId: number,
+  arg3: number | Vec2,
+  arg4: number | Vec2,
+  arg5: boolean | Vec2 = false,
+  arg6 = false,
+): boolean {
+  // Normalise the two call shapes into one pair of points plus an owning province.
+  let from: Vec2;
+  let to: Vec2;
+  let free: boolean;
+  let aId: number;
+  let bId: number;
+  if (typeof arg3 === 'number' && typeof arg4 === 'number' && typeof arg5 === 'boolean') {
+    const A = ctx.geo.provinces[arg3];
+    const B = ctx.geo.provinces[arg4];
+    if (!A || !B) return false;
+    from = { x: A.x, z: A.z };
+    to = { x: B.x, z: B.z };
+    free = arg5;
+    aId = arg3;
+    bId = arg4;
+  } else {
+    from = arg3 as Vec2;
+    to = arg4 as Vec2;
+    free = arg5 === true || arg6;
+    aId = provinceAt(ctx.geo, from.x, from.z);
+    bId = provinceAt(ctx.geo, to.x, to.z);
+  }
+
   const w = ctx.world;
   const r = w.realms[realmId];
-  const A = ctx.geo.provinces[fromId];
-  const B = ctx.geo.provinces[toId];
-  const pA = w.provinces[fromId];
-  const pB = w.provinces[toId];
-  if (!r || !A || !B || !pA || !pB || pA.owner !== realmId) return false;
+  const pA = w.provinces[aId];
+  if (!r || !pA || pA.owner !== realmId) return false;
   if (!free) {
-    if (r.gold < ROAD_COST) return false;
-    r.gold -= ROAD_COST;
+    const cost = roadCostFor(ctx, from, to);
+    if (r.gold < cost) return false;
+    r.gold -= cost;
   }
-  const path = ctx.pf.findPath({ x: A.x, z: A.z }, { x: B.x, z: B.z }, { buildRoad: true, anyAngle: false });
+  const path = ctx.pf.findPath({ x: from.x, z: from.z }, { x: to.x, z: to.z }, { buildRoad: true, anyAngle: false });
   if (!path || path.length === 0) return false;
-  const line: Vec2[] = [{ x: A.x, z: A.z }, ...path, { x: B.x, z: B.z }];
+  const line: Vec2[] = [{ x: from.x, z: from.z }, ...path, { x: to.x, z: to.z }];
   const roadId = ctx.geo.roads.length + w.dynamicRoads.length;
   const allBridges = [...ctx.geo.bridges, ...w.dynamicBridges];
   let runIdx: number[] = [];
@@ -73,11 +148,12 @@ export function constructRoad(ctx: SimContext, realmId: number, fromId: number, 
     } else if (runIdx.length) flush();
   }
   flush();
-  const road: RoadPath = { id: roadId, a: fromId, b: toId, points: line, major: false };
+  const road: RoadPath = { id: roadId, a: aId, b: bId, points: line, major: false };
   w.dynamicRoads.push(road);
   ctx.pf.markRoad(line, false);
   pA.buildings.roads = Math.min(3, pA.buildings.roads + 1);
-  emit(ctx, 'build', realmId, { kind: 'road', province: B.name }, 'good', { province: toId });
+  const B = ctx.geo.provinces[bId];
+  emit(ctx, 'build', realmId, { kind: 'road', province: B?.name ?? '' }, 'good', { province: bId });
   return true;
 }
 

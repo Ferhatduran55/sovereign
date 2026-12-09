@@ -1,46 +1,47 @@
-# 0010 — Faz 2.8: modül-düzeyi state → WorldState + kayıt migrasyonu
+# 0010 — Phase 2.8: module-level state → WorldState + save migration
 
-Tarih: 2026-12-08 · Kapsam: `shared/types/worldState.ts`, `shared/save/migrate.ts`,
+Date: 2026-12-08 · Scope: `shared/types/worldState.ts`, `shared/save/migrate.ts`,
 `engine/combat/WarCouncil.ts`, `engine/sim/{WorldState,SimWorker}.ts`, `scripts/{migrateprobe,reloadprobe}.ts`
 
-## Sorun
+## Problem
 
-`WarCouncil.ts` açık Kurultay oturumlarını **modül kapsamlı** bir `Map`'te tutuyordu:
+`WarCouncil.ts` kept open Council sessions in a **module-scoped** `Map`:
 
 ```ts
 const sessions = new Map<number, CouncilSession>();
 ```
 
-Sonuçları:
-1. **Determinizm riski (R1)**: aynı seed, aynı süreçte önceki oturumlardan kalan state'e bağlıydı.
-2. **Kayıt/yükleme kaybı**: açık bir Kurultay kaydedilip yüklendiğinde kayboluyordu (oyuncu
-   seçimini kaybediyordu).
-3. Sızıntı: AI oturumları `sessions`'tan silinmiyordu (20 sınırı vardı ama yine de birikim).
+Consequences:
+1. **Determinism risk (R1)**: the same seed, in the same process, depended on state left over from
+   previous sessions.
+2. **Save/load loss**: an open Council saved and reloaded was lost (the player lost their choice).
+3. Leak: AI sessions were never removed from `sessions` (there was a cap of 20, but they still piled up).
 
-`CombatResolver.startOrg` (muharebe başlangıç düzeni, yalnız muharebe içi geçici değer) bilinçli
-olarak modül kapsamında bırakıldı: dövülen düşman girdileri `delete` ile temizleniyor ve değer
-muharebe başında yeniden yazılıyor → süreçler arası fark yaratamaz.
+`CombatResolver.startOrg` (battle opening formation, a temporary value inside a battle only) was
+deliberately left at module scope: beaten enemy entries are cleaned up with `delete` and the value is
+rewritten at the start of each battle → it cannot produce a difference between processes.
 
-## Değişiklik
+## Change
 
-| Ne | Önce | Sonra |
+| What | Before | After |
 |---|---|---|
-| Kurultay oturumları | modül `Map` | `world.councils: Record<number, CouncilSession>` |
+| Council sessions | module `Map` | `world.councils: Record<number, CouncilSession>` |
 | `WORLD_VERSION` | 3 | **4** |
-| Eski kayıtlar | `version` uyuşmazsa **reddediliyordu** | `migrateSave()` ile **yükseltiliyor** |
-| Migrasyon | yok | `shared/save/migrate.ts` — saf, DOM'suz, adım adım (`v3 → v4`) |
-| Doğrulama | — | `scripts/migrateprobe.ts` (kapının 9. adımı) |
+| Old saves | **rejected** when `version` did not match | **upgraded** via `migrateSave()` |
+| Migration | none | `shared/save/migrate.ts` — pure, DOM-free, step by step (`v3 → v4`) |
+| Verification | — | `scripts/migrateprobe.ts` (step 9 of the gate) |
 
-`migrateprobe` şunları kanıtlar: v3 → v4 uygulanır, `councils` oluşur, **idempotent** (ikinci
-geçişte adım yok), güncel kayıt dokunulmadan geçer, gelecekten gelen kayıt reddedilir, çok eski
-kayıt reddedilir.
+`migrateprobe` proves: v3 → v4 is applied, `councils` is created, it is **idempotent** (no steps on a
+second pass), a current save passes through untouched, a save from the future is rejected, and a very
+old save is rejected.
 
-`reloadprobe` da v4 öncesi dökümleri (kayıtta `councils` yoksa) aynı yoldan geçiriyor.
+`reloadprobe` also puts pre-v4 dumps (no `councils` in the save) through the same path.
 
-## Sonuç
+## Result
 
-- `npm run verify` artık **9 adım**: tsc → build → arch → determinism → simcheck → simprobe →
-  victoryprobe → armyprobe → **migrateprobe**. Hepsi PASS (227 s).
-- Determinizm: `8934e1aaf4b34e4b` (Kurultay state'i artık dünyanın parçası olduğu için önceki
-  hash'ten farklı — beklenen davranış değişimi, `run1 == run2` korunuyor).
-- `reloadprobe`: `--write` sonrası iki ayrı süreçte devam hash'i aynı (`032bc74f524001a6`).
+- `npm run verify` is now **9 steps**: tsc → build → arch → determinism → simcheck → simprobe →
+  victoryprobe → armyprobe → **migrateprobe**. All PASS (227 s).
+- Determinism: `8934e1aaf4b34e4b` (different from the previous hash because Council state is now part of
+  the world — an expected behaviour change, `run1 == run2` preserved).
+- `reloadprobe`: after `--write`, two separate processes produce the same continuation hash
+  (`032bc74f524001a6`).
