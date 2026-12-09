@@ -1,11 +1,11 @@
-# Doküman indeksi
+# Documentation index
 
-| Nerede | Ne için |
+| Where | What it is for |
 |---|---|
-| [`../AGENTS.md`](../AGENTS.md) | **Başlangıç noktası** — katmanlar, determinizm, standartlar, doğrulama |
-| [`../.agents/skills/`](../.agents/skills/) | Rol bazlı rehberler: denge, mimari, veri |
-| [`status/current-phase.md`](status/current-phase.md) | Yaşayan durum: aktif faz, açık riskler, sıradaki adım |
-| [`plans/0001-architecture-orchestration.md`](plans/0001-architecture-orchestration.md) | Onaylı 4 fazlık uygulama planı |
-| [`oyun-iyilestirme-analizi.md`](oyun-iyilestirme-analizi.md) | Ölçümlü oynanış/denge analizi ve backlog |
-| [`adr/`](adr/) | Mimari kararlar (neden böyle) |
-| [`benchmarks/`](benchmarks/) | Faz bazlı KPI kayıtları (önce/sonra) |
+| [`../AGENTS.md`](../AGENTS.md) | **Starting point** — layers, determinism, standards, verification |
+| [`../.agents/skills/`](../.agents/skills/) | Role-based guides: balance, architecture, data |
+| [`status/current-phase.md`](status/current-phase.md) | Living state: active phase, open risks, next step |
+| [`plans/0001-architecture-orchestration.md`](plans/0001-architecture-orchestration.md) | The approved four-phase implementation plan |
+| [`oyun-iyilestirme-analizi.md`](oyun-iyilestirme-analizi.md) | Measured gameplay/balance analysis and backlog |
+| [`adr/`](adr/) | Architectural decisions (why it is this way) |
+| [`benchmarks/`](benchmarks/) | Per-phase KPI records (before/after) |
