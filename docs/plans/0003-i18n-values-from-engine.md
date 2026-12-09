@@ -1,6 +1,6 @@
 # 0003 — Metin ile sayı ayrılsın: i18n'de gömülü değer kalmayacak
 
-Tarih: 2026-12-09 · Durum: plan · Kapsam: `src/shared/i18n/*`, `src/data/*`, `src/engine/**`,
+Tarih: 2026-12-09 · Durum: **uygulandı** · Kapsam: `src/shared/i18n/*`, `src/data/*`, `src/engine/**`,
 `src/ui/*`, `scripts/architecture-check.sh`
 
 ## Şikâyet
@@ -108,6 +108,21 @@ export function t<K extends TKey>(key: K, ...args: ParamsFor<K> extends never ? 
 - Determinizm: **`e9dc750842175f85` değişmez** (bu bir metin/bağlama işi, simülasyon değil).
   `WarCouncil` sabit çıkarma işi sayısal olarak aynı değeri kullanır; hash kanıtlar.
 - TR/EN aynı commit'te.
+
+## Sonuç
+
+Uygulandı. Ölçülen sonuç:
+
+| Ölçüm | Önce | Sonra |
+|---|---|---|
+| i18n değerinde oyun sayısı | 20 | **0** (6 denetlenmiş istisna: tuş bağlama, sürüm, "3D") |
+| Fiyatı taşıyan yer sayısı | 3 (motor, UI, i18n) | **1** (motor) |
+| Metinden doğrulanan süre | elle | `DOCTRINE_BALANCE` |
+| Determinizm | `e9dc750842175f85` | **`e9dc750842175f85`** (değişmedi) |
+| Ölü anahtar | `couriers.tasksCount` | silindi |
+| `i18n-parity` kapısı | ölü (yanlış yol) | çalışıyor |
+
+Kanıt: `roadCost` çalışma anında 999 yapıldığında metin **"Build road (999)"** okunuyor.
 
 ## Riskler
 

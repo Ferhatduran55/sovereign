@@ -151,10 +151,33 @@ sahne kodu bunları `assets.*` / `kit(key)` üzerinden **import** eder. Sahnede 
 2. Denge değeri ekle → `src/engine/content/balance/<alan>.ts`.
 3. `validateDefinitions()` (açılışta) geçtiğini doğrula: eksik id / çift id / bilinmeyen referans
    oyunu başlatmaz.
-4. i18n anahtarını **hem `en.ts` hem `tr.ts`**'e ekle.
+4. i18n anahtarını **hem `en.ts` hem `tr.ts`**'e ekle. Değerin içine **oyun sayısı yazma** —
+   fiyat, süre, çarpan için `{param}` koy (bkz. §7.1).
 5. `npm run verify`.
 
-Detay: [`.agents/skills/data-driven-assets.md`](.agents/skills/data-driven-assets.md).
+### 7.1 Metin sayı taşımaz
+
+Bir sayı oyunda yaşıyorsa yeri `src/data/` veya `src/engine/content/balance/`'dır. Metin onu
+`{cost}` gibi bir parametre olarak alır, değeri `src/ui/i18n-bindings.ts` sağlar:
+
+```ts
+// locale
+'settlement.buildRoad': 'Build road ({cost})',
+// i18n-bindings.ts
+'settlement.buildRoad': () => ({ cost: ECONOMY_BALANCE.roadCost }),
+// ui
+iconButton(viaIcon, bound('settlement.buildRoad'), …)
+```
+
+- Değer sabitse → manifest'e (`BINDINGS`) ekle.
+- Değer dünya durumundan geliyorsa (kuşatma oranı, kalan gün) → çağrı yerinde `t(key, {...})`
+  kullan; manifest sabitler için, küçük kalsın.
+- `npm run i18nprobe` ikisini de denetler: sayı taşıyan değer, bağlanmamış anahtar, doldurulmamış
+  `{param}`, TR/EN parametre uyuşmazlığı. `npm run verify` içinde çalışır.
+
+Plan ve gerekçe: [`docs/plans/0003-i18n-values-from-engine.md`](docs/plans/0003-i18n-values-from-engine.md).
+
+Detay: [`.agents/skills/data-driven-assets/skill.json`](.agents/skills/data-driven-assets/skill.json) + `npm run i18nprobe`.
 
 ---
 
