@@ -41,6 +41,7 @@ export class LanConnectionTestPanel {
   private roundTripMs: number | null = null;
   private busy = false;
   private operationId = 0;
+  private linkEpoch = 0;
 
   constructor(parent: HTMLElement, private readonly factory: LanConnectionFactory) {
     this.root = div('overlay hidden');
@@ -63,9 +64,7 @@ export class LanConnectionTestPanel {
 
   close(): void {
     this.root.classList.add('hidden');
-    this.link?.close();
-    this.link = null;
-    this.resetState();
+    this.reset();
   }
 
   dispose(): void {
@@ -75,13 +74,15 @@ export class LanConnectionTestPanel {
   }
 
   private reset(): void {
-    this.link?.close();
+    const previousLink = this.link;
     this.link = null;
     this.resetState();
+    previousLink?.close();
   }
 
   private resetState(): void {
     this.operationId++;
+    this.linkEpoch++;
     this.role = null;
     this.localSignal = '';
     this.remoteOffer = '';
@@ -139,9 +140,11 @@ export class LanConnectionTestPanel {
       this.body.append(create);
     } else {
       this.body.append(this.signalField('lanTest.localSignal', this.localSignal, true));
-      this.body.append(button(t('lanTest.copySignal'), () => void this.copySignal(), 'btn'));
-      this.body.append(div('hint', t('lanTest.copyFallback')));
-      const answer = this.textarea(this.remoteAnswer, false, (value) => { this.remoteAnswer = value; });
+      const copy = button(t('lanTest.copySignal'), () => void this.copySignal(), 'btn');
+      copy.disabled = this.busy;
+      this.body.append(copy, div('hint', t('lanTest.copyFallback')));
+      const answer = this.textarea(this.remoteAnswer, false, 'lanTest.answer', (value) => { this.remoteAnswer = value; });
+      answer.disabled = this.busy;
       this.body.append(div('lan-test-field', span('field-label', t('lanTest.answer')), answer));
       const accept = button(t('lanTest.acceptAnswer'), () => void this.acceptAnswer(), 'btn primary');
       accept.disabled = this.busy;
@@ -153,15 +156,17 @@ export class LanConnectionTestPanel {
   private renderGuest(): void {
     this.body.append(div('hint', t('lanTest.guestInstruction')));
     if (!this.localSignal) {
-      const offer = this.textarea(this.remoteOffer, false, (value) => { this.remoteOffer = value; });
+      const offer = this.textarea(this.remoteOffer, false, 'lanTest.offer', (value) => { this.remoteOffer = value; });
+      offer.disabled = this.busy;
       this.body.append(div('lan-test-field', span('field-label', t('lanTest.offer')), offer));
       const create = button(t('lanTest.createAnswer'), () => void this.createGuest(), 'btn primary');
       create.disabled = this.busy;
       this.body.append(create);
     } else {
       this.body.append(this.signalField('lanTest.localSignal', this.localSignal, true));
-      this.body.append(button(t('lanTest.copySignal'), () => void this.copySignal(), 'btn'));
-      this.body.append(div('hint', t('lanTest.copyFallback')));
+      const copy = button(t('lanTest.copySignal'), () => void this.copySignal(), 'btn');
+      copy.disabled = this.busy;
+      this.body.append(copy, div('hint', t('lanTest.copyFallback')));
     }
     this.renderConnectedControls();
   }
@@ -172,16 +177,16 @@ export class LanConnectionTestPanel {
   }
 
   private signalField(labelKey: PlainKey, value: string, readOnly: boolean): HTMLElement {
-    return div('lan-test-field', span('field-label', t(labelKey)), this.textarea(value, readOnly));
+    return div('lan-test-field', span('field-label', t(labelKey)), this.textarea(value, readOnly, labelKey));
   }
 
-  private textarea(value: string, readOnly: boolean, onInput?: (value: string) => void): HTMLTextAreaElement {
+  private textarea(value: string, readOnly: boolean, labelKey: PlainKey, onInput?: (value: string) => void): HTMLTextAreaElement {
     const area = el('textarea', 'lan-test-textarea');
     area.value = value;
     area.readOnly = readOnly;
     area.spellcheck = false;
     area.autocomplete = 'off';
-    area.setAttribute('aria-label', readOnly ? t('lanTest.localSignal') : t('lanTest.offer'));
+    area.setAttribute('aria-label', t(labelKey));
     if (onInput) area.addEventListener('input', () => onInput(area.value));
     return area;
   }
@@ -194,13 +199,16 @@ export class LanConnectionTestPanel {
 
   private async createHost(): Promise<void> {
     const operation = ++this.operationId;
+    const linkEpoch = this.linkEpoch;
     this.busy = true;
     this.statusKey = 'lanTest.status.generating';
     this.statusKind = 'info';
     this.render();
     try {
-      const result = await this.factory.createHost(this.handleLinkEvent);
-      if (operation !== this.operationId || this.root.classList.contains('hidden')) {
+      const result = await this.factory.createHost((event) => {
+        if (linkEpoch === this.linkEpoch) this.handleLinkEvent(event);
+      });
+      if (operation !== this.operationId || linkEpoch !== this.linkEpoch || this.root.classList.contains('hidden')) {
         result.link.close();
         return;
       }
@@ -221,13 +229,16 @@ export class LanConnectionTestPanel {
 
   private async createGuest(): Promise<void> {
     const operation = ++this.operationId;
+    const linkEpoch = this.linkEpoch;
     this.busy = true;
     this.statusKey = 'lanTest.status.creatingAnswer';
     this.statusKind = 'info';
     this.render();
     try {
-      const result = await this.factory.createGuest(this.remoteOffer, this.handleLinkEvent);
-      if (operation !== this.operationId || this.root.classList.contains('hidden')) {
+      const result = await this.factory.createGuest(this.remoteOffer, (event) => {
+        if (linkEpoch === this.linkEpoch) this.handleLinkEvent(event);
+      });
+      if (operation !== this.operationId || linkEpoch !== this.linkEpoch || this.root.classList.contains('hidden')) {
         result.link.close();
         return;
       }
@@ -250,6 +261,9 @@ export class LanConnectionTestPanel {
     if (!link) return;
     const operation = ++this.operationId;
     this.busy = true;
+    this.statusKey = 'lanTest.status.negotiating';
+    this.statusKind = 'info';
+    this.render();
     try {
       await link.acceptAnswer(this.remoteAnswer);
       if (operation === this.operationId) {
@@ -267,16 +281,20 @@ export class LanConnectionTestPanel {
   }
 
   private async copySignal(): Promise<void> {
+    const linkEpoch = this.linkEpoch;
+    const signal = this.localSignal;
+    let copied = false;
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard-unavailable');
-      await navigator.clipboard.writeText(this.localSignal);
-      this.statusKey = 'lanTest.copySuccess';
-      this.statusKind = 'good';
+      await navigator.clipboard.writeText(signal);
+      copied = true;
     } catch {
-      this.statusKey = 'lanTest.copyFailed';
-      this.statusKind = 'error';
+      copied = false;
     }
-    this.render();
+    if (linkEpoch !== this.linkEpoch) return;
+    this.statusKey = copied ? 'lanTest.copySuccess' : 'lanTest.copyFailed';
+    this.statusKind = copied ? 'good' : 'error';
+    if (!this.root.classList.contains('hidden')) this.render();
   }
 
   private sendProbe(): void {

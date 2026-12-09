@@ -185,10 +185,11 @@ game state or start a multiplayer match.
 
 #### Feasibility results — 2026-12-09
 
-- The pre-networking `npm run verify` passed all 23 existing steps. After adding the diagnostic,
-  `npm run verify` passed all 24 steps, including the new signaling/frame probe. Determinism produced
-  the same hash twice (`87c865124623331f`) and a different hash for another seed
-  (`ce97b61b338b3a0d`); the mid-battle fresh-process resume probe passed.
+- The pre-networking `npm run verify` passed all 23 existing steps. With the diagnostic, the latest
+  `npm run verify` passed all 24 steps, including 16 signaling/frame and UI-lifecycle checks. Determinism
+  produced the same hash twice (`87c865124623331f`) and a different hash for another seed
+  (`ce97b61b338b3a0d`); the mid-battle fresh-process resume probe passed. Scene smoke now shuts down
+  cleanly without the esbuild deadlock trace previously emitted by its forced process exit.
 - The main menu now exposes a manual LAN connection diagnostic. It gathers complete offer/answer SDP
   locally with `iceServers: []`, verifies a versioned host/guest DataChannel handshake, and exchanges test
   pings. It is deliberately diagnostic-only: no game state, commands or simulation authority are sent.

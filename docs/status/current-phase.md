@@ -128,10 +128,13 @@ only.
 
 Phase 4.0 remains underway. Existing determinism and fresh-process save/resume checks pass. The new
 main-menu LAN diagnostic exchanges versioned manual offer/answer data, validates a direct reliable
-DataChannel handshake and sends test pings; it does not start a match or send game state. The new
-`npm run multiplayerprobe` passes 13 signaling/frame checks, and the full `npm run verify` passed all 24
-steps after this addition. Multi-peer game state, commands, fog filtering and lobby flow are still future
-work.
+DataChannel handshake and sends test pings; it does not start a match or send game state. The
+`npm run multiplayerprobe` now passes 16 signaling/frame and UI-lifecycle checks, including stale
+setup-result cancellation and preventing duplicate answer application. During verification, scene smoke's
+explicit `process.exit()` interrupted esbuild teardown and printed a fatal Go deadlock despite passing its
+assertions; the smoke runners now set `process.exitCode` after cleanup, and the trace is gone. The latest
+full `npm run verify` passed all 24 steps cleanly. Multi-peer game state, commands, fog filtering and lobby
+flow are still future work.
 
 The browser gate is still pending: this sandbox has no Chrome/Edge executable, and the temporary Chromium
 could not start because OS libraries are missing. The temporary Arena probe was stopped and removed; the

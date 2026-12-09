@@ -145,4 +145,4 @@ void root;
 clearTimeout(watchdog);
 await server.close().catch(() => undefined);
 console.log(failures === 0 ? 'PASS: scene smoke' : `FAIL: ${failures} check(s) failed`);
-process.exit(failures === 0 ? 0 : 1);
+process.exitCode = failures === 0 ? 0 : 1;

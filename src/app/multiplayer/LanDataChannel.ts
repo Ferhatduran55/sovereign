@@ -71,8 +71,10 @@ export class LanDataChannel implements LanTestLink {
     if (!parsed.ok) throw new LanLinkError('invalid-offer');
     const offer = parsed.value;
     const link = new LanDataChannel(new RTCPeerConnection({ iceServers: [] }), 'guest', offer.sessionId, onEvent);
+    let remoteOfferApplied = false;
     try {
       await link.pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
+      remoteOfferApplied = true;
       const answer = await link.pc.createAnswer();
       await link.pc.setLocalDescription(answer);
       await waitForIceGathering(link.pc);
@@ -82,7 +84,7 @@ export class LanDataChannel implements LanTestLink {
       return { link, signal: encodeLanSignal(signal) };
     } catch (error) {
       link.close();
-      throw normalizeSetupError(error, 'invalid-offer');
+      throw normalizeSetupError(error, remoteOfferApplied ? 'invalid-answer' : 'invalid-offer');
     }
   }
 
