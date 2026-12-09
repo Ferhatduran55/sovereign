@@ -1,156 +1,157 @@
-# 0020 — Vergi kervanla gelir, korp bir formasyondur, yolu oyuncu çizer
+# 0020 — Tax arrives by caravan, a corps is a formation, the player draws the road
 
-Tarih: 2026-12-09 · Kapsam: `src/engine/sim/TaxSystem.ts` (yeni), `EconomySystem.ts`,
+Date: 2026-12-09 · Scope: `src/engine/sim/TaxSystem.ts` (new), `EconomySystem.ts`,
 `CourierSystem.ts`, `advance.ts`, `src/engine/combat/ArmyManager.ts`, `CombatResolver.ts`,
 `SettlementSystem.ts`, `VassalGovernance.ts`, `src/shared/types/*`, `src/shared/save/migrate.ts`,
-`src/ui/HudOverlay.ts`, `InfoBoxPanel.ts`, `scripts/treasuryprobe.ts` (yeni),
-`scripts/corpsprobe.ts` (yeni), `scripts/siegeholdprobe.ts`, `scripts/migrateprobe.ts`,
+`src/ui/HudOverlay.ts`, `InfoBoxPanel.ts`, `scripts/treasuryprobe.ts` (new),
+`scripts/corpsprobe.ts` (new), `scripts/siegeholdprobe.ts`, `scripts/migrateprobe.ts`,
 `scripts/verify.sh`
 
-## Talep
+## Request
 
-> "Para vergi ve herhangi bir şey ulak gittikten sonra anında oluyor; vergilerin vade kervanlar ile
-> başkente belirli aralıklarla ... ya da istendiğinde başkente, eğer başkent mümkün değilse krala
-> gitmeli."
+> "Money, tax and anything else happens instantly after a courier goes; taxes should arrive by caravan to
+> the capital at set intervals ... or on demand to the capital, and if the capital is not possible, to the
+> king."
 >
-> "Korpu ve yol yapma mantığı düz hesap ve kendi istediğimiz yerlerden yol ve köprü yaptiramiyoruz.
-> Kendi yol ve köprümüzü eyaletteki istediğimiz yere yapabilmeliyiz."
+> "The logic for corps and road building is flat and we cannot build roads and bridges where we want.
+> We should be able to build our own road and bridge anywhere we want in the province."
 >
-> "Her bölgeye Divan kur diye birşey var ancak hiçbir işe yaramıyor. Boş olan bir araziye ... bir köy,
-> kale, şehir yerleşimi yoksa bir anlamı olmuyor."
+> "There is something called 'establish Divan' for every region but it does nothing. On empty land where
+> there is no village, castle or city settlement, it has no meaning."
 
-Üç şikâyet, tek teşhis: motorda **işi yapıyormuş gibi görünen ama yapmayan** bir katman vardı.
+Three complaints, one diagnosis: the engine had a layer that **looked like it did the work and did not**.
 
-## Bu bir denge değişikliği mi?
+## Is this a balance change?
 
-**Evet, bilerek.** Ekonomiye gecikme girdi: vergi artık assessment anında hazineye girmiyor.
+**Yes, deliberately.** A delay entered the economy: tax no longer reaches the treasury at assessment.
 
 ```
 seed=123456 years=5  run1=8e048d81fa2dd252  run2=8e048d81fa2dd252  other=2b126e405c8b867b
 ```
 
-Hash `e9dc750842175f85` → `8e048d81fa2dd252` **değişti**. Bu bir regresyon değil, değişikliğin
-kendisi: eski hash "vergi anında gelir" dünyasına aitti. `PASS: deterministic across runs, and
-seed-sensitive` — iki koşu aynı, farklı seed farklı.
+The hash **changed** from `e9dc750842175f85` to `8e048d81fa2dd252`. This is not a regression, it is the
+change itself: the old hash belonged to a world where "tax arrives instantly". `PASS: deterministic
+across runs, and seed-sensitive` — two runs agree, a different seed differs.
 
-## Ölçüm
+## Measurement
 
-`bench` aracı, 30 yıl / seed 123456 / normal / 5 rakip:
+The `bench` tool, 30 years / seed 123456 / normal / 5 rivals:
 
-| KPI | Değer | Not |
+| KPI | Value | Note |
 |---|---|---|
-| `siegeStart` | 474 | kuşatmalar başlıyor; sonuç KPI'ları simcheck metninden okunamadı (bilinen sınır) |
-| `worldGold` | 558.148 | para artık boru hattından geçiyor, anında değil |
+| `siegeStart` | 474 | sieges do start; the outcome KPIs could not be read from the simcheck text (a known limit) |
+| `worldGold` | 558,148 | money now goes through a pipeline, not instantly |
 | `occupiedProvinces` | 30 | |
-| `besiegedProvinces` | 0 | son tick'te kuşatma yok — `siegeholdprobe` senaryosunun neden kırılgan olduğunu bu sayı açıklıyor |
-| `avgProsperity` | 38,6 | |
-| `avgUnrest` | 21,2 | |
+| `besiegedProvinces` | 0 | no siege on the last tick — this number explains why the `siegeholdprobe` scenario was fragile |
+| `avgProsperity` | 38.6 | |
+| `avgUnrest` | 21.2 | |
 | `idleArmies` | 82 / 99 | |
 
-5 KPI `—`: bench, simcheck çıktısını ayrıştırıyor ve o metin değişmiş. Bu işin kapsamı değil ama
-kaydedildi — "ölçtüm" iddiası denetlenebilir olsun diye.
+5 KPIs show `—`: bench parses the simcheck output and that text has changed. Out of scope for this work,
+but recorded anyway — so the claim "I measured it" stays auditable.
 
-## Teşhis — üçü de aynı hataydı
+## Diagnosis — all three were the same bug
 
-| Şikâyet | Kodda ne vardı | Neden işe yaramıyordu |
+| Complaint | What the code had | Why it did nothing |
 |---|---|---|
-| Vergi anında | `EconomySystem.ts:51` `realm.gold += gold` | Haritadaki kervan dekorasyondu; para yola çıkmadan harcanmıştı |
-| Korp düz hesap | `ArmyManager.assignCorps` `order: emptyOrder()` | `corps.order` **hiç okunmuyordu**; gruplamak defter tutmaktı |
-| Yol düz hesap | `constructRoad(fromId, toId)` | Sadece eyalet merkezleri arası, sabit 60 altın |
-| Divan işe yaramaz | `establishDivan` `return false` | `city\|castle` yoksa **sessizce** false; UI da butonu gizliyordu |
+| Tax is instant | `EconomySystem.ts:51` `realm.gold += gold` | The caravan on the map was decoration; the money had been spent before the wagon left |
+| Corps are flat | `ArmyManager.assignCorps` `order: emptyOrder()` | `corps.order` was **never read**; grouping was bookkeeping |
+| Roads are flat | `constructRoad(fromId, toId)` | Only between province centres, a flat 60 gold |
+| Divan does nothing | `establishDivan` `return false` | **silently** false without `city\|castle`; and the UI hid the button too |
 
-## 1. Vergi kervanla gelir
+## 1. Tax arrives by caravan
 
-Akış: **assessment** (`province.heldTax`) → **yükleme** (`courier.gold`) → **varış**
+Flow: **assessment** (`province.heldTax`) → **loading** (`courier.gold`) → **arrival**
 (`arriveTax` → `deliverTax` → `realm.gold`).
 
-- `collectTax` artık yalnızca `heldTax`'e yazar. Hazinenin büyüdüğü **tek** yer `deliverTax`.
-- Rota kuralı, kullanıcının söylediği sırayla: **başkent** → **hükümdarın eyaleti** →
-  **en yakın kontrollü eyalet** → **hiçbiri** (vergi bekler). Kuşatma altındaki başkent atlanır —
-  kervan kuşatma hattına sürülmez.
-- Otomatik kervan `taxCaravanIntervalDays` (90) aralığında. Oyuncu **şimdi gönder** diyebilir:
-  ekspres sefer hız kazandırır, **teslimat kazandırmaz**; ücreti hazineden alınır.
-- Kaybedilen kervan zaten ganimeti yağmacıya veriyordu — artık bu gerçek para.
-- `realm.income` **kazanç oranı** oldu, hazine deltası değil: kervan yoldayken delta iyi bir ayda
-  bile negatif okurdu ve HUD'da anlamsız görünürdü.
+- `collectTax` now writes only to `heldTax`. The **one** place the treasury grows is `deliverTax`.
+- Route rule, in the order the user stated it: **capital** → **the ruler's province** →
+  **the nearest controlled province** → **none** (the tax waits). A besieged capital is skipped — a
+  caravan is not driven into siege lines.
+- The automatic caravan runs every `taxCaravanIntervalDays` (90). The player can say **send now**: the
+  express run buys speed, **not delivery**; the fee is taken from the treasury.
+- A lost caravan already handed its cargo to the raider — that is now real money.
+- `realm.income` became the **earning rate**, not the treasury delta: with wagons on the road the delta
+  would read negative even in a good month, which would look senseless in the HUD.
 
-**Probe (`treasuryprobe`, 24 kontrol):** assessment hazineyi büyütmüyor · eyalet tam olarak
-assessment kadar tutuyor · gönderimde hazine değişmiyor · varışta hazine tam kargo kadar artıyor ·
-yok edilen kervan hazineye hiçbir şey eklemiyor · kuşatma altındaki başkent atlanıyor · eşiğin
-altındaki yük kaybolmuyor · hiçbir eyalet negatif vergi tutmuyor.
+**Probe (`treasuryprobe`, 24 checks):** assessment does not grow the treasury · a province holds exactly
+the assessed amount · the treasury does not change on dispatch · on arrival the treasury grows by exactly
+the cargo · a destroyed caravan adds nothing to the treasury · a besieged capital is skipped · a load
+below the threshold is not lost · no province holds negative tax.
 
-## 2. Korp bir formasyondur
+## 2. A corps is a formation
 
-Lider formasyon emrini uygular; üyeler **lidere** gider (`maxLag` içinde tutulur, `dropLag` geçilirse
-kopar). Kopma şart: bir yorgun birlik korpu sonsuza kadar kilitleyemez.
+The leader executes the formation order; members go **to the leader** (held within `maxLag`, detached once
+`dropLag` is exceeded). Detaching matters: one exhausted unit must not be able to lock a corps for ever.
 
-**Denenmiş ve vazgeçilmiş yol:** emri *her üyeye* yaymak. Bu, liderden uzaktaki bir üyeye de
-`besiege` emri veriyordu ve `besiegingArmies` bu emri "kuşatmada" saydığı için, kuşatmacılar ölüyken
-bile kuşatma açık kalıyordu. `siegeholdprobe` yakaladı (2 kontrol kırmızı). Doğru tasarım: emir
-liderin, üyeler lideri takip eder.
+**Tried and abandoned:** spreading the order to *every* member. That gave a distant member a `besiege`
+order as well, and because `besiegingArmies` counted that order as "besieging", the siege stayed open even
+with the besiegers dead. `siegeholdprobe` caught it (2 checks red). The correct design: the order belongs
+to the leader, members follow the leader.
 
-**Probe (`corpsprobe`):** emir korp kaydına yazılıyor · üye emri **miras almıyor** · lider emri
-taşıyor · geride kalan üye boşluğu kapatmak için yol planlıyor · `dropLag` ötesindeki üye koparılıyor
-ama korp yaşıyor.
+**Probe (`corpsprobe`):** the order is written to the corps record · a member does **not** inherit the
+order · the leader carries the order · a lagging member plans a route to close the gap · a member beyond
+`dropLag` is detached but the corps survives.
 
-## 3. Yol ve köprü oyuncunun çizdiği yerden
+## 3. Roads and bridges where the player draws them
 
-`constructRoad` iki biçim kabul ediyor:
+`constructRoad` accepts two forms:
 
-- `(fromId, toId)` — mevcut kısayol, eyalet merkezleri arası (UI buna bağlı, korundu)
-- `(from: Vec2, to: Vec2)` — oyuncunun seçtiği iki nokta, `buildRoadAt` komutuyla
+- `(fromId, toId)` — the existing shortcut between province centres (the UI depends on it; preserved)
+- `(from: Vec2, to: Vec2)` — two points the player picked, via the `buildRoadAt` command
 
-Fiyat düz 60 değil: **uzunluk × altındaki arazi**. Kısa bir dağ yolu, uzun bir ova yolundan pahalı
-olabilir. Köprü zaten nokta kabul ediyordu ve nehir gücünü o noktada ölçüyordu.
+The price is not a flat 60: **length × the terrain under it**. A short mountain road can cost more than a
+long one across the plain. Bridges already accepted a point and measured river strength there.
 
-**Probe:** fiyat pozitif · uzun yol kısa yoldan pahalı · yol oyuncunun verdiği noktada başlıyor ve
-bitiyor · eyalet merkezinde başlamıyor (eski düz davranış değil) · hazine tam hesaplanan fiyatı
-ödüyor · eyalet-çifti kısayolu hâlâ çalışıyor.
+**Probe:** the price is positive · a long road costs more than a short one · the road starts and ends at
+the points the player gave · it does not start at the province centre (not the old flat behaviour) · the
+treasury pays exactly the computed price · the province-pair shortcut still works.
 
-## 4. Boş arazide Divan
+## 4. Divan on empty land
 
-`establishDivan` artık `none|village` arazide de çalışıyor ve **yerleşim hazırlıyor**: nüfus ve
-refah birikir, dolduğunda eyalet **köy** olur. Aynı arazi şartı (kuru, verimli, sığ su yok) ve aynı
-`settlementChanges` yolu kullanılıyor, yani renderer olayı görüyor. Süre ~12 ay — bölgeyi savunmayı
-gerektiren bir plan, bir merak değil.
+`establishDivan` now works on `none|village` land too and **prepares a settlement**: population and
+prosperity accumulate, and when full the province becomes a **village**. The same terrain condition (dry,
+fertile, no shallow water) and the same `settlementChanges` path are used, so the renderer sees the event.
+It takes ~12 months — a plan that requires defending the site, not a curiosity.
 
-UI'deki asıl hata da buydu: buton `city|castle` bloğunun içindeydi, yani en çok işe yarayacağı yerde
-**gizliydi**. Artık her sahiplenilmiş eyalette var; boş arazide metni "Divan Kur: Köy Kur", ve
-kurulum yüzdesi motordan geliyor (`divan.founding`).
+The real UI bug was this too: the button sat inside the `city|castle` block, i.e. it was **hidden** exactly
+where it would be most useful. It is now present on every owned province; on empty land the text is
+"Pitch Divan: Found Village", and the founding percentage comes from the engine (`divan.founding`).
 
-**Probe:** boş arazide Divan kuruluyor · ilerleme sıfırdan başlıyor · köy gerçekten kuruluyor ·
-kurulum tamamlanınca ilerleme temizleniyor · renderer olayı düşüyor · köyün adı ve nüfusu var ·
-makul sürede (≤ 24 ay).
+**Probe:** a Divan can be pitched on empty land · progress starts at zero · the village is actually
+founded · progress is cleared once founded · the renderer event is emitted · the village has a name and a
+population · it happens in a reasonable time (≤ 24 months).
 
-## Yan düzeltmeler
+## Side fixes
 
-- **Save v8.** v7 kaydında `heldTax` yok; ilk assessment'te `undefined` okunup vergi kaybolurdu.
-  Migration eksik alanı sıfırlıyor, **var olan havuzu koruyor** (oyuncunun parası) — probe ikisini de kanıtlıyor.
-- **HUD.** Altın kolonunda "yolda X" görünüyor. Bu olmadan oyuncu sağlıklı bir oran ile donmuş bir
-  hazineyi yan yana görüp sebebini öğrenemiyordu.
-- **`siegeholdprobe` senaryosu.** Senaryo `world.sieges[0]`'ı koşu sonunda alıyordu; dünya son tick'te
-  barıştaysa test **konu yokluğundan** iki kırmızı veriyordu. Artık kuşatma koşu sırasında yakalanıyor
-  ve gerekirse sahne yeniden kuruluyor — yani test gerçekten bir şey ölçüyor.
+- **Save v8.** A v7 save has no `heldTax`; the first assessment would read `undefined` and the tax would be
+  lost. The migration zeroes the missing field and **preserves an existing pool** (the player's money) —
+  the probe proves both.
+- **HUD.** The gold column shows "X in transit". Without it the player saw a healthy rate beside a frozen
+  treasury with no way to learn why.
+- **The `siegeholdprobe` scenario.** The scenario took `world.sieges[0]` at the end of the run; if the world
+  was at peace on the last tick the test gave two reds for the **absence of a subject**. It now captures a
+  siege during the run and rebuilds the scene if needed — so the test actually measures something.
 
-## Kapılar
+## Gates
 
-| Kanal | Komut | Sonuç |
+| Channel | Command | Result |
 |---|---|---|
-| Tip | `npx tsc --noEmit` | temiz |
-| Mimari | `npm run arch` | PASS |
-| Vergi | `scripts/treasuryprobe.ts` | 24/24 |
-| Korp/yol/Divan | `scripts/corpsprobe.ts` | 29/29 |
-| Kuşatma canlılığı | `scripts/siegeholdprobe.ts` | 8/8 |
-| Göç | `scripts/migrateprobe.ts` | 15/15 |
-| Determinizm | `npm run determinism` | `8e048d81fa2dd252` (bilerek değişti) |
-| Tam kapı | `npm run verify` | PASS |
+| Types | `npx tsc --noEmit` | clean |
+| Architecture | `npm run arch` | PASS |
+| Tax | `scripts/treasuryprobe.ts` | 24/24 |
+| Corps/roads/Divan | `scripts/corpsprobe.ts` | 29/29 |
+| Siege liveness | `scripts/siegeholdprobe.ts` | 8/8 |
+| Migration | `scripts/migrateprobe.ts` | 15/15 |
+| Determinism | `npm run determinism` | `8e048d81fa2dd252` (changed deliberately) |
+| Full gate | `npm run verify` | PASS |
 
-## Bilinen sınırlar
+## Known limits
 
-- **Ekspres kervan ücreti sabit oran (%5).** `taxCaravanExpediteMul` hızı ölçekliyor ama ücret
-  ayrı bir sabit değil; istenirse `ECONOMY_BALANCE`'a taşınmalı.
-- **Korp kopan üye geri katılmıyor.** `dropLag` ötesindeki üye ayrılıyor ve kendiliğinden dönmüyor;
-  oyuncu yeniden gruplayabilir. Otomatik katılma, kilitleme riskini geri getirirdi.
-- **Yol fiyatı örneklemedir**, integral değil: 16 birimde bir örnekleniyor. Çok kıvrımlı bir vadide
-  fiyat birkaç altın sapabilir.
-- **Divan kurulumu tek köy** üretiyor; kasaba/kale büyümesi bu işin kapsamı dışında.
+- **The express caravan fee is a fixed rate (5%).** `taxCaravanExpediteMul` scales the speed, but the fee
+  is not a separate constant; if wanted it should move into `ECONOMY_BALANCE`.
+- **A detached corps member does not rejoin on its own.** A member beyond `dropLag` leaves and does not
+  come back by itself; the player can regroup. Automatic rejoining would bring the lock-up risk back.
+- **The road price is sampled**, not integrated: one sample every 16 units. In a very winding valley the
+  price can be off by a few gold.
+- **Divan founding produces a single village**; growing to a town/castle is outside the scope of this work.
