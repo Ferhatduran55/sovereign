@@ -179,6 +179,21 @@ Plan ve gerekçe: [`docs/plans/0003-i18n-values-from-engine.md`](docs/plans/0003
 
 Detay: [`.agents/skills/data-driven-assets/skill.json`](.agents/skills/data-driven-assets/skill.json) + `npm run i18nprobe`.
 
+### 7.2 Bir kaynak iki yerde iş yapmaz
+
+Vergi, korp ve yol için tekrar eden hata: **işi yapıyormuş gibi görünen ama yapmayan** katman.
+
+- **Para tek kapıdan girer.** `realm.gold`'a yazan tek bir yol vardır; vergi için bu `deliverTax`'tir.
+  `collectTax` yalnızca `province.heldTax` doldurur. Yeni bir gelir türü eklerken "anında mı, taşınarak
+  mı?" sorusunun cevabı kodda görünmeli, yorumda değil.
+- **Bir emir bir kez yazılır.** `corps.order` yazılıp okunmuyorsa ya emri tüket ya alanı kaldır. Korp'ta
+  emir **lidere** yazılır; üyeler emri miras almaz, lideri takip eder (miras alınca uzaktaki üye
+  kuşatmayı ayakta tutuyordu).
+- **Fiyat girdiye bağlıysa formülü de olmalı.** Düz sabit fiyat, oyuncunun seçimini fiyata yansıtmıyor
+  demektir. `roadCostFor` uzunluk × arazi ölçer.
+- **UI kapıyı kopyalamaz.** Motor bir eylemi kabul ediyorsa UI onu gizlemez; ikisi ayrışırsa buton
+  "hiçbir işe yaramıyor" görünür (Divan'ın boş arazide olması buydu).
+
 ---
 
 ## 8. Commit / PR disiplini

@@ -210,3 +210,34 @@ denir ve kurulum **ne yapacağını** söyler.
   eşiği; kopan üye `corps` alanını kaybeder ve tek başına devam eder (kilitlenme yok).
 - **Save uyumu.** `heldTax`, `corps.order`, serbest yol verisi eski kayıtlarda yok. Varsayılan 0 /
   boş; migration'da türetilir.
+
+---
+
+## Uygulama notu — ne oldu, plandan nerede ayrıldı
+
+Plan 7 commit'lik bir sıra öngörüyordu; dördü tek mantıksal bütün olarak **tek commit** hâlinde
+(`50504d2`) indi. Gerekçe: `collectTax`'in imzası ve `heldTax` alanı vergi, korp ve yol işlerinin
+hepsinde aynı anda tsc kırdığı için ayrık commit'ler derlenmeyen ara durumlar bırakacaktı. Kalan
+plan maddeleri ayrı bir "docs" commit'inde (bu dosya + benchmark 0020 + AGENTS §7.2).
+
+**Plandan sapan üç karar:**
+
+1. **Korp emri üyelere yayılmıyor.** Plan "tek emirle birlikte hareket" diyordu; ilk uygulama emri
+   her üyeye yazdı. Bu, liderden uzaktaki bir üyeye de `besiege` emri verdi ve `besiegingArmies` o
+   emri kuşatma saydığı için **kuşatmacılar ölüyken kuşatma açık kaldı** — `siegeholdprobe` iki
+   kontrolle yakaladı. Doğru model: emir **liderde**, üyeler lidere gider. İkinci deneme bu.
+2. **`realm.income` yeniden tanımlandı.** Plan bunu öngörmemişti ama kervan yoldayken hazine deltası
+   iyi bir ayda bile negatif okunuyordu. `income` artık **kazanç oranı** (assessment − upkeep), hazine
+   deltası değil.
+3. **AI de gecikmeyi yaşıyor.** Plandaki "AI kervansız tahsil eder" basitleştirmesi **uygulanmadı**:
+   aynı `deliverTax` kapısından geçiyor. Ayrı bir yol, AI'yı oyuncudan farklı kurallarla oynatır ve
+   bakımı ikiye katlardı. `bench` 30 yılı temiz geçti (558k altın, 30 işgal, %38,6 refah).
+
+**Planda olmayan iki bulgu** (kapsam dışı değil, aynı hatanın devamı):
+
+- **`siegeholdprobe` senaryosu ölçmüyordu.** Koşu sonunda `world.sieges[0]` alıyordu; dünya son
+  tick'te barıştaysa (bu tohumda öyle: `besiegedProvinces 0`) test *konu yokluğundan* kırmızı
+  veriyordu. Kuşatma artık koşu sırasında yakalanıyor, gerekirse sahne yeniden kuruluyor.
+- **UI kapısı motoru kopyalıyordu.** `establishDivan` boş arazide `false` dönüyordu **ve** buton
+  `city|castle` bloğunda gizliydi. İkisi ayrı ayrı "hiçbir işe yaramıyor" hissini üretiyordu. Kural
+  AGENTS §7.2'ye yazıldı: kabul edilen eylemi UI gizlemez.

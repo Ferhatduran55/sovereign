@@ -51,11 +51,20 @@ let rebelStarts = 0;
 let allStarts = 0;
 let siegesSeen = 0;
 let lastEvent = -1;
+/**
+ * A siege to run the explicit wipe scenario on, captured while it is live.
+ *
+ * The scenario used to take `world.sieges[0]` at the end of the run, which silently stopped testing
+ * anything the moment the world happened to be peaceable at the final tick — the `else` branch then
+ * reported two failures for the absence of a subject, not for a bug.
+ */
+let scenarioProvince = -1;
 
 for (let t = 0; t < years * 3600; t++) {
   advanceTick(ctx);
   const w = ctx.world;
   siegesSeen = Math.max(siegesSeen, w.sieges.length);
+  if (scenarioProvince < 0 && w.sieges.length > 0) scenarioProvince = w.sieges[0]!.province;
   for (const s of w.sieges) {
     const g = ctx.geo.provinces[s.province]!;
     const claimants = w.armies.filter((a) => a.siege === s.id || (a.order.kind === 'besiege' && a.order.province === s.province));
@@ -98,20 +107,36 @@ check('sieges actually happen in a 12-year run', siegesSeen > 0);
 // --- explicit scenario: besiegers removed by hand (relief army wipes them) --------------------
 {
   const w = ctx.world;
-  const before = w.sieges.length;
-  const target = w.sieges[0];
+  // Recreate the siege rather than trusting the world to still be at war on the last tick: put a
+  // live siege on the province that was besieged during the run, with a besieger standing on it.
+  const prov = w.provinces[scenarioProvince];
+  let target = w.sieges.find((s) => s.province === scenarioProvince);
+  if (!target && prov) {
+    const attacker = w.realms.find((r) => r.alive && r.id !== prov.owner && r.id !== prov.controller)?.id ?? -1;
+    const guard = w.armies.find((a) => a.owner === attacker) ?? w.armies[0];
+    if (guard && attacker >= 0) {
+      const gg = ctx.geo.provinces[prov.id]!;
+      guard.x = gg.x;
+      guard.z = gg.z;
+      guard.siege = newId(w);
+      guard.order = { kind: 'besiege', province: prov.id, entity: -1, ax: gg.x, az: gg.z };
+      const s = { id: guard.siege, province: prov.id, attacker, progress: 20, graceUntil: -1, armyIds: [guard.id], startTick: w.tick } as (typeof w.sieges)[number];
+      w.sieges.push(s);
+      prov.siegeId = s.id;
+      target = s;
+    }
+  }
   if (target) {
     // simulate the relief army: every besieger dies where it stands
+    const tprov = w.provinces[target.province]!;
     for (const a of [...w.armies]) if (a.siege === target.id) w.armies = w.armies.filter((x) => x.id !== a.id);
-    const prov = w.provinces[target.province]!;
     for (let i = 0; i < 30; i++) advanceTick(ctx);
-    check('a siege whose besiegers are wiped is cleared within 3 days', !w.sieges.some((s) => s.id === target.id));
-    check('the province stops being under siege', prov.siegeId < 0);
+    check('a siege whose besiegers are wiped is cleared within 3 days', !w.sieges.some((s) => s.id === target!.id));
+    check('the province stops being under siege', tprov.siegeId < 0);
   } else {
     check('a siege whose besiegers are wiped is cleared within 3 days', false);
     check('the province stops being under siege', false);
   }
-  void before;
   void newId;
 }
 
