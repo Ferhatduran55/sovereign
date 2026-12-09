@@ -1,137 +1,134 @@
-# 0003 — Metin ile sayı ayrılsın: i18n'de gömülü değer kalmayacak
+# 0003 — Separate text from numbers: no embedded values in i18n
 
-Tarih: 2026-12-09 · Durum: **uygulandı** · Kapsam: `src/shared/i18n/*`, `src/data/*`, `src/engine/**`,
+Date: 2026-12-09 · Status: **implemented** · Scope: `src/shared/i18n/*`, `src/data/*`, `src/engine/**`,
 `src/ui/*`, `scripts/architecture-check.sh`
 
-## Şikâyet
+## Complaint
 
-> "İ18n içinde ön tanımlı fiyatlar vs olmamalı, bunlara konfige ve motora bağlı olmalı. Dinamik
-> olarak değişen fiyatlar olabilmeli bununla bağlantılı olarak i18n içindeki değerlerin param kabul
-> etmesi gerek. Yani ön tanımlı bir sayı vs olmamalı."
+> "There must not be predefined prices etc. inside i18n, they must depend on the config and the engine.
+> Prices must be able to change dynamically, and in connection with that the values in i18n must accept
+> params. In other words there must be no predefined number etc."
 
-Doğru teşhis. Bugün i18n dosyalarında **26 anahtarın değerinde sayı** var. Bunların bir kısmı zararsız
-metin ("1-5 hız"), bir kısmı ise oyunun gerçek sayılarının **ikinci bir kopyası**:
+Correct diagnosis. Today **26 keys** in the i18n files have a number in their value. Some of them are harmless
+text ("speed 1-5"), but some are a **second copy** of the game's real numbers:
 
 ```
-'settlement.buildRoad': 'Build road (60💰)'      ← motor: ROAD_COST = 60
-'info.appoint':         'Appoint bailiff (50)'   ← motor: r.gold < 50
-'edict.drill.pro':      '+12% army morale bonus' ← veri: moraleBonus: 0.12
-'doctrine.forcedMarch.pro': '+40% speed for six days' ← motor: days(6) ve ×1.4
+'settlement.buildRoad': 'Build road (60💰)'      ← engine: ROAD_COST = 60
+'info.appoint':         'Appoint bailiff (50)'   ← engine: r.gold < 50
+'edict.drill.pro':      '+12% army morale bonus' ← data: moraleBonus: 0.12
+'doctrine.forcedMarch.pro': '+40% speed for six days' ← engine: days(6) and ×1.4
 ```
 
-Bu dört satırın hepsi **sayının ikinci kopyası**. İlk üçü doğru ama bağsız; dördüncüsü de doğru
-çıktı (`days(6)`, `×1.4`) — ama bunu doğrulamak için motorda üç ayrı `days()` çağrısını okumak
-gerekti. Bağ olmadığı sürece doğru olmaları şanstır.
+All four of these lines are **a second copy of a number**. The first three are correct but unbound; the fourth
+also turned out correct (`days(6)`, `×1.4`) — but verifying it meant reading three separate `days()` calls in
+the engine. As long as there is no binding, being correct is luck.
 
-## Kök neden
+## Root cause
 
-`t(key, params)` altyapısı zaten var ve 57 anahtar `{name}` gibi parametre kullanıyor. Sorun altyapı
-değil, **kullanım**: fiyat metne gömülmüş, motor değeri ayrı yerde duruyor, ikisini bağlayan bir şey
-yok. Bir sayı değiştiğinde diğerini güncelleyecek hiçbir mekanizma (ve hiçbir kapı) yok.
+The `t(key, params)` infrastructure already exists and 57 keys use parameters such as `{name}`. The problem is
+not the infrastructure but **the usage**: the price is embedded in the text, the engine value lives elsewhere,
+and nothing connects the two. There is no mechanism (and no gate) that updates one when the other changes.
 
-## Karar
+## Decision
 
-Üç kural:
+Three rules:
 
-1. **Bir oyun sayısı i18n'de yaşamaz.** Fiyat, süre, çarpan, eşik — hepsi `src/data/` (varlık tanımı)
-   veya `src/engine/content/balance/` (denge sabiti) içinde tanımlanır.
-2. **Metin parametre alır.** `'settlement.buildRoad': 'Build road ({cost})'` + `t('…', { cost: ROAD_COST })`.
-3. **Bağlama tek yerde yapılır.** UI, `t()` çağrısında değeri kendisi geçirmez; `src/ui/i18n-bindings.ts`
-   içindeki **manifest** hangi anahtarın hangi kaynaktan beslendiğini söyler. Tek çağrı:
-   `bound('settlement.buildRoad')`.
+1. **A game number does not live in i18n.** Price, duration, multiplier, threshold — all defined in `src/data/`
+   (entity definition) or `src/engine/content/balance/` (balance constant).
+2. **Text takes parameters.** `'settlement.buildRoad': 'Build road ({cost})'` + `t('…', { cost: ROAD_COST })`.
+3. **Binding happens in one place.** The UI does not pass the value itself in the `t()` call; the **manifest**
+   in `src/ui/i18n-bindings.ts` says which key is fed from which source. One call: `bound('settlement.buildRoad')`.
 
-   Gerekçe: UI'ın 11 dosyasında dağınık `{ cost: X }` çağrıları, bir sonraki sayı değişikliğinde yine
-   yarısı unutulmuş bir tablo olur. Manifest, "hangi metin hangi sayıya bağlı" sorusunun
-   **tek cevabı**dır ve lint'lenebilir.
+   Rationale: scattered `{ cost: X }` calls across the UI's 11 files would, on the next number change, again
+   become a table half of which was forgotten. The manifest is the **single answer** to "which text is bound
+   to which number", and it can be linted.
 
-## Sınıflandırma (26 anahtar)
+## Classification (26 keys)
 
-| Sınıf | Anahtar | Yapılan |
+| Class | Key | Action |
 |---|---|---|
-| **A — oyun değeri** | `settlement.{buildRoad,buildBridge,migrateBtn}`, `info.appoint`, `task.governor`, `court.noBailiffs`, `action.gift`, `edict.{levy,drill,granary,tariffs,minting,amnesty}.{pro,con}`, `doctrine.{shieldWall,forcedMarch}.{pro,con}` | parametreye çevrilir, değer manifest'ten gelir |
-| **B — motorla uyuşmuyor (hata)** | `reason.outnumbered` ("3:1") | **düzeltilir**: oran hesaptan gelir |
-| **C — zararsız metin** | `render.stalled`, `menu.credits`, `guide.4`, `hk.*`, `ledger.corpsHint`, `edict.*.desc` | dokunulmaz; cümle parçası, oyun değeri değil |
-| **D — tanıtım metni** | `culture.maritime.desc` ("+15% income") | parametreye çevrilir, değer `CULTURE_DEFS`'ten |
+| **A — game value** | `settlement.{buildRoad,buildBridge,migrateBtn}`, `info.appoint`, `task.governor`, `court.noBailiffs`, `action.gift`, `edict.{levy,drill,granary,tariffs,minting,amnesty}.{pro,con}`, `doctrine.{shieldWall,forcedMarch}.{pro,con}` | converted to parameters, the value comes from the manifest |
+| **B — does not match the engine (bug)** | `reason.outnumbered` ("3:1") | **fixed**: the ratio comes from the calculation |
+| **C — harmless text** | `render.stalled`, `menu.credits`, `guide.4`, `hk.*`, `ledger.corpsHint`, `edict.*.desc` | left alone; a sentence fragment, not a game value |
+| **D — promotional text** | `culture.maritime.desc` ("+15% income") | converted to parameters, the value comes from `CULTURE_DEFS` |
 
-## Eksik olan kaynaklar
+## Missing sources
 
-Bazı sayıların motor tarafında **hâlâ adı yok**, yani bağlanacak bir kaynak yok:
+Some numbers **still have no name** on the engine side, so there is nothing to bind to:
 
-| Değer | Bugün | Yapılacak |
+| Value | Today | To do |
 |---|---|---|
-| bailiff atama | `VassalGovernance.ts` içinde `50` iki kez | `BALIFF_COST` sabiti |
-| hediye | `DiplomacyGovernanceModal.ts` içinde `>= 100` | `GIFT_COST` balance sabiti |
-| kuşatma oranı 3:1 | `reason.outnumbered` metninde | `SIEGE_OVERWHELM` sabiti |
-| doctrine süresi | `days(12)` / `days(40)` / `days(6)` gömülü | `DOCTRINE_BALANCE` sabitleri |
-| forcedMarch hızı | `1.4` gömülü | `DOCTRINE_BALANCE.marchSpeedMul` |
+| bailiff appointment | `50` twice inside `VassalGovernance.ts` | a `BALIFF_COST` constant |
+| gift | `>= 100` inside `DiplomacyGovernanceModal.ts` | a `GIFT_COST` balance constant |
+| siege ratio 3:1 | in the `reason.outnumbered` text | a `SIEGE_OVERWHELM` constant |
+| doctrine duration | `days(12)` / `days(40)` / `days(6)` embedded | `DOCTRINE_BALANCE` constants |
+| forcedMarch speed | `1.4` embedded | `DOCTRINE_BALANCE.marchSpeedMul` |
 
-`ROAD_COST` / `BRIDGE_COST` / `MIGRATE_COST` zaten var — sadece metne bağlanmamış.
+`ROAD_COST` / `BRIDGE_COST` / `MIGRATE_COST` already exist — they are simply not bound to text.
 
-## Tip güvenliği: parametre sözleşmesi
+## Type safety: the parameter contract
 
-İki kural tip düzeyinde dayatılır, çünkü ikisi de sessizce kırılır:
+Two rules are enforced at the type level, because both fail silently:
 
 ```ts
-// 1. {x} tutan anahtar parametresiz çağrılamaz, parametresiz anahtar parametre alamaz
+// 1. a key holding {x} cannot be called without params, and a param-free key cannot take params
 export function t<K extends TKey>(key: K, ...args: ParamsFor<K> extends never ? [] : [ParamsFor<K>]): string;
 
-// 2. manifest'teki her bağlama gerçekten {x} tutan bir anahtara işaret eder  (tip testi)
+// 2. every binding in the manifest really points at a key that holds {x}  (type test)
 ```
 
-## Kapılar
+## Gates
 
-| Kapı | Nerede | Ne zaman |
+| Gate | Where | When |
 |---|---|---|
-| `i18n-parity` **onarılır** | `architecture-check.sh` | Şu an `src/i18n/locales/` yolunu grep'liyor — o yol yok, blok boş geçiyor. Doğru yol `src/shared/i18n/locales/`. |
-| `i18n-param-coverage` | `architecture-check.sh` | Manifest dışındaki bir anahtarın değerinde sayı varsa uyarır; manifest'teki her girişin gerçek bir `{param}`'ı olduğunu doğrular |
-| `I18N: PASS` | `scripts/i18nprobe.ts` | Her parametreli anahtar doldurulduğunda `{...}` kalmıyor mu; tüm bağlamaların kaynağı çözülüyor mu; iki dilde aynı parametre kümesi mi |
+| `i18n-parity` **repaired** | `architecture-check.sh` | It currently greps `src/i18n/locales/` — a path that does not exist, so the block is a no-op. The correct path is `src/shared/i18n/locales/`. |
+| `i18n-param-coverage` | `architecture-check.sh` | Warns if a key outside the manifest has a number in its value; verifies that every manifest entry really has a `{param}` |
+| `I18N: PASS` | `scripts/i18nprobe.ts` | After filling every parameterised key, is no `{...}` left; do all bindings resolve their source; is the parameter set the same in both languages |
 
-## Uygulama sırası (6 commit)
+## Implementation order (6 commits)
 
-1. `fix(arch): point i18n-parity at the real locale path` — ölü kapı. Önce bu, yoksa sonraki adımlar
-   kendi kendini doğrulayamaz.
-2. `feat(data): name the costs the text was copying` — `BALIFF_COST`, `GIFT_COST`,
-   `DOCTRINE_DAYS`, `SIEGE_OVERWHELM`; motor ve UI bu sabitleri kullanır (davranış değişmez).
-3. `feat(i18n): make t() enforce its parameters` — `ParamsFor<K>` tipi.
-4. `feat(i18n): bind text to engine values through a manifest` — `src/ui/i18n-bindings.ts` +
-   `bound()`, 20 anahtar parametreye çevrilir, TR+EN aynı commit'te.
-5. `fix(i18n): derive the siege ratio instead of writing it` — `reason.outnumbered` hesaptan gelir.
-6. `test(i18n): probe that no value is hardcoded` — `scripts/i18nprobe.ts`, `npm run i18nprobe`,
-   benchmark notu.
+1. `fix(arch): point i18n-parity at the real locale path` — the dead gate. This first, otherwise the following
+   steps cannot verify themselves.
+2. `feat(data): name the costs the text was copying` — `BALIFF_COST`, `GIFT_COST`, `DOCTRINE_DAYS`,
+   `SIEGE_OVERWHELM`; engine and UI use these constants (behaviour unchanged).
+3. `feat(i18n): make t() enforce its parameters` — the `ParamsFor<K>` type.
+4. `feat(i18n): bind text to engine values through a manifest` — `src/ui/i18n-bindings.ts` + `bound()`,
+   20 keys converted to parameters, TR+EN in the same commit.
+5. `fix(i18n): derive the siege ratio instead of writing it` — `reason.outnumbered` comes from the calculation.
+6. `test(i18n): probe that no value is hardcoded` — `scripts/i18nprobe.ts`, `npm run i18nprobe`, a benchmark
+   note.
 
-## Kabul kriterleri
+## Acceptance criteria
 
-- i18n dosyalarında **hiçbir oyun sayısı** yok (C sınıfı metin hariç, gerekçesiyle).
-- TR ve EN aynı parametre kümesini kullanır (aynı `{x}`'ler), `i18nprobe` kanıtlar.
-- Motor bir fiyatı değiştirdiğinde metin **otomatik** değişir; tek bir yer güncellenir.
-- `npm run arch` → yeni kapılar dâhil PASS.
-- Determinizm: **`e9dc750842175f85` değişmez** (bu bir metin/bağlama işi, simülasyon değil).
-  `WarCouncil` sabit çıkarma işi sayısal olarak aynı değeri kullanır; hash kanıtlar.
-- TR/EN aynı commit'te.
+- There is **no game number** in the i18n files (except class C text, with its justification).
+- TR and EN use the same parameter set (the same `{x}`s); `i18nprobe` proves it.
+- When the engine changes a price the text changes **automatically**; only one place is updated.
+- `npm run arch` → PASS including the new gates.
+- Determinism: **`e9dc750842175f85` does not change** (this is text/binding work, not simulation). The
+  `WarCouncil` constant extraction uses numerically identical values; the hash proves it.
+- TR/EN in the same commit.
 
-## Sonuç
+## Result
 
-Uygulandı. Ölçülen sonuç:
+Implemented. Measured outcome:
 
-| Ölçüm | Önce | Sonra |
+| Measurement | Before | After |
 |---|---|---|
-| i18n değerinde oyun sayısı | 20 | **0** (6 denetlenmiş istisna: tuş bağlama, sürüm, "3D") |
-| Fiyatı taşıyan yer sayısı | 3 (motor, UI, i18n) | **1** (motor) |
-| Metinden doğrulanan süre | elle | `DOCTRINE_BALANCE` |
-| Determinizm | `e9dc750842175f85` | **`e9dc750842175f85`** (değişmedi) |
-| Ölü anahtar | `couriers.tasksCount` | silindi |
-| `i18n-parity` kapısı | ölü (yanlış yol) | çalışıyor |
+| Game numbers in i18n values | 20 | **0** (6 audited exceptions: key bindings, version, "3D") |
+| Places carrying a price | 3 (engine, UI, i18n) | **1** (engine) |
+| Duration verified from the text | by hand | `DOCTRINE_BALANCE` |
+| Determinism | `e9dc750842175f85` | **`e9dc750842175f85`** (unchanged) |
+| Dead key | `couriers.tasksCount` | deleted |
+| `i18n-parity` gate | dead (wrong path) | working |
 
-Kanıt: `roadCost` çalışma anında 999 yapıldığında metin **"Build road (999)"** okunuyor.
+Proof: with `roadCost` set to 999 at runtime, the text reads **"Build road (999)"**.
 
-## Riskler
+## Risks
 
-- **Fazla parametreleştirme.** "Appoint bailiff" gibi bir cümlenin içine üç ayrı sayı koymak
-  çevrilebilirliği bozar. Kural: bir cümlede en fazla iki parametre; fazlası gerekiyorsa metin
-  yeniden yazılır.
-- **Manifest şişmesi.** Manifest yalnızca *oyun değeri* taşıyan anahtarları içerir, tüm anahtarları
-  değil.
-- **Dil bilgisi.** Türkçe'de sayıdan sonra çoğul eki yok ama İngilizce'de "1 day / 2 days" var.
-  `{d}` gibi sayılar için çözüm: metin nötr yazılır ("in {d} days"), çoğul gerekiyorsa anahtar ikiye
-  ayrılır. Bu plan kapsamında çoğul eki altyapısı **eklenmez** (YAGNI), ama `{d} days` yerine
-  "süre: {d} gün" gibi nötr kalıplar tercih edilir.
+- **Over-parameterisation.** Putting three separate numbers inside a sentence like "Appoint bailiff" breaks
+  translatability. Rule: at most two parameters per sentence; if more are needed the text is rewritten.
+- **Manifest bloat.** The manifest contains only the keys that carry a *game value*, not all keys.
+- **Grammar.** Turkish has no plural suffix after a number but English has "1 day / 2 days". For numbers like
+  `{d}` the solution is: write the text neutrally ("in {d} days"), and if a plural form is needed split the
+  key in two. Plural infrastructure is **not added** in this plan (YAGNI); neutral patterns such as
+  "duration: {d} days" are preferred over "{d} days".
