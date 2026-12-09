@@ -4,8 +4,8 @@
 > agent reads this first, then moves to `AGENTS.md` and the relevant skill file.
 
 **Last updated:** 2026-12-09
-**Active phase:** No open phase in the approved plan — Phase 2.8 is now closed; Phases 0–3 are complete. A new phase needs a scoped roadmap entry before implementation.
-**Branch:** `arena/078f1f2f-sovereign`
+**Active phase:** Phase 4.0 feasibility — LAN-first WebRTC multiplayer. Product scope is confirmed; simulation/determinism gates pass, while the desktop Chrome/Edge LAN WebRTC and secure-origin test is still pending. No production multiplayer implementation has started.
+**Branch:** `arena/05cc9a88-sovereign`
 **Save format:** v9 — `WORLD_VERSION` references the shared `CURRENT_SAVE_VERSION`.
 **Documentation language:** every instruction and documentation file is English, including code comments
 and the skill contracts. The only Turkish text in the tree is the `tr` locale
@@ -22,6 +22,7 @@ content, not documentation.
 | 1 | Data & balance extraction (registry, `data/`, `content/balance/`) | ✅ **Complete** | hash `7e6ce0bb…` unchanged |
 | 2 | Directory/layer refactor (shared, render, worker bridge, shim removal) | ✅ **2.1–2.9 complete** | `verify`, determinism, architecture, migration and battle-resume probes PASS · [benchmark 0021](../benchmarks/0021-phase2-worker-bridge.md) |
 | 3 | 5 gameplay moves + P1 | ✅ **3.1–3.9 complete**; follow-ups 0018–0020 delivered | `verify` + benchmarks 0003–0009 |
+| 4 | LAN-first WebRTC multiplayer, online-ready architecture | 🧪 **Phase 4.0 underway; browser gate pending** | `verify` + reload/save-resume PASS; actual Chrome/Edge LAN test pending · [plan](../plans/0005-multiplayer.md) |
 
 ## Phase 0 outputs
 
@@ -94,8 +95,34 @@ Phase 2.7 remains complete: `workerEntry.ts` owns worker plumbing,
 
 ## Next roadmap step
 
-All steps in the approved Phase 0–3 plan are now complete. No Phase 4 is defined in the repository; add
-a scoped roadmap and acceptance gates before taking on further feature or balance work.
+Phase 4 scope is confirmed: LAN-first WebRTC in a host-authoritative star, current desktop Chrome/Edge
+first, real-time with host-controlled pause/speed, 2–6 separate realms, and host-side fog filtering. The
+host browser runs the match; no Node simulation host or host migration. Single-player Worker play stays
+unchanged.
+
+Scoring accumulates during a host-configurable preparation phase (default 10 in-game years); afterward,
+the first realm or alliance to target wins, with no hard time cap. Capitals and map-defined objectives
+score equally per in-game year; permanent losses against non-allied AI or human enemies score by unit
+value, while allied losses do not. Active human allies pool all current points and their target scales
+linearly with member count. Presets suggest a target, while the host can adjust preparation and target
+separately. A one-game-year, host-configurable cooldown follows any alliance exit and blocks joining or
+forming another alliance. AI may be a diplomatic ally but does not enter the score pool.
+
+Players choose available realms and the host may reassign them; the roster locks at match start, with
+reconnect only for seated players. Guests may request saves, and the host autosaves every five real-time
+minutes. Guest disconnects leave the clock running; AI takes over after 60 seconds, and host approval is
+required to reclaim the realm. LAN invites prefer QR with copy/paste fallback; online play adds signaling
+only.
+
+Phase 4.0 is underway. `npm run verify` passed all 23 steps; determinism hashes matched, and the fresh-
+process `reloadprobe` continuation hash matched twice. Source inspection confirms the browser Worker can
+remain the host authority without a Node game server; multi-peer contexts/deltas are future work.
+
+The browser gate is still pending: this sandbox has no Chrome/Edge executable, and the temporary Chromium
+could not start because OS libraries are missing. The temporary Arena probe was stopped and removed; the
+actual Chrome/Edge LAN, QR/camera and secure-origin test remains to be run before closing 4.0. Numeric
+scoring sites/presets and battle balance remain future design/tuning work. See
+[`docs/plans/0005-multiplayer.md`](../plans/0005-multiplayer.md).
 
 ## Decision log (summary)
 
