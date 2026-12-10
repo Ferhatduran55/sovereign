@@ -4,7 +4,7 @@
 > agent reads this first, then moves to `AGENTS.md` and the relevant skill file.
 
 **Last updated:** 2026-12-09
-**Active phase:** Phase 4.0 feasibility — LAN-first WebRTC multiplayer. An in-app manual offer/answer DataChannel diagnostic is implemented; desktop Chrome/Edge LAN, secure-origin, QR/camera and host Worker lifecycle checks are still pending. No game-state replication or playable multiplayer has started.
+**Active phase:** Phase 4.1 multi-peer LAN hosting builds on the geometry/bootstrap and restricted guest-command slice. The host creates separate invites under one shared session for up to five guests; each peer receives an independent realm, session port, delta cursor, save routing and disconnect cleanup. The Worker returns a host-provided rejection reason when the roster is full or no realm is available. The in-memory multiplayer probe passes 81 checks, including five-invite capacity, peer routing/removal, save-result routing and both rejection reasons. `npm run multiplayerbrowserprobe` passed with three separate headless Chromium processes (one host, two guests): both guests received map data and a host-accepted move. This remains a partial session slice, not a complete LAN campaign or a physical-device/Chrome-Edge matrix. Do not mark the Phase 4.0 Worker lifecycle gate complete; camera/QR behavior and real-Worker lifecycle/disconnect checks remain pending.
 **Branch:** `arena/05cc9a88-sovereign`
 **Save format:** v9 — `WORLD_VERSION` references the shared `CURRENT_SAVE_VERSION`.
 **Documentation language:** every instruction and documentation file is English, including code comments
@@ -22,7 +22,7 @@ content, not documentation.
 | 1 | Data & balance extraction (registry, `data/`, `content/balance/`) | ✅ **Complete** | hash `7e6ce0bb…` unchanged |
 | 2 | Directory/layer refactor (shared, render, worker bridge, shim removal) | ✅ **2.1–2.9 complete** | `verify`, determinism, architecture, migration and battle-resume probes PASS · [benchmark 0021](../benchmarks/0021-phase2-worker-bridge.md) |
 | 3 | 5 gameplay moves + P1 | ✅ **3.1–3.9 complete**; follow-ups 0018–0020 delivered | `verify` + benchmarks 0003–0009 |
-| 4 | LAN-first WebRTC multiplayer, online-ready architecture | 🧪 **Phase 4.0 underway; browser gate pending** | In-app manual DataChannel diagnostic and protocol probe added; actual Chrome/Edge LAN, secure-origin and QR/camera tests pending · [plan](../plans/0005-multiplayer.md) |
+| 4 | LAN-first WebRTC multiplayer, online-ready architecture | 🧪 **4.0 partial; 4.1 multi-peer slice active; 4.2 foundation only** | Five-guest invite/session path, 81 in-memory checks and three-process/two-guest WebRTC smoke pass; full Worker lifecycle gate, lobby/realm selection, authoritative per-realm visibility, reconnect and complete campaign remain open · [plan](../plans/0005-multiplayer.md) |
 
 ## Phase 0 outputs
 
@@ -44,9 +44,10 @@ content, not documentation.
 
 ```bash
 npm run verify             # full gate: types, build, arch, boot/scene smoke, determinism, balance + probes
-npm run verify -- --fast   # typecheck, build, arch, boot/scene smoke, determinism
+npm run verify -- --fast   # typecheck, build, arch, UI/multiplayer probes, boot/scene smoke, determinism
 npm run arch               # layer audit only
-npm run multiplayerprobe   # signaling/frame validation for the LAN diagnostic
+npm run multiplayerprobe   # LAN diagnostic plus in-memory multi-peer snapshot/delta/geometry/command/save probes
+CHROMIUM_PATH=... npm run multiplayerbrowserprobe # optional three-process smoke (host + two guest browsers)
 npm run determinism        # same seed twice, different seed once (default 5 years / 123456)
 ```
 
@@ -126,21 +127,86 @@ minutes. Guest disconnects leave the clock running; AI takes over after 60 secon
 required to reclaim the realm. LAN invites prefer QR with copy/paste fallback; online play adds signaling
 only.
 
-Phase 4.0 remains underway. Existing determinism and fresh-process save/resume checks pass. The new
-main-menu LAN diagnostic exchanges versioned manual offer/answer data, validates a direct reliable
-DataChannel handshake and sends test pings; it does not start a match or send game state. The
-`npm run multiplayerprobe` now passes 16 signaling/frame and UI-lifecycle checks, including stale
-setup-result cancellation and preventing duplicate answer application. During verification, scene smoke's
-explicit `process.exit()` interrupted esbuild teardown and printed a fatal Go deadlock despite passing its
-assertions; the smoke runners now set `process.exitCode` after cleanup, and the trace is gone. The latest
-full `npm run verify` passed all 24 steps cleanly. Multi-peer game state, commands, fog filtering and lobby
-flow are still future work.
+Phase 4.0 remains open: the main-menu LAN diagnostic exchanges versioned manual offer/answer data,
+validates a direct reliable DataChannel handshake and sends test pings; it does not start a match or send
+game state. The user reports that the handshake test passed. The exact device/browser matrix was not
+recorded; secure-origin, QR/camera and host Worker lifecycle checks still need confirmation. The sandbox
+has no installed Chrome/Edge executable. A temporary headless Chromium was later provisioned with its
+runtime libraries; its localhost secure context and separate-process host/guest WebRTC smoke passed, but
+this is not a supported-browser/device matrix.
 
-The browser gate is still pending: this sandbox has no Chrome/Edge executable, and the temporary Chromium
-could not start because OS libraries are missing. The temporary Arena probe was stopped and removed; the
-actual Chrome/Edge LAN, secure-origin and QR/camera test remains to be run before closing 4.0. Host Worker
-lifecycle assumptions also need verification. Numeric scoring sites/presets and battle balance remain
-future design/tuning work. See [`docs/plans/0005-multiplayer.md`](../plans/0005-multiplayer.md).
+Phase 4.1 has a worker-owned multi-peer snapshot path, ongoing per-peer delta replication and live
+Game/UI host and join flow. `HostSessionBoundary` handles up to five versioned guest joins, immutable
+peer-to-realm assignment, bounded snapshot/delta transfer and exact snapshot/delta ACK gates.
+`workerEntry.ts` accepts opt-in session start/frame/stop requests and broadcasts each guest-projected
+update only after that peer's snapshot ACK; delta sequences advance on exact per-peer ACK, with a
+fresh-snapshot rebase after delta failure. `LanDataChannel` implements the shared session-frame port;
+`HostGameSessionClient` reuses one Worker session for the host's links and routes each peer's frames to
+its own port. `LanHostInviteManager` creates one DataChannel offer per guest under that same session ID,
+with a five-guest cap; failed/closed host links are removed independently and the Worker receives a
+peer-scoped disconnect request. A host can start from the New Game wizard or Pause menu; guests join
+from the main menu. The original single-player Worker route remains separate.
+
+After snapshot ACK, the host now sends bounded gzip/base64 geometry frames with the original map seed
+and starting ownership map removed/replaced. The guest checks identity, ordering, size, checksum and
+geometry structure, restores typed arrays, reconstructs `GeoCore`, and installs it through
+`SceneManager.loadGeometry`. The in-memory probe also exercises the compressed round-trip, corruption
+rejection and reconstructed province lookup. A separate-process Chromium probe now verifies actual
+WebRTC snapshot and geometry transfer plus guest map readiness. It does not measure browser memory or
+backpressure, and is not a physical-device or Chrome/Edge release test.
+
+The first command path is restricted to `move`, `stop`, `stance` and `order` for the assigned realm.
+Commands carry per-peer sequence numbers, are queued by the Worker until its next loop boundary, and are
+checked against current host-owned armies/targets before application. ACK/reject frames are sequenced;
+host-only pause/speed, save/load, sandbox and unsupported commands are not accepted from guests. The
+assigned realm is excluded from AI while seated and returns to AI when the session stops. Economy
+recalculation applies player-side difficulty modifiers immediately on seat transitions; AI attack grace
+also recognizes a nonzero human-controlled realm. Diplomacy now leaves peace/treaty proposals to any
+human-controlled recipient pending, skips human seats during AI coalition recruitment/activation, and
+rejects direct vassalization of human targets. War-call and conquest event severity also recognizes a
+guest-controlled realm without changing host severity. Guests still cannot answer offers or issue
+diplomacy commands in the restricted command slice. The world starts with the host at realm 0; full
+viewer-specific event presentation and victory/defeat semantics remain broader Phase 4.2 audit items.
+The guest map view hides unsupported interactive panels; it is not a complete campaign UI.
+
+`GuestStateProjection` still fails closed: only the assigned realm's private state and fully controlled
+provinces are sent; foreign private values, foreign entities, battle/siege records, event history,
+ownership history and dynamic geometry are omitted or redacted. Current weather kinds are public, but
+change deadlines are hidden; host-local defeat status is omitted while public match outcomes are rebuilt.
+This is not the planned per-realm current-vision/last-known fog model. Up to five guests can join when
+realms are available, and the next unclaimed realm is assigned automatically; lobby selection and host
+reassignment are not implemented.
+
+The in-memory multiplayer probe routes peers through the host and guest adapters, a fake Worker
+dispatcher, the real session boundaries and paired ports. It covers welcome, independent realm assignment,
+six-seat capacity, per-peer snapshot/delta integrity and ACK gates, privacy projection, geometry decoding
+and `GeoCore` reconstruction, AI/diplomacy assumptions, authorized command sequencing/ACKs, queue limits,
+host-owned guest saves, peer-scoped save-result routing, disconnect requests, all-five invite creation and
+cleanup, and host-provided `session-full` / `realm-unavailable` rejection reasons. Guest save requests are
+single-flight per peer; the host saves to its autosave slot and returns the matching result. Host autosave
+runs every five real-time minutes. `npm run multiplayerprobe` passes 81 checks.
+
+The optional `npm run multiplayerbrowserprobe` starts a temporary Vite server and three separate
+Chromium processes (one host and two guests). It passed secure-origin offer/answer WebRTC, two independent
+guest seats in the same host session, map geometry delivery to both guests, and host-accepted moves from
+both peers (sequence 1 each, three armies each), with no browser errors. Run with `CHROMIUM_PATH` pointing
+to Chromium; this environment also needed `LD_LIBRARY_PATH=/tmp/al2023/lib`. The browser probe remains
+outside `npm run verify`, which must stay portable and not require a browser binary. The latest full
+`npm run verify` passed all 25 steps: build 3,103.81 kB (1,016.68 kB gzip), determinism hashes
+`87c865124623331f` (same seed) and `ce97b61b338b3a0d` (alternate seed). These gates do not establish the
+supported Chrome/Edge/device matrix, real-Worker lifecycle/disconnect gate, or a complete campaign.
+
+Phase 4.2 is only partially started: complete command families and actor-context audits remain, as do
+per-realm visibility and last-known state. The five-guest separate-invite/shared-session path is now
+implemented and validated, including per-peer routing, saves, link removal and full/no-realm rejection;
+this is not the broader roster/lobby or campaign gate. Phase 4.3 remains partial: guest save requests and
+host-owned five-minute autosave work, while lobby/ready state, player-selected realms and host
+reassignment, roster locking, reconnect/grace and campaign-level shared-save/resume remain open. Phase
+4.4 has no online signaling rendezvous or STUN/TURN configuration. Phase 4.0's diagnostic handshake is
+user-reported, but the exact browser/device matrix was not recorded; QR/camera and real-Worker
+lifecycle/disconnect checks remain open. Numeric scoring sites/presets and battle balance remain
+product/balance work. See
+[`docs/plans/0005-multiplayer.md`](../plans/0005-multiplayer.md).
 
 ## Decision log (summary)
 
@@ -262,8 +328,12 @@ pacing, so the new measurements are recorded here for follow-up.
 
 ### Latest validation — 2026-12-09
 
-- `npm run verify`: **PASS, all 23 steps**. Build: 2,952.82 kB (975.23 kB gzip); architecture,
-  bootcheck (4 modes), frame-loop, scene smoke, determinism and all gameplay probes passed.
+- `npm run verify`: **PASS, all 25 steps**, including the 81-check multiplayer probe, typecheck, build,
+  architecture, bootcheck (4 modes), frame-loop, scene smoke, determinism and all gameplay probes. Build:
+  3,103.81 kB (1,016.68 kB gzip).
+- `CHROMIUM_PATH=/tmp/chromium LD_LIBRARY_PATH=/tmp/al2023/lib npm run multiplayerbrowserprobe`:
+  **PASS** — three separate Chromium processes (host + two guests), distinct guest realms, map delivery
+  and one accepted move from each guest, with no browser errors. This is not a Chrome/Edge or device matrix.
 - Determinism: `87c865124623331f` on repeated runs; alternate seed `ce97b61b338b3a0d`.
 - `migrateprobe`: engine/migration versions match at v9; new worlds start with an empty battle-baseline
   registry; v3 → v9 and v8 → v9 migrations, idempotence and held-tax preservation pass.

@@ -1,4 +1,5 @@
 /** Versioned LAN signaling and connection-test frames shared by browser clients. */
+import type { GameSessionPort } from './session';
 export const LAN_PROTOCOL_VERSION = 1 as const;
 export const MAX_LAN_SIGNAL_CHARS = 65_536;
 export const MAX_LAN_FRAME_CHARS = 2_048;
@@ -34,6 +35,16 @@ export interface LanTestLink {
 export interface LanConnectionFactory {
   createHost(onEvent: (event: LanLinkEvent) => void): Promise<{ link: LanTestLink; signal: string }>;
   createGuest(offerText: string, onEvent: (event: LanLinkEvent) => void): Promise<{ link: LanTestLink; signal: string }>;
+}
+
+/** App-side runtime contract; the test factory intentionally remains transport-only. */
+export interface LanGameSessionLink extends LanTestLink, GameSessionPort {
+  readonly currentSessionId: string;
+}
+
+export interface LanGameConnectionFactory {
+  createHost(onEvent: (event: LanLinkEvent) => void, sessionId?: string): Promise<{ link: LanGameSessionLink; signal: string }>;
+  createGuest(offerText: string, onEvent: (event: LanLinkEvent) => void): Promise<{ link: LanGameSessionLink; signal: string }>;
 }
 
 export interface LanSignal {

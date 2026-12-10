@@ -27,6 +27,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 async function main(): Promise<void> {
   const { icon, iconMarkup, swapLegacyEmoji, isLegacyIcon, resolveIcon, ICONS } = await import('../src/ui/design/icons');
   const chrome = await import('../src/ui/design/chrome');
+  const { PAYLOAD_ICON } = await import('../src/ui/format');
   const { CANVAS } = await import('../src/ui/design/tokens');
 
   console.log('\nglyph library');
@@ -44,6 +45,9 @@ async function main(): Promise<void> {
   check('the common colour emoji all resolve', unresolved.length === 0, unresolved.join(''));
   const mappedToGlyph = legacy.every((e) => (ICONS as Record<string, unknown>)[resolveIcon(e)] !== undefined);
   check('every resolved name is a real glyph', mappedToGlyph);
+  const payloadGlyphs = Object.values(PAYLOAD_ICON).map((name) => icon(name, { size: 13 }));
+  check('all courier payloads map to visible engraved glyphs', payloadGlyphs.length === 5 && payloadGlyphs.every((svg) => svg.querySelectorAll('path, circle').length > 0));
+  check('caravan marker maps to its own visible glyph', icon('caravan', { size: 13 }).querySelectorAll('path, circle').length > 0);
   // Dingbats are typography, not icons: swapping them would double up an existing glyph (the close
   // button draws its own svg and then had a `✕` swapped on top of it).
   const typographic = ['✕', '×', '★', '⚠', '⚙', '▶'];

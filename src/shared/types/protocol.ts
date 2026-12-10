@@ -61,6 +61,18 @@ export type Command =
   | { type: 'save'; name: string; reqId: number }
   | { type: 'sandbox'; op: SandboxOp };
 
+export type WorkerRequest = Command
+  | { type: 'sessionStart'; sessionId: string }
+  | { type: 'sessionFrame'; frame: string }
+  | { type: 'sessionSaveResult'; peerId: string; requestId: number; saved: boolean }
+  | { type: 'sessionDisconnect'; peerId: string }
+  | { type: 'sessionStop' };
+
+export type WorkerSessionStatus =
+  | { type: 'session-status'; state: 'ready' | 'stopped' }
+  | { type: 'session-status'; state: 'snapshot-sent' | 'guest-ready'; peerId: string }
+  | { type: 'session-status'; state: 'rejected'; reason: string; peerId?: string };
+
 export interface DeltaPacket {
   full: boolean;
   tick: number;
@@ -97,6 +109,9 @@ export type WorkerMessage =
   | { type: 'progress'; stage: string; pct: number }
   | { type: 'geometry'; packet: GeometryPacket }
   | { type: 'delta'; packet: DeltaPacket }
+  | { type: 'session-frame'; peerId: string; frame: string }
+  | { type: 'session-save-request'; peerId: string; requestId: number }
+  | WorkerSessionStatus
   | { type: 'saved'; reqId: number; save: SaveGame }
   | { type: 'council'; session: CouncilSession }
   | { type: 'error'; message: string };

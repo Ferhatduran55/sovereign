@@ -74,7 +74,7 @@ export function setOrder(ctx: SimContext, owner: number, ids: number[], kind: Or
   const touched = new Set<number>();
   for (const id of commanded) {
     const a = findArmy(ctx, id);
-    if (a && a.owner === owner && a.corps >= 0) touched.add(a.corps);
+    if (a && a.owner === owner && a.battle < 0 && a.corps >= 0) touched.add(a.corps);
   }
   for (const cid of touched) {
     const corps = ctx.world.corps.find((c) => c.id === cid);
@@ -87,13 +87,16 @@ export function setOrder(ctx: SimContext, owner: number, ids: number[], kind: Or
     // Handing it to every member armed distant armies with the same `besiege` target they were not
     // standing at, and a siege stayed "held" by a corps riding towards it from across the map.
     // Members follow the leader instead — `applyCorpsOrder` paths them there.
-    const leader = corps.armyIds.find((id) => findArmy(ctx, id)?.owner === owner);
+    const leader = corps.armyIds.find((id) => {
+      const army = findArmy(ctx, id);
+      return army?.owner === owner && army.battle < 0;
+    });
     if (leader !== undefined && !ids.includes(leader)) ids.push(leader);
   }
 
   for (const id of ids) {
     const a = findArmy(ctx, id);
-    if (!a || a.owner !== owner || a.stance === 'rout') continue;
+    if (!a || a.owner !== owner || a.battle >= 0 || a.stance === 'rout') continue;
     const g = province >= 0 ? ctx.geo.provinces[province] : undefined;
     const prov = g ? province : provinceAt(ctx.geo, a.x, a.z, 0);
     const pg = ctx.geo.provinces[Math.max(0, prov)]!;

@@ -11,7 +11,7 @@ import { armyTotal, recruitCost } from '../engine/combat/ArmyTemplate';
 import { buildingCost } from '../engine/sim/EconomySystem';
 import { fmtNum } from '../shared/util/math';
 import { bar, button, clear, div, el, interactionGuard, select, span } from './dom';
-import { iconButton, warnLine, chip, closeButton, glyphButton } from './design/chrome';
+import { iconButton, warnLine, chip, closeButton, glyph, glyphButton } from './design/chrome';
 import type { IconName } from './design/icons';
 import { bound } from './i18n-bindings';
 import type { GameApi } from './GameApi';
@@ -82,6 +82,10 @@ export class InfoBoxPanel {
   }
 
   refresh(): void {
+    if (this.api.guestView()) {
+      this.root.classList.add('hidden');
+      return;
+    }
     const sel = this.api.sel;
     const cw = this.api.cw;
     let sig = `${sel.kind}|${sel.id}|${sel.province}|${sel.armies.join(',')}|${Math.floor(cw.tick / 5)}|${this.api.routeMode}`;
@@ -112,10 +116,11 @@ export class InfoBoxPanel {
     return div('irow', span('il', label), typeof value === 'string' ? span('iv', value) : value);
   }
 
-  private header(title: string, sub: string, color: number, emblem: number, banner?: import('../shared/types/world').BannerDesign): HTMLElement {
+  private header(title: string | HTMLElement, sub: string, color: number, emblem: number, banner?: import('../shared/types/world').BannerDesign): HTMLElement {
     const img = el('img', 'crest');
     img.src = crestDataUrl(banner ?? color, emblem, 56);
-    return div('ihead', img, div('ititle', div('iname', title), div('isub', sub)), closeButton(() => this.api.clearSelection()));
+    const titleNode = typeof title === 'string' ? div('iname', title) : title;
+    return div('ihead', img, div('ititle', titleNode, div('isub', sub)), closeButton(() => this.api.clearSelection()));
   }
 
   /* ---------------------------------------------------------------- province */
@@ -417,7 +422,9 @@ export class InfoBoxPanel {
     if (!c) return;
     const geo = api.geo();
     const realm = cw.realms.get(c.owner);
-    this.body.append(this.header(`${PAYLOAD_ICON[c.payload]} ${tt(`payload.${c.trade ? 'trade' : c.payload}`)}`, `${c.type === 'caravan' ? t('info.caravan') : t('info.courier')} · ${realmName(cw, c.owner)}`, realm?.color ?? 0x777777, realm?.emblem ?? 0));
+    const payloadIcon = c.type === 'caravan' ? 'caravan' : PAYLOAD_ICON[c.payload];
+    const payloadTitle = div('iname courier-title', glyph(payloadIcon, 16), span('', tt(`payload.${c.trade ? 'trade' : c.payload}`)));
+    this.body.append(this.header(payloadTitle, `${c.type === 'caravan' ? t('info.caravan') : t('info.courier')} · ${realmName(cw, c.owner)}`, realm?.color ?? 0x777777, realm?.emblem ?? 0));
     this.body.append(
       this.row(t('couriers.from'), geo.provinces[c.origin]?.name ?? ''),
       this.row(t('couriers.to'), geo.provinces[c.dest]?.name ?? ''),

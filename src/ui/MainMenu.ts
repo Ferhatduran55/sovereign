@@ -17,9 +17,11 @@ import { cultureDesc } from './i18n-bindings';
 
 export interface MenuHandlers {
   newGame(cfg: NewGameConfig): void;
+  hostGame(cfg: NewGameConfig): void;
   openLoad(): void;
   openSettings(): void;
   openLanTest(): void;
+  openLanGame(): void;
   continueGame(): void;
   hasContinue(): Promise<boolean>;
 }
@@ -97,6 +99,7 @@ export class MainMenu {
         this.render();
       }, 'btn big primary'),
       mk('menu.continue', () => this.h.continueGame(), 'btn big', !this.canContinue),
+      mk('menu.joinLan', () => this.h.openLanGame()),
       mk('menu.lanTest', () => this.h.openLanTest()),
       mk('menu.load', () => this.h.openLoad()),
       mk('menu.settings', () => this.h.openSettings()),
@@ -245,7 +248,8 @@ export class MainMenu {
     box.append(cols, div('row', button(t('common.back'), () => {
       this.screen = 'main';
       this.render();
-    }), button(t('new.start'), () => this.h.newGame({ ...c, banner: { ...c.banner } }), 'btn big primary')));
+    }), button(t('new.start'), () => this.h.newGame({ ...c, banner: { ...c.banner } }), 'btn big'),
+    button(t('new.startHost'), () => this.h.hostGame({ ...c, banner: { ...c.banner } }), 'btn big primary')));
     this.body.append(box);
   }
 }

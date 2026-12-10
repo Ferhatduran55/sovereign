@@ -22,10 +22,11 @@ uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform vec3 
 varying float vDepth; varying vec3 vWorld;
 ${NOISE_GLSL}
 void main(){
-  float d = uConstDepth > 0.0 ? uConstDepth : texture2D(uCoastTex, clamp(vWorld.xz / ${WORLD_SIZE.toFixed(1)}, 0.001, 0.999)).g * 10.0;
-  if (uConstDepth <= 0.0) vWorld.y = 0.0;
+  vec3 worldPos = vWorld;
+  float d = uConstDepth > 0.0 ? uConstDepth : texture2D(uCoastTex, clamp(worldPos.xz / ${WORLD_SIZE.toFixed(1)}, 0.001, 0.999)).g * 10.0;
+  if (uConstDepth <= 0.0) worldPos.y = 0.0;
   if (d <= 0.0) discard;
-  vec2 p = vWorld.xz;
+  vec2 p = worldPos.xz;
   vec2 q1 = p * 0.07 + vec2(uTime * 0.03, uTime * 0.02);
   vec2 q2 = p * 0.19 - vec2(uTime * 0.05, -uTime * 0.04);
   float e = 0.05;
@@ -33,7 +34,7 @@ void main(){
   float hx = vnoise(q1 + vec2(e, 0.0)) * 0.6 + vnoise(q2 + vec2(e, 0.0)) * 0.4;
   float hz = vnoise(q1 + vec2(0.0, e)) * 0.6 + vnoise(q2 + vec2(0.0, e)) * 0.4;
   vec3 N = normalize(vec3((h0 - hx) / e * 0.12, 1.0, (h0 - hz) / e * 0.12));
-  vec3 V = normalize(cameraPosition - vWorld);
+  vec3 V = normalize(cameraPosition - worldPos);
   vec3 L = normalize(uSunDir);
   vec3 shallow = vec3(0.24, 0.58, 0.62);
   vec3 deep = vec3(0.03, 0.16, 0.30);

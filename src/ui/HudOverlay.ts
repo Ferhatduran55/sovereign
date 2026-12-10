@@ -518,7 +518,7 @@ export class HudOverlay {
     if (!mine.length) body.append(div('hint', t('couriers.empty')));
     for (const c of mine) {
       const row = div('courier-row',
-        glyph(c.type === 'caravan' ? 'caravan' : (PAYLOAD_ICON[c.payload] as IconName), 13),
+        glyph(c.type === 'caravan' ? 'caravan' : PAYLOAD_ICON[c.payload], 13),
         div('lr-main',
           div('lr-name', `${tt(`payload.${c.trade ? 'trade' : c.payload}`)}${c.gold > 0 ? ` · ${fmtNum(c.gold)}` : ''}${c.manpower > 0 ? ` · ${fmtNum(c.manpower)}` : ''}`),
           div('lr-sub', `${geo.provinces[c.origin]?.name ?? ''} → ${geo.provinces[c.dest]?.name ?? ''}`),

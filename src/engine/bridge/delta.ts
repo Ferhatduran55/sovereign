@@ -43,6 +43,10 @@ export class DeltaBuilder {
   private lastWeather = '';
   private lastDiplo = '';
   private lastEvent = 0;
+  private lastSpeed = Number.NaN;
+  private lastPaused: boolean | null = null;
+  private lastPlayerRealm = -1;
+  private lastThroneProvince = -2;
   private lastTick = -1;
   private lastVictory = '';
   private lastSandbox = '';
@@ -56,6 +60,10 @@ export class DeltaBuilder {
     this.lastWeather = '';
     this.lastDiplo = '';
     this.lastEvent = 0;
+    this.lastSpeed = Number.NaN;
+    this.lastPaused = null;
+    this.lastPlayerRealm = -1;
+    this.lastThroneProvince = -2;
     this.lastTick = -1;
     this.lastVictory = '';
     this.lastSandbox = '';
@@ -99,11 +107,17 @@ export class DeltaBuilder {
     this.lastDynBridges = world.dynamicBridges.length;
     const settlementChanges = full || world.settlementChanges.length !== this.lastSettlementChanges ? world.settlementChanges : null;
     this.lastSettlementChanges = world.settlementChanges.length;
+    const scalarStateChanged = this.lastTick !== world.tick || this.lastSpeed !== world.speed || this.lastPaused !== world.paused ||
+      this.lastPlayerRealm !== world.playerRealm || this.lastThroneProvince !== world.throneProvince;
+    this.lastTick = world.tick;
+    this.lastSpeed = world.speed;
+    this.lastPaused = world.paused;
+    this.lastPlayerRealm = world.playerRealm;
+    this.lastThroneProvince = world.throneProvince;
     const nothing =
-      !full && this.lastTick === world.tick && !realms.changed.length && !provinces.changed.length && !armies.changed.length && !armies.removed.length && !couriers.changed.length && !couriers.removed.length &&
+      !full && !scalarStateChanged && !realms.changed.length && !provinces.changed.length && !armies.changed.length && !armies.removed.length && !couriers.changed.length && !couriers.removed.length &&
       !sieges.changed.length && !sieges.removed.length && !battles.changed.length && !battles.removed.length && !corps.changed.length && !corps.removed.length && !weather && !diplomacy &&
       !events.length && !victory && !sandbox && !dynamicRoads && !dynamicBridges && !settlementChanges;
-    this.lastTick = world.tick;
     if (nothing) return null;
     return {
       full,

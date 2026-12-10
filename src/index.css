@@ -93,6 +93,9 @@ select option { background: #2a2118; }
 .lan-test-status { padding: 7px 9px; border: 1px solid rgba(217,184,74,0.25); border-radius: 4px; background: rgba(0,0,0,0.24); font-size: 13px; }
 .lan-test-status.good { border-color: var(--good); color: var(--good); }
 .lan-test-status.error { border-color: var(--bad); color: var(--bad); }
+.lan-host-invites { display: flex; flex-direction: column; gap: 8px; max-height: 56vh; overflow-y: auto; }
+.lan-host-invite { display: flex; flex-direction: column; gap: 6px; border: 1px solid rgba(217,184,74,0.24); border-radius: 5px; padding: 8px; }
+.lan-host-invite .lan-test-textarea { min-height: 70px; }
 .lan-test-rtt { margin-left: 6px; font-variant-numeric: tabular-nums; }
 
 /* ---------- settings / save / pause */
@@ -126,7 +129,7 @@ select option { background: #2a2118; }
 
 /* ---------- info box */
 .infobox { position: absolute; left: 10px; bottom: 10px; width: 370px; max-height: 58vh; overflow: auto; padding: 10px 12px; }
-.ihead { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; } .ititle { flex: 1; } .iname { font-family: Georgia, serif; font-size: 17px; color: var(--gold); } .isub { font-size: 12px; color: var(--ink-dim); }
+.ihead { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; } .ititle { flex: 1; } .iname { font-family: Georgia, serif; font-size: 17px; color: var(--gold); } .courier-title { display: flex; align-items: center; gap: 7px; } .isub { font-size: 12px; color: var(--ink-dim); }
 .irow { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; padding: 2px 0; } .il { color: var(--ink-dim); } .iv { font-weight: 600; } .ibar { display: flex; align-items: center; gap: 6px; flex: 1; max-width: 190px; font-size: 11px; }
 .warn-line { background: rgba(224,99,79,0.18); border: 1px solid var(--bad); border-radius: 5px; padding: 3px 8px; font-size: 12px; margin: 4px 0; } .warn-line.gold { background: rgba(217,184,74,0.15); border-color: var(--gold); }
 .actions { display: flex; gap: 5px; flex-wrap: wrap; margin: 8px 0; }

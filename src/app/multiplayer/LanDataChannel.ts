@@ -7,6 +7,8 @@ import {
   parseLanSignal,
 } from '../../shared/types/multiplayer';
 import type { LanFrame, LanLinkErrorCode, LanLinkEvent, LanLinkState, LanRole, LanSignal, LanTestLink } from '../../shared/types/multiplayer';
+import type { GameSessionPort } from '../../shared/types/session';
+import { parseGameSessionFrame } from '../../shared/types/session';
 
 export interface LanHostSetup {
   link: LanDataChannel;
@@ -29,8 +31,9 @@ export class LanLinkError extends Error {
 }
 
 /** Owns one peer connection and its session-scoped DataChannel handshake. */
-export class LanDataChannel implements LanTestLink {
+export class LanDataChannel implements LanTestLink, GameSessionPort {
   private channel: RTCDataChannel | null = null;
+  private readonly sessionFrameListeners = new Set<(frame: string) => void>();
   private peerHello = false;
   private helloAcknowledged = false;
   private state: LanLinkState = 'negotiating';
@@ -47,9 +50,9 @@ export class LanDataChannel implements LanTestLink {
     pc.addEventListener('datachannel', this.onDataChannel);
   }
 
-  static async createHost(onEvent: (event: LanLinkEvent) => void): Promise<LanHostSetup> {
+  static async createHost(onEvent: (event: LanLinkEvent) => void, sessionId?: string): Promise<LanHostSetup> {
     assertBrowserSupport();
-    const link = new LanDataChannel(new RTCPeerConnection({ iceServers: [] }), 'host', crypto.randomUUID(), onEvent);
+    const link = new LanDataChannel(new RTCPeerConnection({ iceServers: [] }), 'host', sessionId ?? crypto.randomUUID(), onEvent);
     try {
       link.attachChannel(link.pc.createDataChannel(CHANNEL_NAME, { ordered: true }));
       const offer = await link.pc.createOffer();
@@ -104,6 +107,10 @@ export class LanDataChannel implements LanTestLink {
     return this.state;
   }
 
+  get currentSessionId(): string {
+    return this.sessionId;
+  }
+
   sendProbe(): void {
     if (this.state !== 'connected' || !this.channel || this.channel.readyState !== 'open') {
       throw new LanLinkError('not-connected');
@@ -112,6 +119,21 @@ export class LanDataChannel implements LanTestLink {
     this.pendingProbes.set(id, performance.now());
     this.send({ version: LAN_PROTOCOL_VERSION, type: 'ping', sessionId: this.sessionId, id });
     this.onEvent({ type: 'probe-sent' });
+  }
+
+  sendSessionFrame(frame: string): void {
+    const parsed = parseGameSessionFrame(frame);
+    if (!parsed.ok) throw new LanLinkError('protocol-error');
+    if (parsed.value.sessionId !== this.sessionId) throw new LanLinkError('wrong-session');
+    if (this.state !== 'connected' || !this.channel || this.channel.readyState !== 'open') {
+      throw new LanLinkError('not-connected');
+    }
+    this.channel.send(frame);
+  }
+
+  subscribeSessionFrames(listener: (frame: string) => void): () => void {
+    this.sessionFrameListeners.add(listener);
+    return () => this.sessionFrameListeners.delete(listener);
   }
 
   close(): void {
@@ -155,7 +177,22 @@ export class LanDataChannel implements LanTestLink {
   private handleMessage(data: unknown): void {
     const parsed = parseLanFrame(data);
     if (!parsed.ok) {
-      this.failProtocol();
+      const session = parseGameSessionFrame(data);
+      if (
+        this.state !== 'connected' || typeof data !== 'string' || !session.ok ||
+        session.value.sessionId !== this.sessionId || this.sessionFrameListeners.size === 0
+      ) {
+        this.failProtocol();
+        return;
+      }
+      for (const listener of [...this.sessionFrameListeners]) {
+        try {
+          listener(data);
+        } catch {
+          this.failProtocol();
+          return;
+        }
+      }
       return;
     }
     const frame = parsed.value;
@@ -207,6 +244,7 @@ export class LanDataChannel implements LanTestLink {
     if (this.closed) return;
     this.closed = true;
     this.pendingProbes.clear();
+    this.sessionFrameListeners.clear();
     if (this.channel) {
       this.channel.onopen = null;
       this.channel.onmessage = null;
