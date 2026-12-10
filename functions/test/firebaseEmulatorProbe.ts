@@ -90,7 +90,8 @@ async function expectRulesDenied(run: () => Promise<unknown>): Promise<boolean> 
     return false;
   } catch (error) {
     const message = error instanceof Error ? `${error.name} ${error.message}` : String(error);
-    return /permission[_ ]denied/i.test(message);
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+    return /permission[-_ ]denied/i.test(`${code} ${message}`);
   }
 }
 
@@ -241,8 +242,11 @@ async function main(): Promise<void> {
     const members = await clientGet(clientRef(host.database, `rooms/${created.roomId}/members`));
     const ownMeta = await clientGet(clientRef(guests[0]!.database, `rooms/${created.roomId}/meta`));
     const ownMember = await clientGet(clientRef(guests[0]!.database, `rooms/${created.roomId}/members/${guests[0]!.uid}`));
-    check('member-scoped rules let the host list members and a guest read only its room metadata and own membership',
-      Object.keys(members.val() ?? {}).length === MAX_GUESTS + 1 && ownMeta.exists() && ownMember.exists() &&
+    check('member-scoped rules let the host list every room member',
+      Object.keys(members.val() ?? {}).length === MAX_GUESTS + 1);
+    check('member-scoped rules let a guest read room metadata and its own membership',
+      ownMeta.exists() && ownMember.exists());
+    check('member-scoped rules deny a guest access to another guest membership',
       await expectRulesDenied(() => clientGet(clientRef(guests[0]!.database, `rooms/${created.roomId}/members/${guests[1]!.uid}`))));
 
     const offer = JSON.stringify({ version: 1, kind: 'offer', sessionId: SESSION_ID, sdp: 'v=0\r\ns=-\r\nt=0 0\r\n' });
