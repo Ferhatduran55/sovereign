@@ -28,7 +28,8 @@ import {
 import { RequestAuthError, requireAnonymousUid } from '../src/requestAuth';
 
 const PROJECT_ID = 'demo-sovereign-functions';
-const DATABASE_URL = `https://${PROJECT_ID}.firebaseio.com`;
+// Match Firebase CLI's default RTDB instance, where database.rules.json is loaded by the emulator.
+const DATABASE_URL = `https://${PROJECT_ID}-default-rtdb.firebaseio.com`;
 const SESSION_ID = '123e4567-e89b-12d3-a456-426614174000';
 const checks: string[] = [];
 
