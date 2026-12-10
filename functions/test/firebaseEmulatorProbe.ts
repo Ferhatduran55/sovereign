@@ -164,6 +164,21 @@ async function main(): Promise<void> {
     await clearProbeData(adminDatabase);
     checkAnonymousAuthGuard();
 
+    const adapterProbeService = new RoomService(store);
+    let adapterProbeRoomId: string | null = null;
+    try {
+      const adapterProbeRoom = await adapterProbeService.createRoom('adapter-probe-host', SESSION_ID);
+      adapterProbeRoomId = adapterProbeRoom.roomId;
+      const roundTrip = await store.readRoom(adapterProbeRoom.roomId);
+      check('FirebaseRoomStore round-trips a fresh room when RTDB omits its empty inviteHashes map',
+        roundTrip !== null && roundTrip.meta.hostUid === 'adapter-probe-host' &&
+        Object.keys(roundTrip.inviteHashes).length === 1);
+    } finally {
+      if (adapterProbeRoomId) {
+        await adapterProbeService.closeRoom(adapterProbeRoomId, 'adapter-probe-host').catch(() => undefined);
+      }
+    }
+
     const host = makeClient('host');
     const guests = Array.from({ length: MAX_GUESTS }, (_, index) => makeClient(`guest-${index}`));
     const outsider = makeClient('outsider');
