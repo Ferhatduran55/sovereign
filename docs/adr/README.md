@@ -34,3 +34,4 @@ A shortened MADR. File name: `NNNN-short-title.md` (zero-padded, 4 digits).
 | [0004](0004-system-registry.md) | Ordered simulation systems and the fixed call order | Accepted |
 | [0005](0005-determinism-contract.md) | The determinism contract and the mandatory verification gate | Accepted |
 | [0006](0006-assets-are-repo-files.md) | Assets are repository files; no runtime generation | Accepted |
+| [0007](0007-firebase-control-plane.md) | Firebase provides invite/presence/signaling; WebRTC remains the game transport | Accepted |

@@ -96,6 +96,13 @@ select option { background: #2a2118; }
 .lan-host-invites { display: flex; flex-direction: column; gap: 8px; max-height: 56vh; overflow-y: auto; }
 .lan-host-invite { display: flex; flex-direction: column; gap: 6px; border: 1px solid rgba(217,184,74,0.24); border-radius: 5px; padding: 8px; }
 .lan-host-invite .lan-test-textarea { min-height: 70px; }
+.remote-game-modal { width: min(760px, 94vw); max-height: 92vh; overflow-y: auto; }
+.remote-invites { display: flex; flex-direction: column; gap: 8px; max-height: 42vh; overflow-y: auto; }
+.remote-invite { display: flex; flex-direction: column; gap: 6px; border: 1px solid rgba(217,184,74,0.24); border-radius: 5px; padding: 8px; }
+.remote-invite .remote-invite-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .08em; user-select: text; }
+.remote-invite-link { min-height: 58px; }
+.remote-invite-qr { align-self: center; box-sizing: border-box; width: 156px; height: 156px; padding: 7px; background: #fff; border-radius: 4px; image-rendering: pixelated; }
+.remote-invite-input { box-sizing: border-box; width: 100%; padding: 9px; color: var(--ink); background: rgba(0,0,0,0.45); border: 1px solid var(--gold-dim); border-radius: 4px; font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; user-select: text; }
 .lan-test-rtt { margin-left: 6px; font-variant-numeric: tabular-nums; }
 .lan-game-lobby-title { margin-top: 12px; font-family: var(--font-display); color: var(--gold); font-size: 15px; }
 .lan-game-roster { display: flex; flex-direction: column; gap: 5px; margin: 6px 0; max-height: 30vh; overflow-y: auto; }

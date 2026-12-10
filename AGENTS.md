@@ -224,6 +224,7 @@ does not.**
 - Doing balance work? [`.agents/skills/balance-and-simulation/skill.json`](.agents/skills/balance-and-simulation/skill.json).
 - Doing structure/moves? [`.agents/skills/architecture-boundaries/skill.json`](.agents/skills/architecture-boundaries/skill.json).
 - Active phase: [`docs/status/current-phase.md`](docs/status/current-phase.md).
+- Working on invite-only Firebase remote multiplayer? Read [`docs/plans/0006-firebase-remote-multiplayer.md`](docs/plans/0006-firebase-remote-multiplayer.md), [`docs/adr/0007-firebase-control-plane.md`](docs/adr/0007-firebase-control-plane.md), and [`.agents/skills/firebase-multiplayer/skill.json`](.agents/skills/firebase-multiplayer/skill.json) before changing the control plane.
 - Known open issues: the same file — the "Open risks" section.
 - Gameplay improvement backlog: [`docs/oyun-iyilestirme-analizi.md`](docs/oyun-iyilestirme-analizi.md).
 - Refactor plan: [`docs/plans/0001-architecture-orchestration.md`](docs/plans/0001-architecture-orchestration.md).

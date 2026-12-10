@@ -1,0 +1,78 @@
+{
+  "$schema": "../schema/skill.schema.json",
+  "id": "firebase-multiplayer",
+  "version": 1,
+  "title": "Firebase-backed remote multiplayer",
+  "summary": "Use this contract when changing Firebase rooms, invites, presence, WebRTC signaling, ICE configuration, or the remote multiplayer lobby.",
+  "triggers": [
+    "adding or changing Firebase Auth, Realtime Database, or Cloud Functions integration",
+    "changing the invite, room membership, presence, expiry, or RTDB Security Rules contract",
+    "changing WebRTC SDP/ICE exchange or STUN/TURN configuration",
+    "connecting Firebase signaling to the host-authoritative multiplayer session"
+  ],
+  "gates": [
+    {
+      "id": "firebase-config",
+      "run": "npm run firebaseprobe",
+      "blocks": "commit",
+      "means": "fully absent Firebase config remains disabled; partial/malformed config and malformed, unbounded, or credential-bearing ICE endpoints are rejected; this does not prove live Firebase connectivity"
+    },
+    {
+      "id": "firebase-functions",
+      "run": "npm run functionsprobe",
+      "blocks": "commit",
+      "means": "anonymous identity enforcement, invite secrecy, transactional single-use redemption, capacity, room expiry, and cleanup logic pass against an in-memory RTDB stand-in; it does not prove deployed Functions or RTDB rules"
+    },
+    {
+      "id": "firebase-functions-emulator",
+      "run": "npx firebase-tools emulators:exec --only auth,database,functions --project demo-sovereign-functions \"npm run functionsemulatorprobe\"",
+      "blocks": "release",
+      "means": "the Admin RTDB adapter, anonymous Auth and callable lifecycle, real emulator transactions/expiry queries, member-scoped room/presence/signaling rules, and denied outsider access pass against Auth, Realtime Database, and Functions emulators; requires Java and is not cross-network evidence"
+    },
+    {
+      "id": "project-verify",
+      "run": "npm run verify",
+      "blocks": "commit",
+      "means": "the application, architecture, deterministic simulation, save, multiplayer, UI, Firebase client, and Functions build/probe gates remain green"
+    }
+  ],
+  "tools": [
+    {
+      "name": "firebase-foundation",
+      "run": "npm run firebaseprobe",
+      "input": "nothing; fixtures cover absent, valid, malformed, and over-limit Firebase/ICE config",
+      "output": "pass/fail for the local public-config and ICE configuration contract",
+      "why": "catches invalid client setup without requiring a Firebase project, secrets, or external access"
+    },
+    {
+      "name": "room-lifecycle",
+      "run": "npm run functionsprobe",
+      "input": "nothing; deterministic in-memory fixtures simulate authenticated hosts/guests, room transactions, invite use, capacity, expiry, and cleanup",
+      "output": "pass/fail for Cloud Functions domain behavior without Firebase credentials or a live project",
+      "why": "proves critical lifecycle invariants and concurrent invite redemption without pretending to validate deployed RTDB rules"
+    },
+    {
+      "name": "rtdb-emulator-lifecycle",
+      "run": "npx firebase-tools emulators:exec --only auth,database,functions --project demo-sovereign-functions \"npm run functionsemulatorprobe\"",
+      "input": "a local Java runtime and Firebase CLI; the probe refuses non-loopback endpoints and uses only the demo project namespace",
+      "output": "pass/fail for Admin RTDB transactions, concurrent invite/capacity enforcement, indexed expiry cleanup, host lifecycle, allowed member-scoped access, and denied outsider/unauthenticated reads and writes",
+      "why": "tests the real RTDB SDK adapter, Auth/Functions callables, and member-scoped rules against official emulators; it is distinct from the in-memory probe and does not prove live Firebase or cross-network WebRTC"
+    },
+    {
+      "name": "full-gate",
+      "run": "npm run verify",
+      "input": "nothing",
+      "output": "the repository verification gate and deterministic/balance probes",
+      "why": "proves the Firebase work has not broken existing single-player, LAN, save, or simulation behavior"
+    }
+  ],
+  "stopConditions": [
+    "Firebase Admin credentials and TURN shared secrets never enter browser code, Vite client environment, Git, logs, or chat",
+    "Realtime Database rules default to deny and scope signaling writes to the authenticated host or assigned guest",
+    "Firebase stores only short-lived control-plane data; game state remains on the host-authoritative WebRTC channel",
+    "single-player and LAN copy/paste paths remain usable when Firebase is unconfigured or unavailable",
+    "emulator success is not described as proof of physical cross-network or TURN connectivity",
+    "`npm run firebaseprobe` and `npm run verify` pass"
+  ],
+  "escalate": "If product scope changes to public matchmaking, persistent accounts, host migration, or cloud-authoritative simulation, stop and record a separate architecture decision before implementation."
+}

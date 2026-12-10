@@ -377,32 +377,34 @@ checks pass. The release gate remains partial until a full 2–6 client campaign
   as described in the confirmed product scope. Resume credentials are kept out of guest projections and
   lobby state.
 
-**Gate (partial):** the 125-check in-memory multiplayer probe, 25-step `npm run verify` and optional
+**Gate (partial):** the 127-check in-memory multiplayer probe, current 30-stage `npm run verify` and optional
 three-process localhost Chromium smoke pass. They do not yet prove a campaign-length 2–6-client run
 through host pause/speed, save/load, guest reconnect and victory. The exact installed Chrome/Edge and
 physical LAN/QR-camera matrix and the real-Worker lifecycle/disconnect gate are also still open.
 
-### 4.4 — Internet sessions
+### 4.4 — Firebase-backed invite-only remote multiplayer
 
-**Status:** not started. There is no online signaling rendezvous, STUN/TURN configuration, or internet
-NAT/reconnect testing.
+**Status:** implementation integrated and locally verified; the release gate remains open. The remote client,
+room/session orchestration, member-scoped rules, invite-code/URL and QR UI, reconnect/retry/leave flow, and
+preserved LAN/single-player paths pass the 30-stage verification gate, including the 7-check mocked remote
+signaling probe. Detailed milestones, security boundaries, emulator plan, and release gates are recorded in
+[plan 0006](0006-firebase-remote-multiplayer.md) and [ADR-0007](../adr/0007-firebase-control-plane.md).
 
-- Add or deploy an online signaling rendezvous and configure ICE with STUN; provide TURN fallback if
-  direct connectivity is insufficient. The signaling/TURN services must not own simulation state.
-- Use secure signaling, short-lived invite/session credentials, rate limits and bounded capacity. Test
-  browser lifecycle, latency, packet loss, reconnect and relay behavior before public release.
-- Keep online networking on the same WebRTC host-authoritative protocol; no dedicated Node game server
-  is introduced by this plan.
-
-**Gate:** internet guests can join through supported NAT configurations; filtered state, reconnect and
-host-authority behavior remain correct through direct and relayed connections.
+Firebase Auth, Realtime Database and trusted Cloud Functions coordinate ephemeral rooms, invites, presence
+and WebRTC setup only. The host browser remains authoritative; game state stays on WebRTC DataChannels.
+LAN copy/paste remains independent. This does not add public matchmaking or host migration. The user has
+provided a Firebase project and public client config; values are in ignored `.env.local` and project-wide
+Vercel Preview variables (Production is untouched). Functions and rules are not deployed, and there is no
+emulator-green result, real cross-network join, or STUN/TURN validation. Member-scoped RTDB rules and an Auth/RTDB/Functions Emulator probe are checked in and the probe
+typechecks; emulator execution is blocked because Java is unavailable. Do not call Phase 4.4 or overall
+Phase 4 complete.
 
 ## Non-goals for the first LAN milestone
 
 - A dedicated Node authoritative game/simulation server.
 - Equal-peer lockstep, full-mesh game replication, rollback or client-authoritative state.
 - Host migration or continuing a match after the host browser exits.
-- Accounts, matchmaking, ranking, moderation or public game discovery.
+- Permanent accounts, matchmaking, ranking, moderation or public game discovery in the first remote milestone.
 - Voice chat or in-game text chat.
 
 ## Remaining validation and balance before LAN MVP release

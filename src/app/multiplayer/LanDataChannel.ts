@@ -6,7 +6,8 @@ import {
   parseLanFrame,
   parseLanSignal,
 } from '../../shared/types/multiplayer';
-import type { LanFrame, LanLinkErrorCode, LanLinkEvent, LanLinkState, LanRole, LanSignal, LanTestLink } from '../../shared/types/multiplayer';
+import type { IceServerConfig, LanFrame, LanLinkErrorCode, LanLinkEvent, LanLinkState, LanRole, LanSignal, LanTestLink } from '../../shared/types/multiplayer';
+import { normalizeIceServers } from './iceServers';
 import type { GameSessionPort } from '../../shared/types/session';
 import { parseGameSessionFrame } from '../../shared/types/session';
 
@@ -50,9 +51,10 @@ export class LanDataChannel implements LanTestLink, GameSessionPort {
     pc.addEventListener('datachannel', this.onDataChannel);
   }
 
-  static async createHost(onEvent: (event: LanLinkEvent) => void, sessionId?: string): Promise<LanHostSetup> {
+  static async createHost(onEvent: (event: LanLinkEvent) => void, sessionId?: string, iceServers?: readonly IceServerConfig[]): Promise<LanHostSetup> {
     assertBrowserSupport();
-    const link = new LanDataChannel(new RTCPeerConnection({ iceServers: [] }), 'host', sessionId ?? crypto.randomUUID(), onEvent);
+    const rtcIceServers = validateIceServerConfig(iceServers);
+    const link = new LanDataChannel(new RTCPeerConnection({ iceServers: rtcIceServers }), 'host', sessionId ?? crypto.randomUUID(), onEvent);
     try {
       link.attachChannel(link.pc.createDataChannel(CHANNEL_NAME, { ordered: true }));
       const offer = await link.pc.createOffer();
@@ -68,12 +70,13 @@ export class LanDataChannel implements LanTestLink, GameSessionPort {
     }
   }
 
-  static async createGuest(offerText: string, onEvent: (event: LanLinkEvent) => void): Promise<LanGuestSetup> {
+  static async createGuest(offerText: string, onEvent: (event: LanLinkEvent) => void, iceServers?: readonly IceServerConfig[]): Promise<LanGuestSetup> {
     assertBrowserSupport();
     const parsed = parseLanSignal(offerText, 'offer');
     if (!parsed.ok) throw new LanLinkError('invalid-offer');
     const offer = parsed.value;
-    const link = new LanDataChannel(new RTCPeerConnection({ iceServers: [] }), 'guest', offer.sessionId, onEvent);
+    const rtcIceServers = validateIceServerConfig(iceServers);
+    const link = new LanDataChannel(new RTCPeerConnection({ iceServers: rtcIceServers }), 'guest', offer.sessionId, onEvent);
     let remoteOfferApplied = false;
     try {
       await link.pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
@@ -262,6 +265,14 @@ export class LanDataChannel implements LanTestLink, GameSessionPort {
     if (this.state === next) return;
     this.state = next;
     this.onEvent({ type: 'state', state: next });
+  }
+}
+
+function validateIceServerConfig(servers?: readonly IceServerConfig[]): RTCIceServer[] {
+  try {
+    return normalizeIceServers(servers ?? []);
+  } catch {
+    throw new LanLinkError('invalid-ice-config');
   }
 }
 

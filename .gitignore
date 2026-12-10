@@ -1,9 +1,12 @@
 node_modules/
 dist/
+functions/lib/
+.firebase/
 *.log
 .DS_Store
 .env
 .env.*
+!.env.example
 
 # local harness artefacts (keep reproducible output out of git)
 /tmp/rel-*.json
