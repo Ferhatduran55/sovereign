@@ -18,6 +18,17 @@ export function findArmy(ctx: SimContext, id: number): Army | undefined {
   return ctx.world.armies.find((a) => a.id === id);
 }
 
+function usesGuestVision(ctx: SimContext, realmId: number): boolean {
+  const world = ctx.world;
+  return world.sandbox.fogOfWar && (
+    ctx.guestRealmId === realmId || (realmId !== world.playerRealm && world.realms[realmId]?.isPlayer === true)
+  );
+}
+
+function provinceVisibleTo(ctx: SimContext, realmId: number, provinceId: number): boolean {
+  return ctx.world.vision?.[realmId]?.current[provinceId] === true;
+}
+
 function planPath(ctx: SimContext, a: Army, x: number, z: number, mode: RouteMode): Vec2[] | null {
   const risk = mode === 'safest' ? riskGridFor(ctx, a.owner) : null;
   return ctx.pf.findPath({ x: a.x, z: a.z }, { x, z }, { mode, season: seasonOf(ctx.world), risk });
@@ -74,7 +85,7 @@ export function setOrder(ctx: SimContext, owner: number, ids: number[], kind: Or
   const touched = new Set<number>();
   for (const id of commanded) {
     const a = findArmy(ctx, id);
-    if (a && a.owner === owner && a.corps >= 0) touched.add(a.corps);
+    if (a && a.owner === owner && a.battle < 0 && a.corps >= 0) touched.add(a.corps);
   }
   for (const cid of touched) {
     const corps = ctx.world.corps.find((c) => c.id === cid);
@@ -87,13 +98,16 @@ export function setOrder(ctx: SimContext, owner: number, ids: number[], kind: Or
     // Handing it to every member armed distant armies with the same `besiege` target they were not
     // standing at, and a siege stayed "held" by a corps riding towards it from across the map.
     // Members follow the leader instead — `applyCorpsOrder` paths them there.
-    const leader = corps.armyIds.find((id) => findArmy(ctx, id)?.owner === owner);
+    const leader = corps.armyIds.find((id) => {
+      const army = findArmy(ctx, id);
+      return army?.owner === owner && army.battle < 0;
+    });
     if (leader !== undefined && !ids.includes(leader)) ids.push(leader);
   }
 
   for (const id of ids) {
     const a = findArmy(ctx, id);
-    if (!a || a.owner !== owner || a.stance === 'rout') continue;
+    if (!a || a.owner !== owner || a.battle >= 0 || a.stance === 'rout') continue;
     const g = province >= 0 ? ctx.geo.provinces[province] : undefined;
     const prov = g ? province : provinceAt(ctx.geo, a.x, a.z, 0);
     const pg = ctx.geo.provinces[Math.max(0, prov)]!;
@@ -350,8 +364,10 @@ export function groupOf(ctx: SimContext, a: Army): Army[] {
 function nearestEnemy(ctx: SimContext, a: Army, maxD: number): Army | null {
   let best: Army | null = null;
   let bd = maxD;
+  const guestLimited = usesGuestVision(ctx, a.owner);
   for (const b of ctx.world.armies) {
-    if (b.id === a.id || !atWar(ctx.world, a.owner, b.owner) || b.immuneUntil > ctx.world.tick) continue;
+    if (b.id === a.id || !atWar(ctx.world, a.owner, b.owner) || b.immuneUntil > ctx.world.tick ||
+        (guestLimited && !provinceVisibleTo(ctx, a.owner, b.lastProvince))) continue;
     const d = Math.hypot(b.x - a.x, b.z - a.z);
     if (d < bd) {
       bd = d;
@@ -413,8 +429,10 @@ function runOrder(ctx: SimContext, a: Army): void {
       if (!tp || !atWar(w, a.owner, tp.owner)) {
         tp = undefined;
         let bd = 1e9;
+        const guestLimited = usesGuestVision(ctx, a.owner);
         for (const p of w.provinces) {
-          if (p.owner < 0 || !atWar(w, a.owner, p.owner) || p.controller !== p.owner) continue;
+          if (p.owner < 0 || !atWar(w, a.owner, p.owner) || p.controller !== p.owner ||
+              (guestLimited && !provinceVisibleTo(ctx, a.owner, p.id))) continue;
           const g = ctx.geo.provinces[p.id]!;
           const d = Math.hypot(g.x - a.x, g.z - a.z);
           if (d < bd) {
@@ -512,6 +530,9 @@ export function tickArmies(ctx: SimContext): void {
         a.heading = Math.atan2(dz, dx);
       }
       a.stance = lead.stance === 'battle' ? 'idle' : lead.stance;
+      // Keep the province index aligned with the current coordinates before projection; otherwise
+      // the guest fog filter can retain a just-moved army under its previous visible province.
+      a.lastProvince = Math.max(0, provinceAt(ctx.geo, a.x, a.z, Math.max(0, a.lastProvince)));
       continue;
     }
     if (a.summonTo >= 0 && a.path.length === 0) {
@@ -583,6 +604,7 @@ export function tickArmies(ctx: SimContext): void {
     if (a.doctrine && a.doctrineUntil <= w.tick) {
       a.doctrine = '';
     }
+    a.lastProvince = Math.max(0, provinceAt(ctx.geo, a.x, a.z, Math.max(0, a.lastProvince)));
   }
 }
 

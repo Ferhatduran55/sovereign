@@ -26,6 +26,7 @@ export interface GameApi {
   geo(): GeoCore;
   settings(): SettingsConfig;
   send(cmd: Command): void;
+  guestView(): boolean;
   sel: Selection;
   routeMode: RouteMode;
   setRouteMode(m: RouteMode): void;

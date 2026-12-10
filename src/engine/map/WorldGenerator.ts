@@ -1374,7 +1374,7 @@ export function provinceAt(g: Pick<GeoCore, 'hf' | 'delaunay' | 'raster'>, x: nu
   return g.delaunay.find(x, z, hint);
 }
 
-export function toPacket(g: WorldGeometry): GeometryPacket {
+export function toPacket(g: GeoCore): GeometryPacket {
   return {
     seed: g.seed,
     checksum: g.checksum,

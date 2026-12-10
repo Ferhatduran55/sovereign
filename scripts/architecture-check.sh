@@ -32,9 +32,14 @@ for dir in src/engine/sim src/engine/combat src/engine/map src/engine/bridge; do
   hits=$(grep -rn "Math\.random(\|new Date(\|crypto\." "$dir" --include=*.ts 2>/dev/null || true)
   [ -n "$hits" ] && viol "determinism" "$dir" "$hits (use SimContext.rng / world.tick)"
 done
-# Date.now()/performance.now() are allowed only for savedAt metadata (ADR-0005 allowlist).
+# Date.now()/performance.now() are allowed only for save metadata (ADR-0005 allowlist); real-time
+# multiplayer seat timers use a single shared adapter and are called only by workerEntry's lifecycle.
 hits=$(grep -rn "Date\.now()\|performance\.now()" src/engine/sim src/engine/combat src/engine/map src/engine/bridge --include=*.ts 2>/dev/null | grep -v "savedAt: Date.now()" || true)
 [ -n "$hits" ] && viol "determinism-clock" "engine" "$hits"
+hits=$(grep -rn "sessionNowMs" src/engine/sim src/engine/combat src/engine/map src/engine/bridge --include=*.ts 2>/dev/null | grep -v "src/engine/sim/workerEntry.ts:" || true)
+[ -n "$hits" ] && viol "determinism-session-clock" "only workerEntry may use the multiplayer wall clock" "$hits"
+worker_clock_calls=$(grep -c "sessionNowMs()" src/engine/sim/workerEntry.ts 2>/dev/null || true)
+[ "$worker_clock_calls" = "1" ] || viol "determinism-session-clock" "workerEntry clock adapter" "expected one call inside multiplayerWallClock(), found $worker_clock_calls"
 
 # ---------------------------------------------------------------- shared must not depend on engine
 if [ -d src/shared ]; then

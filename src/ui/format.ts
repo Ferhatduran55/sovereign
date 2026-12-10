@@ -4,6 +4,7 @@ import type { EventLogEntry } from '../shared/types/events';
 import type { Season, WeatherKind } from '../shared/types/world';
 import type { ClientWorld } from '../engine/bridge/ClientWorld';
 import { t, tt } from '../shared/i18n';
+import type { IconName } from './design/icons';
 
 export function armyName(a: Army): string {
   if (a.isRebel) return t('army.rebels');
@@ -18,7 +19,7 @@ export function realmName(cw: ClientWorld, id: number): string {
 export const UNIT_ICON: Record<UnitType, string> = { spear: '🔱', infantry: '⚔', archer: '🏹', cavalry: '🐎', horseArcher: '🏇', siege: '☄' };
 export const STANCE_ICON: Record<Stance, string> = { idle: '⏸', march: '➤', camp: '⛺', siege: '🏰', ambush: '🌲', patrol: '⟳', rout: '🏳', battle: '⚔', defend: '🛡', hunt: '🎯', raid: '🔥', escort: '👥' };
 export const TITLE_ICON: Record<string, string> = { king: '👑', heir: '♕', marshal: '⚜', bailiff: '📜' };
-export const PAYLOAD_ICON: Record<CourierPayload, string> = { order: '📜', report: '📨', gold: '💰', reinforce: '🛡', tax: '💰' };
+export const PAYLOAD_ICON: Record<CourierPayload, IconName> = { order: 'scroll', report: 'scroll', gold: 'coin', reinforce: 'shield', tax: 'coin' };
 export const WEATHER_ICON: Record<WeatherKind, string> = { clear: '☀', overcast: '☁', rain: '🌧', storm: '⛈', snow: '❄' };
 export const SEASON_ICON: Record<Season, string> = { spring: '🌱', summer: '☀', autumn: '🍂', winter: '❄' };
 
@@ -27,6 +28,7 @@ export const SEASON_ICON: Record<Season, string> = { spring: '🌱', summer: '�
  * lives in `ui/design/tokens.ts`, and a second copy of "green" here is exactly how a theme drifts.
  */
 export function riskColor(r: number): string {
+  if (r < 0) return 'var(--ink-dim)';
   return r < 0.08 ? 'var(--moss)' : r < 0.2 ? 'var(--warn)' : 'var(--blood)';
 }
 

@@ -1,6 +1,6 @@
 /** Custom GLSL terrain: elevation/slope/moisture splatting, seasons, contours, bump relief, political map modes, borders, parchment fog of war. */
 import * as THREE from 'three';
-import { WORLD_SIZE } from '../../shared/types/world';
+import { RASTER_N, WORLD_SIZE } from '../../shared/types/world';
 import { clamp } from '../../shared/util/math';
 
 export type MapMode = 'terrain' | 'political' | 'supply' | 'diplomacy';
@@ -267,6 +267,28 @@ export class FogGrid {
   readonly texture: THREE.DataTexture;
   constructor() {
     this.texture = makeDataTexture(this.pixels, FOG_N, FOG_N, THREE.RedFormat, false);
+  }
+  updateFromProvinces(raster: Uint16Array, visibleIds: readonly number[], exploredIds: readonly number[], revealAll: boolean): void {
+    if (raster.length !== RASTER_N * RASTER_N) throw new Error('fog-raster-mismatch');
+    const visibleSet = new Set(visibleIds);
+    const exploredSet = new Set(exploredIds);
+    const scale = WORLD_SIZE / FOG_N;
+    for (let j = 0; j < FOG_N; j++) {
+      const z = (j + 0.5) * scale;
+      const rj = clamp(Math.floor(z / WORLD_SIZE * RASTER_N), 0, RASTER_N - 1);
+      for (let i = 0; i < FOG_N; i++) {
+        const x = (i + 0.5) * scale;
+        const ri = clamp(Math.floor(x / WORLD_SIZE * RASTER_N), 0, RASTER_N - 1);
+        const province = raster[rj * RASTER_N + ri] ?? 0xffff;
+        const k = j * FOG_N + i;
+        const visible = visibleSet.has(province);
+        const explored = visible || exploredSet.has(province);
+        this.visible[k] = visible ? 1 : 0;
+        this.explored[k] = explored ? 1 : 0;
+        this.pixels[k] = revealAll || visible ? 255 : explored ? 128 : 0;
+      }
+    }
+    this.texture.needsUpdate = true;
   }
   update(sources: { x: number; z: number; r: number }[], revealAll: boolean): void {
     this.visible.fill(0);

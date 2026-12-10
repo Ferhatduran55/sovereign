@@ -4,9 +4,9 @@
 > agent reads this first, then moves to `AGENTS.md` and the relevant skill file.
 
 **Last updated:** 2026-12-09
-**Active phase:** No open phase in the approved plan — Phase 2.8 is now closed; Phases 0–3 are complete. A new phase needs a scoped roadmap entry before implementation.
-**Branch:** `arena/078f1f2f-sovereign`
-**Save format:** v9 — `WORLD_VERSION` references the shared `CURRENT_SAVE_VERSION`.
+**Active phase:** The requested Phase 4 LAN campaign features are implemented and verified: campaign-backed lobby/session state supports up to five guest seats, guest realm choice, host reassignment, readiness, roster lock/start, reconnect grace, AI takeover/reclaim, host-owned saves and session resume. Multiplayer scoring covers objective control, permanent hostile losses, human coalition pooling and alliance cooldowns. Save format v12 and game-session protocol v3 carry campaign and visibility state. Guest snapshots/deltas, lobby frames and public welcome metadata keep host roster credentials out of projections; the guest UI event identity is credential-free, while only the corresponding join/welcome control frames carry that guest's resume secret. `npm run multiplayerprobe` passes 125 checks; migration, i18n and architecture probes pass. `npm run verify` passes all 25 steps (build 3,168.08 kB / 1,035.70 kB gzip; deterministic hashes 810abe65f36ea6d7 for repeated seed and c8108dc1c1b89b81 for the alternate seed). The latest three-process headless Chromium smoke passes with one host and two guests: both join distinct seats, ready, receive the map, and get a host-accepted move (sequence 1 each). The full campaign-length save/reconnect/victory gate and installed Chrome/Edge, physical LAN and QR/camera matrix are not demonstrated; keep Phase 4.0 and the 4.3 release gate partial.
+**Branch:** `arena/05cc9a88-sovereign`
+**Save format:** v12 — `WORLD_VERSION` references the shared `CURRENT_SAVE_VERSION`; migration coverage includes v11 campaign roster credentials and connection-state reset.
 **Documentation language:** every instruction and documentation file is English, including code comments
 and the skill contracts. The only Turkish text in the tree is the `tr` locale
 (`src/shared/i18n/locales/tr.ts`) and the Turkish name tables (`src/shared/util/names.ts`) — both are game
@@ -22,6 +22,7 @@ content, not documentation.
 | 1 | Data & balance extraction (registry, `data/`, `content/balance/`) | ✅ **Complete** | hash `7e6ce0bb…` unchanged |
 | 2 | Directory/layer refactor (shared, render, worker bridge, shim removal) | ✅ **2.1–2.9 complete** | `verify`, determinism, architecture, migration and battle-resume probes PASS · [benchmark 0021](../benchmarks/0021-phase2-worker-bridge.md) |
 | 3 | 5 gameplay moves + P1 | ✅ **3.1–3.9 complete**; follow-ups 0018–0020 delivered | `verify` + benchmarks 0003–0009 |
+| 4 | LAN-first WebRTC multiplayer, online-ready architecture | 🧪 **4.0 partial; 4.1 replication complete; 4.2 authorization/visibility implemented with broader e2e audit open; 4.3 LAN feature set implemented, campaign-length gate partial; 4.4 not started** | Save v12/protocol v3; lobby, seat selection/reassignment, ready/start, reconnect/AI reclaim, scoring and resume paths; 125 in-memory checks, 25-step verify and three-process/two-guest Chromium smoke pass. Supported-device/QR, real-Worker lifecycle and full campaign-length save/reconnect/victory checks remain open · [plan](../plans/0005-multiplayer.md) |
 
 ## Phase 0 outputs
 
@@ -43,8 +44,10 @@ content, not documentation.
 
 ```bash
 npm run verify             # full gate: types, build, arch, boot/scene smoke, determinism, balance + probes
-npm run verify -- --fast   # typecheck, build, arch, boot/scene smoke, determinism
+npm run verify -- --fast   # typecheck, build, arch, UI/multiplayer probes, boot/scene smoke, determinism
 npm run arch               # layer audit only
+npm run multiplayerprobe   # LAN diagnostic plus in-memory multi-peer snapshot/delta/geometry/command/save probes
+CHROMIUM_PATH=... npm run multiplayerbrowserprobe # optional three-process smoke (host + two guest browsers)
 npm run determinism        # same seed twice, different seed once (default 5 years / 123456)
 ```
 
@@ -64,6 +67,17 @@ npm run determinism        # same seed twice, different seed once (default 5 yea
 | R5 | `shared/util/names.ts` `rollName()` uses `Math.random` | **Accepted** (UI-side name dice only; the simulation never calls it) | ADR-0005 allowlist |
 | R6 | Save/world version constants had drifted (`WORLD_VERSION` 7 vs migration version 8) | **Closed (2026-12-09)** — engine version now derives from `CURRENT_SAVE_VERSION`; `migrateprobe` asserts the constants and new-world version agree | Keep the migration probe in `verify` |
 | R7 | Balance constants still inside system files (12 locations) | **Closed (Phase 1)** | — |
+
+## Staging preview QA observations (2026-12-09)
+
+The user reported the following visual issues while reviewing the Vercel staging build. They have not yet
+been reproduced or fixed; browser, device, and viewport details were not provided.
+
+- **UI-QA-01 — Civilization names:** civilization name labels render as purple/black box-like characters
+  and are unreadable. Reproduce and investigate the text/glyph rendering so all names are legible.
+- **UI-QA-02 — Info panel position:** the info box for city, battle, region, and related details appears in
+  the upper-left; the expected position is the lower-left. Reproduce and correct its placement without
+  obscuring content.
 
 ## Phase 1 outputs
 
@@ -92,10 +106,90 @@ Phase 2.7 remains complete: `workerEntry.ts` owns worker plumbing,
 `engine/bridge/{commands,delta,sandbox}.ts` own the message boundary, and
 `registry/systemRegistry.ts` is the sole ordered system registry.
 
-## Next roadmap step
+## Phase 4 implementation and verification — 2026-12-09
 
-All steps in the approved Phase 0–3 plan are now complete. No Phase 4 is defined in the repository; add
-a scoped roadmap and acceptance gates before taking on further feature or balance work.
+### Product scope and current implementation
+
+Phase 4 remains a LAN-first, host-authoritative WebRTC star: the host browser owns the simulation Worker,
+clock, saves and match authority; up to five guests control separate realms. Single-player Worker play is
+unchanged. Guests do not receive authoritative hidden state, and host migration or an online signaling
+service is not part of this LAN milestone.
+
+Campaign settings default to a 10-year preparation period, an 80-point standard target and a one-year
+alliance cooldown. Short/standard/long presets currently suggest 50/80/120 points; the host may adjust
+the target, preparation and cooldown. Capitals and the configured strategic objective accrue one point
+per control-year, including during preparation. Permanent losses against hostile non-allies score by unit
+weight; routed survivors and allied losses do not. Active human alliances pool their full scores and
+scale the target by human member count; AI realms never earn multiplayer score or qualify as winners.
+
+### 4.0 — Browser and WebRTC feasibility (partial)
+
+The in-app LAN diagnostic and the separate-process Chromium smoke confirm localhost secure-context
+WebRTC setup with manual offer/answer exchange and reliable DataChannels. The latest browser smoke used
+three Chromium processes (one host, two guests), joined two distinct seats, readied both, started the
+match, delivered both maps and accepted one guest move from each (sequence 1, three selected armies per
+move). The probe passed with no browser errors. It exercises localhost only; the supported desktop
+Chrome/Edge and physical-device/LAN network matrix, QR/camera behavior and real-Worker lifecycle through
+suspension or termination remain unverified. Keep this gate partial.
+
+### 4.1 — Host session and guest bootstrap (implemented)
+
+`HostSessionBoundary` and `workerEntry.ts` keep a single host authority, separate peer ports, per-peer
+snapshot/delta builders, exact ACK gates, command sequencing and a fresh-snapshot rebase after delivery
+failure. Up to five guests receive bounded guest-projected snapshots/deltas and compressed public map
+geometry. The host's original map seed/starting ownership and hidden simulation state are not sent as
+geometry. The five-guest cap, peer-scoped save routing, rejection reasons and independent invite cleanup
+are covered by `scripts/multiplayerprobe.ts` and the Chromium smoke.
+
+### 4.2 — Authorization and per-realm visibility (implemented; broad gameplay e2e audit remains open)
+
+Guest gameplay commands run at Worker loop boundaries under an actor-scoped realm context, with
+host-side ownership/reference validation and sequenced ACKs or rejections. Host-global pause/speed,
+save/load, sandbox and lifecycle commands remain host-only. The guest projection sends only its own
+private realm, current-vision foreign details, last-known explored ownership and observable events; it
+filters armies, sieges, battles, diplomacy, couriers and static geometry. The client renderer consumes
+host-projected visibility. Save v12 persists the per-realm current/explored and last-known vision state;
+protocol v3 rejects incompatible earlier session frames. Probe coverage is extensive, but not every
+permitted gameplay command has an end-to-end browser test, so the wider 4.2 gate is not claimed complete.
+
+### 4.3 — LAN lobby, campaign and resume features (implemented; full campaign gate partial)
+
+The campaign roster is persisted in `WorldState.multiplayer`, not only in transient Worker memory.
+Hosts can admit guests before roster lock, choose another live unclaimed realm for a seated guest, and
+lock/start only after every connected human seat is ready (or a seat is under AI control). Guests can
+select an available live realm and set readiness. After lock, only an authenticated seated peer can
+reconnect; new mid-match guests are rejected. A reconnect within the 60-second reservation restores the
+same seat directly. After AI takeover, the host may approve control reclaim or keep the seat AI-controlled.
+Disconnected seats retain their realm; the shared clock keeps running while the host Worker is active.
+
+Guest save requests are served by the host, and the host autosaves every five real-time minutes. Loading
+the host's campaign reuses its saved session ID and roster; transport/readiness flags reset, the campaign
+credential and AI ownership persist, and a non-AI seat receives a fresh grace window. The guest's own
+opaque resume credential is stored locally and is not placed in SDP offer/answer strings or URLs. It is
+sent only in that guest's join control frame and the corresponding welcome frame on that peer's channel.
+Host roster credentials are omitted from lobby frames, snapshots, deltas and guest projections; welcome
+metadata exposed to guest UI events contains no credential. Save format v12 migration preserves valid
+credentials, resets connected/ready/reclaim-pending transport state, and retains the saved AI-control and
+roster-lock state.
+
+`scripts/multiplayerprobe.ts` passes 125 checks, including six-seat capacity, guest/host realm selection,
+readiness, roster lock, stored-campaign resume, wrong-credential rejection, reconnect grace, AI takeover
+and reclaim approval/denial, human-only scoring, objective fractions, preparation gating, alliance pooling
+and cooldown, permanent-loss awards, redacted credentials, guest projections, command authorization,
+ACK sequencing, saves and transport privacy. `scripts/migrateprobe.ts` verifies v3→v12 and the v11→v12
+campaign-roster migration. `npm run i18nprobe` and `npm run arch` pass.
+
+The full `npm run verify` passes all 25 steps. It built `dist/index.html` at 3,168.08 kB (1,035.70 kB
+gzip); determinism produced `810abe65f36ea6d7` for both repeated runs and `c8108dc1c1b89b81` for the
+alternate seed. The optional three-process Chromium smoke passes as described under 4.0. These checks
+verify core lobby, replication, commands, scoring, migration and browser movement; they do not prove a
+campaign-length 2–6-client run through pause/speed, save/load, guest reconnect and victory. Keep the 4.3
+campaign release gate partial until that longer scenario is exercised.
+
+### 4.4 — Internet sessions (not started)
+
+There is no online rendezvous, STUN/TURN configuration or internet NAT/reconnect validation. Do not
+represent the LAN implementation as internet-ready or as a completed Phase 4 release.
 
 ## Decision log (summary)
 
@@ -217,11 +311,18 @@ pacing, so the new measurements are recorded here for follow-up.
 
 ### Latest validation — 2026-12-09
 
-- `npm run verify`: **PASS, all 23 steps**. Build: 2,952.82 kB (975.23 kB gzip); architecture,
-  bootcheck (4 modes), frame-loop, scene smoke, determinism and all gameplay probes passed.
-- Determinism: `87c865124623331f` on repeated runs; alternate seed `ce97b61b338b3a0d`.
-- `migrateprobe`: engine/migration versions match at v9; new worlds start with an empty battle-baseline
-  registry; v3 → v9 and v8 → v9 migrations, idempotence and held-tax preservation pass.
+- `npm run verify`: **PASS, all 25 steps**, including typecheck, build, architecture, the 108-check
+  multiplayer probe, bootcheck (4 modes), frame-loop, scene smoke, determinism, gameplay, migration and
+  i18n probes. Build: 3,133.55 kB (1,025.88 kB gzip). The i18n call-site allowlist now records the
+  incoming-offer province/payment placeholders; `npm run i18nprobe` passes standalone as well.
+- `CHROMIUM_PATH=/tmp/chromium LD_LIBRARY_PATH=/tmp/al2023/lib npm run multiplayerbrowserprobe`:
+  **PASS** — three separate Chromium processes (host + two guests), distinct guest realms, map delivery
+  and one accepted move from each guest (sequence 1; three armies each), with no browser errors. This is
+  not a Chrome/Edge or device matrix.
+- Determinism: `039dcc23f2a861d3` on repeated runs; alternate seed `e375526b2ce18e78`.
+- `migrateprobe`: engine/migration versions match at v10; new worlds start with an empty battle-baseline
+  registry and initialized realm vision; v3 → v10 migration and the v8/v9 → v10 vision backfills,
+  idempotence and held-tax preservation pass.
 - `battleresumeprobe`: a fresh Node process resumed a mid-battle save with identical continuation hash,
   produced the expected shattered overrun for the low-org reinforcement, and cleared all baseline entries.
 - The worker/registry split alone preserved the pre-existing hash `8e048d81fa2dd252`; the v8 and v9

@@ -195,6 +195,7 @@ export interface PauseHandlers {
   resume(): void;
   openSave(): void;
   openLoad(): void;
+  openLanSession(): void;
   openSandbox(): void;
   openSettings(): void;
   toMenu(): void;
@@ -243,6 +244,7 @@ export class PauseMenu {
       }, 'btn big primary'),
       mk(t('pause.save'), () => this.h.openSave()),
       mk(t('pause.load'), () => this.h.openLoad()),
+      mk(t('pause.lanSession'), () => this.h.openLanSession()),
     );
     if (this.h.sandboxEnabled()) this.box.append(mk(t('pause.sandbox'), () => {
       this.hide();

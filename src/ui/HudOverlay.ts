@@ -276,8 +276,17 @@ export class HudOverlay {
       qbtn('sword', t('hud.ledger'), () => this.api.openModal('ledger')),
       qbtn('seal', t('hud.kurultay'), () => {
         const a = this.api.sel.armies[0] ?? [...cw.armies.values()].find((x) => x.owner === cw.playerRealm && (x.battle >= 0 || x.siege >= 0))?.id;
-        if (a === undefined) this.toast(t('hud.selectArmyFirst'), 'warn');
-        else this.api.openCouncil(cw.armies.get(a)?.siege !== undefined && (cw.armies.get(a)?.siege ?? -1) >= 0 ? 'siege' : cw.armies.get(a)?.battle !== undefined && (cw.armies.get(a)?.battle ?? -1) >= 0 ? 'battle' : 'campaign', a, -1);
+        if (a === undefined) {
+          this.toast(t('hud.selectArmyFirst'), 'warn');
+          return;
+        }
+        const army = cw.armies.get(a);
+        if (!army) return;
+        if (army.siege >= 0) {
+          const siege = cw.sieges.get(army.siege);
+          if (siege) this.api.openCouncil('siege', army.id, siege.province);
+        } else if (army.battle >= 0) this.api.openCouncil('battle', army.id, -1);
+        else this.api.openCouncil('campaign', army.id, -1);
       }),
       qbtn('march', t('hud.couriers'), () => this.api.openModal('couriers')),
     );
@@ -300,10 +309,15 @@ export class HudOverlay {
     date.append(tod);
     const speed = div('speed');
     const pauseBtn = button('', () => this.api.setPaused(!cw.paused), `sbtn ${cw.paused ? 'active' : ''}`, t('hud.pause'));
+    pauseBtn.disabled = this.api.guestView();
     pauseBtn.append(icon(cw.paused ? 'play' : 'pause', { size: 12 }));
     pauseBtn.setAttribute('aria-label', t('hud.pause'));
     speed.append(pauseBtn);
-    for (let i = 1; i <= 5; i++) speed.append(button(`${i}x`, () => this.api.send({ type: 'setSpeed', speed: i }), `sbtn ${!cw.paused && cw.speed === i ? 'active' : ''} ${cw.speed === i ? 'cur' : ''}`));
+    for (let i = 1; i <= 5; i++) {
+      const speedButton = button(`${i}x`, () => this.api.send({ type: 'setSpeed', speed: i }), `sbtn ${!cw.paused && cw.speed === i ? 'active' : ''} ${cw.speed === i ? 'cur' : ''}`);
+      speedButton.disabled = this.api.guestView();
+      speed.append(speedButton);
+    }
     const modes = div('modes');
     for (const m of MAP_MODES) modes.append(button(tt(`mapmode.${m}`), () => {
       this.api.scene.setMapMode(m);
@@ -518,13 +532,13 @@ export class HudOverlay {
     if (!mine.length) body.append(div('hint', t('couriers.empty')));
     for (const c of mine) {
       const row = div('courier-row',
-        glyph(c.type === 'caravan' ? 'caravan' : (PAYLOAD_ICON[c.payload] as IconName), 13),
+        glyph(c.type === 'caravan' ? 'caravan' : PAYLOAD_ICON[c.payload], 13),
         div('lr-main',
           div('lr-name', `${tt(`payload.${c.trade ? 'trade' : c.payload}`)}${c.gold > 0 ? ` · ${fmtNum(c.gold)}` : ''}${c.manpower > 0 ? ` · ${fmtNum(c.manpower)}` : ''}`),
           div('lr-sub', `${geo.provinces[c.origin]?.name ?? ''} → ${geo.provinces[c.dest]?.name ?? ''}`),
           div('lr-sub', `${t('couriers.eta', { d: c.eta.toFixed(1) })} · ${tt(`route.${c.mode}`)} · ${c.reroutes ? t('couriers.rerouted', { n: c.reroutes }) : ''}`),
         ),
-        span('risk', `${Math.round(c.risk * 100)}%`),
+        span('risk', c.risk < 0 ? '—' : `${Math.round(c.risk * 100)}%`),
       );
       (row.querySelector('.risk') as HTMLElement).style.background = riskColor(c.risk);
       row.addEventListener('click', () => {
@@ -562,7 +576,14 @@ export class HudOverlay {
       field(t('couriers.route'), select([{ value: 'fastest', label: tt('route.fastest') }, { value: 'safest', label: tt('route.safest') }], f.mode, (v) => (f.mode = v as RouteMode))),
       button(t('couriers.dispatch'), () => {
         if (f.armyId < 0 && armies[0]) f.armyId = armies[0].id;
-        this.api.send({ type: 'courier', kind: f.kind, from: f.from, to: f.to, gold: f.kind === 'gold' ? f.gold : 0, manpower: f.kind === 'reinforce' ? f.gold : 0, armyId: f.armyId, mode: f.mode, invest: f.kind === 'order' ? f.order : f.invest });
+        this.api.send({
+          type: 'courier', kind: f.kind, from: f.from, to: f.to,
+          gold: f.kind === 'gold' ? f.gold : 0,
+          manpower: f.kind === 'reinforce' ? f.gold : 0,
+          armyId: f.kind === 'order' || f.kind === 'reinforce' ? f.armyId : -1,
+          mode: f.mode,
+          invest: f.kind === 'order' ? f.order : f.kind === 'gold' ? f.invest : '',
+        });
         this.api.sfx('horn');
       }, 'btn primary'),
     );

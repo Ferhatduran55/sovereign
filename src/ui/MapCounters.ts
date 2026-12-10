@@ -7,7 +7,6 @@ import type { Army } from '../shared/types/entities';
 import { t } from '../shared/i18n';
 import { bar, div, el, hex, span } from './dom';
 import { labelled, glyph, glyphButton } from './design/chrome';
-import type { IconName } from './design/icons';
 import type { GameApi } from './GameApi';
 import { PAYLOAD_ICON, STANCE_ICON, TITLE_ICON, UNIT_ICON, armyName, riskColor } from './format';
 
@@ -237,7 +236,7 @@ export class MapCounters {
           return d;
         });
         e.dataset.id = String(c.id);
-        e.replaceChildren(glyph(c.type === 'caravan' ? 'caravan' : (PAYLOAD_ICON[c.payload] as IconName), 12), span('eta', `${c.eta.toFixed(0)}d`), span('riskdot'));
+        e.replaceChildren(glyph(c.type === 'caravan' ? 'caravan' : PAYLOAD_ICON[c.payload], 12), span('eta', `${c.eta.toFixed(0)}d`), span('riskdot'));
         (e.querySelector('.riskdot') as HTMLElement).style.background = riskColor(c.risk);
         this.place(e, s.x, s.y);
       }

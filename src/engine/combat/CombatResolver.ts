@@ -18,6 +18,7 @@ import { findArmy, groupOf, removeArmy } from './ArmyManager';
 import { aiCouncil } from './WarCouncil';
 import { SIEGE_BALANCE as S } from '../content/balance/siege';
 import { DOCTRINE_BALANCE } from '../content/balance/doctrine';
+import { awardPermanentLoss, awardPermanentLossToOpponents } from '../sim/MultiplayerVictorySystem';
 
 const IMMUNITY_TICKS = 40;
 const ROUT_TICKS = 150;
@@ -199,16 +200,19 @@ function compile(ctx: SimContext, side: BattleSide, b: Battle, isDef: boolean): 
   return L;
 }
 
-function applyCasualties(armies: Army[], lane: number, frac: number): number {
+function applyCasualties(ctx: SimContext, armies: Army[], lane: number, frac: number, opposingArmies: Army[]): number {
   let lost = 0;
+  const opponents = opposingArmies.map((army) => army.owner);
   const lines = lane === 0 ? ['left'] : lane === 2 ? ['right'] : ['center', 'vanguard'];
-  for (const a of armies) {
-    for (const s of a.slots) {
-      const f = lines.includes(s.line) ? frac : s.line === 'rear' ? frac * 0.3 / 3 : 0;
+  for (const army of armies) {
+    for (const slot of army.slots) {
+      const f = lines.includes(slot.line) ? frac : slot.line === 'rear' ? frac * 0.3 / 3 : 0;
       if (f <= 0) continue;
-      const k = Math.min(s.count, Math.ceil(s.count * f));
-      s.count -= k;
-      lost += k;
+      const casualties = Math.min(slot.count, Math.ceil(slot.count * f));
+      if (casualties <= 0) continue;
+      slot.count -= casualties;
+      lost += casualties;
+      awardPermanentLossToOpponents(ctx, { owner: army.owner, slots: [{ type: slot.type, count: casualties }] }, opponents);
     }
   }
   return lost;
@@ -237,7 +241,7 @@ function resolveBattles(ctx: SimContext): void {
         const ratio = clamp((att.atk[l]! * flank) / Math.max(1, def.def[l]!), 0.2, 3.5);
         const rnd = 0.85 + ctx.rng.next() * 0.3;
         const pw = Math.pow(ratio, 0.85) * rnd * att.dmgMul;
-        const lost = applyCasualties(def.armies, l, 0.011 * pw);
+        const lost = applyCasualties(ctx, def.armies, l, 0.011 * pw, att.armies);
         target.casualties += lost;
         orgAfter[idx]![l] = clamp(orgAfter[idx]![l]! - 0.04 * pw * flank, 0, 1);
       }
@@ -365,7 +369,12 @@ function resolveDefeat(ctx: SimContext, a: Army, winners: Army[], outnumber: num
     overrun(ctx, a, captor, cornered ? 'cornered' : wasShattered ? 'shattered' : 'outnumbered');
     return;
   }
-  for (const s of a.slots) s.count = Math.max(1, Math.floor(s.count * 0.88));
+  for (const slot of a.slots) {
+    const survivors = Math.max(1, Math.floor(slot.count * 0.88));
+    const casualties = slot.count - survivors;
+    slot.count = survivors;
+    if (casualties > 0) awardPermanentLossToOpponents(ctx, { owner: a.owner, slots: [{ type: slot.type, count: casualties }] }, winners.map((army) => army.owner));
+  }
   a.baggage = Math.max(0, a.baggage - 0.5);
   a.organization = clamp(a.organization, 0.05, 0.3);
   a.stance = 'rout';
@@ -383,6 +392,7 @@ function resolveDefeat(ctx: SimContext, a: Army, winners: Army[], outnumber: num
 export function overrun(ctx: SimContext, victim: Army, captor: number, reason: string): void {
   const w = ctx.world;
   const total = armyTotal(victim);
+  awardPermanentLoss(ctx, victim, captor);
   if (captor >= 0 && w.realms[captor]) {
     w.realms[captor]!.gold += total * 0.4;
     w.realms[captor]!.prestige += 1;

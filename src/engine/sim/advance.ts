@@ -8,6 +8,7 @@
 import { DAILY_SYSTEMS, MONTHLY_SYSTEMS, TICK_SYSTEMS, runSystems } from './registry/systemRegistry';
 import { emit } from './WorldState';
 import type { SimContext } from './WorldState';
+import { updateRealmVision } from './VisionSystem';
 
 /** Ticks per in-game day (10) and days per year (360). */
 export const TICKS_PER_DAY = 10;
@@ -41,6 +42,9 @@ export function advanceTick(c: SimContext): void {
   w.tick++;
   runSystems(c, TICK_SYSTEMS);
   if (w.tick % TICKS_PER_DAY === 0) advanceDay(c);
+  // Vision refreshes at half-day granularity; at the highest host speed this is still one update per
+  // worker frame, while a stopped/loaded campaign gets an immediate refresh during boot.
+  if (w.tick % 5 === 0) updateRealmVision(c);
 }
 
 /** Advance whole in-game days (used by harnesses). */

@@ -56,7 +56,9 @@ export interface TimelapseFrame {
 }
 
 export interface VictoryState {
-  kind: 'sovereignty' | 'conquest' | 'throne' | 'endless' | 'defeat';
+  kind: 'sovereignty' | 'conquest' | 'throne' | 'endless' | 'defeat' | 'score' | 'draw';
   winner: number;
   tick: number;
+  /** Public members credited for a pooled score victory; omitted by single-player outcomes. */
+  participants?: number[];
 }

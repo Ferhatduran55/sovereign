@@ -43,30 +43,43 @@ export class DeltaBuilder {
   private lastWeather = '';
   private lastDiplo = '';
   private lastEvent = 0;
+  private lastSpeed = Number.NaN;
+  private lastPaused: boolean | null = null;
+  private lastPlayerRealm = -1;
+  private lastThroneProvince = -2;
   private lastTick = -1;
   private lastVictory = '';
   private lastSandbox = '';
   private lastSnapLen = 0;
   private lastDynRoads = 0;
   private lastDynBridges = 0;
-  private lastSettlementChanges = 0;
+  private lastSettlementChanges = '';
+  private lastVisibility = '';
+  private lastMatch = '';
 
   reset(): void {
     [this.realms, this.provinces, this.armies, this.couriers, this.sieges, this.battles, this.corps].forEach((track) => track.reset());
     this.lastWeather = '';
     this.lastDiplo = '';
     this.lastEvent = 0;
+    this.lastSpeed = Number.NaN;
+    this.lastPaused = null;
+    this.lastPlayerRealm = -1;
+    this.lastThroneProvince = -2;
     this.lastTick = -1;
     this.lastVictory = '';
     this.lastSandbox = '';
     this.lastSnapLen = 0;
     this.lastDynRoads = 0;
     this.lastDynBridges = 0;
-    this.lastSettlementChanges = 0;
+    this.lastSettlementChanges = '';
+    this.lastVisibility = '';
+    this.lastMatch = '';
   }
 
-  build(world: WorldState, full: boolean): DeltaPacket | null {
-    const slow = full || world.tick % 5 === 0 || world.paused;
+  build(world: WorldState, full: boolean, includeVisibility = false): DeltaPacket | null {
+    // Guest filtering must re-evaluate province redaction on every tick a visibility boundary moves.
+    const slow = full || includeVisibility || world.tick % 5 === 0 || world.paused;
     const realms = slow ? this.realms.diff(world.realms, full) : { changed: [], removed: [] };
     const provinces = slow ? this.provinces.diff(world.provinces, full) : { changed: [], removed: [] };
     const armies = this.armies.diff(world.armies, full);
@@ -88,6 +101,22 @@ export class DeltaBuilder {
     const victoryJson = JSON.stringify(world.victory);
     const victory = full || victoryJson !== this.lastVictory ? world.victory : null;
     this.lastVictory = victoryJson;
+    const campaign = world.multiplayer;
+    const match = campaign
+      ? {
+        enabled: true,
+        started: campaign.matchStarted,
+        startedTick: campaign.startedTick,
+        preparationYears: campaign.preparationYears,
+        targetScore: campaign.targetScore,
+        allianceCooldownYears: campaign.allianceCooldownYears,
+        scores: campaign.scores.slice(),
+        battleScores: campaign.battleScores.slice(),
+      }
+      : { enabled: false, started: false, startedTick: -1, preparationYears: 0, targetScore: 0, allianceCooldownYears: 0, scores: [], battleScores: [] };
+    const matchJson = JSON.stringify(match);
+    const matchChanged = full || matchJson !== this.lastMatch;
+    this.lastMatch = matchJson;
     const sandboxJson = JSON.stringify(world.sandbox);
     const sandbox = full || sandboxJson !== this.lastSandbox ? world.sandbox : null;
     this.lastSandbox = sandboxJson;
@@ -97,16 +126,32 @@ export class DeltaBuilder {
     this.lastDynRoads = world.dynamicRoads.length;
     const dynamicBridges = full || world.dynamicBridges.length !== this.lastDynBridges ? world.dynamicBridges : null;
     this.lastDynBridges = world.dynamicBridges.length;
-    const settlementChanges = full || world.settlementChanges.length !== this.lastSettlementChanges ? world.settlementChanges : null;
-    this.lastSettlementChanges = world.settlementChanges.length;
-    const nothing =
-      !full && this.lastTick === world.tick && !realms.changed.length && !provinces.changed.length && !armies.changed.length && !armies.removed.length && !couriers.changed.length && !couriers.removed.length &&
-      !sieges.changed.length && !sieges.removed.length && !battles.changed.length && !battles.removed.length && !corps.changed.length && !corps.removed.length && !weather && !diplomacy &&
-      !events.length && !victory && !sandbox && !dynamicRoads && !dynamicBridges && !settlementChanges;
+    const settlementChangesJson = JSON.stringify(world.settlementChanges);
+    const settlementChanges = full || settlementChangesJson !== this.lastSettlementChanges ? world.settlementChanges : null;
+    this.lastSettlementChanges = settlementChangesJson;
+    const vision = includeVisibility ? world.vision?.[world.playerRealm] : undefined;
+    const visibilityState = includeVisibility ? {
+      visible: vision ? vision.current.flatMap((visible, id) => visible ? [id] : []) : [],
+      explored: vision ? vision.explored.flatMap((explored, id) => explored ? [id] : []) : [],
+    } : null;
+    const visibilityJson = visibilityState ? JSON.stringify(visibilityState) : '';
+    const visibility = visibilityState && (full || visibilityJson !== this.lastVisibility) ? visibilityState : null;
+    this.lastVisibility = visibilityJson;
+    const scalarStateChanged = this.lastTick !== world.tick || this.lastSpeed !== world.speed || this.lastPaused !== world.paused ||
+      this.lastPlayerRealm !== world.playerRealm || this.lastThroneProvince !== world.throneProvince;
     this.lastTick = world.tick;
+    this.lastSpeed = world.speed;
+    this.lastPaused = world.paused;
+    this.lastPlayerRealm = world.playerRealm;
+    this.lastThroneProvince = world.throneProvince;
+    const nothing =
+      !full && !scalarStateChanged && !realms.changed.length && !provinces.changed.length && !armies.changed.length && !armies.removed.length && !couriers.changed.length && !couriers.removed.length &&
+      !sieges.changed.length && !sieges.removed.length && !battles.changed.length && !battles.removed.length && !corps.changed.length && !corps.removed.length && !weather && !diplomacy &&
+        !events.length && !victory && !sandbox && !dynamicRoads && !dynamicBridges && !settlementChanges && !visibility && !matchChanged;
     if (nothing) return null;
     return {
       full,
+      visibility,
       tick: world.tick,
       speed: world.speed,
       paused: world.paused,
@@ -126,6 +171,7 @@ export class DeltaBuilder {
       diplomacy,
       events,
       victory,
+      match,
       sandbox,
       playerRealm: world.playerRealm,
       throneProvince: world.throneProvince,

@@ -87,13 +87,82 @@ const idleArmy = v8BattleWorld.armies.find((a) => a.id !== activeArmy.id)!;
 idleArmy.battle = -1;
 const v9Battle = migrateSave(v8Battle as SaveGame);
 const migratedBaselines = (v9Battle.save.world as unknown as { battleStartOrg: Record<number, number> }).battleStartOrg;
-check('v8 -> v9 initializes the battle baseline registry', v9Battle.applied.join(',') === '9' && typeof migratedBaselines === 'object');
-check('v9 backfills active battle org from the legacy army state', migratedBaselines[activeArmy.id] === 0.12);
-check('v9 does not add entries for armies outside battle', !(String(idleArmy.id) in migratedBaselines));
+check('v8 -> v12 runs battle-baseline, vision and campaign migrations', v9Battle.applied.join(',') === '9,10,11,12' && typeof migratedBaselines === 'object');
+check('legacy battle state backfills active army org from its current value', migratedBaselines[activeArmy.id] === 0.12);
+check('migration does not add battle-baseline entries for idle armies', !(String(idleArmy.id) in migratedBaselines));
 const preseededBattle = structuredClone(v8Battle) as SaveGame & { world: Record<string, unknown> };
+preseededBattle.version = 9;
+preseededBattle.world.version = 9;
 preseededBattle.world.battleStartOrg = { [activeArmy.id]: 0.07 };
 const preservedBaseline = migrateSave(preseededBattle as SaveGame).save.world as unknown as { battleStartOrg: Record<number, number> };
-check('v9 preserves a valid opening baseline already present', preservedBaseline.battleStartOrg[activeArmy.id] === 0.07);
+check('v9 -> v12 preserves a valid battle-opening baseline', preservedBaseline.battleStartOrg[activeArmy.id] === 0.07);
+
+// v9 -> v10: old saves know their live home territory, but must not infer foreign fog memory.
+const legacyFog = structuredClone(r1.save) as SaveGame & { world: Record<string, unknown> };
+legacyFog.version = 9;
+legacyFog.world.version = 9;
+delete legacyFog.world.vision;
+const legacyFogWorld = legacyFog.world as unknown as typeof world;
+const ownFogProvince = legacyFogWorld.provinces.find((province) => province.owner === 0 && province.controller === 0)!;
+const enemyFogProvince = legacyFogWorld.provinces.find((province) => province.owner !== 0)!;
+const migratedFog = migrateSave(legacyFog as SaveGame);
+const fogForHost = (migratedFog.save.world as unknown as typeof world).vision[0]!;
+check('v9 -> v12 creates a vision record for every realm', migratedFog.applied.includes(10) && migratedFog.applied.at(-1) === CURRENT_SAVE_VERSION && migratedFog.save.world.vision.length === world.realms.length);
+check('v10 backfills only fully controlled home provinces as explored',
+  fogForHost.explored[ownFogProvince.id] === true && fogForHost.lastKnownOwner[ownFogProvince.id] === 0 &&
+  fogForHost.explored[enemyFogProvince.id] === false && fogForHost.lastKnownOwner[enemyFogProvince.id] === -2);
+
+// v10 -> v11: ordinary saves acquire multiplayer defaults without a live roster.
+const v10Defaults = structuredClone(r1.save) as SaveGame & { world: Record<string, unknown>; config: Record<string, unknown> };
+v10Defaults.version = 10;
+v10Defaults.world.version = 10;
+delete v10Defaults.world.multiplayer;
+delete v10Defaults.config.multiplayerVictory;
+const migratedDefaults = migrateSave(v10Defaults as SaveGame);
+check('v10 -> v11 supplies multiplayer defaults and v12 keeps an empty host roster',
+  migratedDefaults.applied.join(',') === '11,12' && migratedDefaults.save.world.multiplayer === null &&
+  migratedDefaults.save.config.multiplayerVictory.targetPreset === 'standard' &&
+  migratedDefaults.save.config.multiplayerVictory.preparationYears === 10 &&
+  migratedDefaults.save.config.multiplayerVictory.targetScore === 80 &&
+  migratedDefaults.save.config.multiplayerVictory.allianceCooldownYears === 1);
+
+// v11 -> v12: persisted transport status is reset, while valid host-private credentials survive.
+const v11CampaignSave = structuredClone(r1.save) as SaveGame & { world: Record<string, unknown> };
+v11CampaignSave.version = 11;
+v11CampaignSave.world.version = 11;
+const validV11Seat = {
+  peerId: 'guest-user-000001',
+  realmId: 1,
+  resumeToken: 'resume-secret-000001',
+  connected: true,
+  ready: true,
+  aiControlled: true,
+  reclaimPending: true,
+  disconnectedAtMs: 42,
+};
+v11CampaignSave.world.multiplayer = {
+  sessionId: '12345678-1234-1234-1234-123456789abc',
+  roster: [validV11Seat, { ...validV11Seat, peerId: 'short' }, { ...validV11Seat, resumeToken: 'bad' }],
+  rosterLocked: true,
+  matchStarted: true,
+  startedTick: 123,
+  preparationYears: 10,
+  targetScore: 80,
+  allianceCooldownYears: 1,
+  objectiveProvinces: [],
+  scoredThroughTick: 123,
+  scores: new Array<number>(8).fill(0),
+  battleScores: new Array<number>(8).fill(0),
+  allianceCooldownUntil: new Array<number>(8).fill(0),
+};
+const migratedCampaign = migrateSave(v11CampaignSave as SaveGame);
+const campaignRoster = (migratedCampaign.save.world.multiplayer as unknown as { roster: typeof validV11Seat[] }).roster;
+check('v11 -> v12 preserves valid resume credentials and resets connection/readiness state',
+  migratedCampaign.applied.join(',') === '12' && campaignRoster.length === 1 &&
+  campaignRoster[0]?.peerId === validV11Seat.peerId && campaignRoster[0]?.resumeToken === validV11Seat.resumeToken &&
+  campaignRoster[0]?.connected === false && campaignRoster[0]?.ready === false &&
+  campaignRoster[0]?.aiControlled === true && campaignRoster[0]?.reclaimPending === false &&
+  campaignRoster[0]?.disconnectedAtMs === null && migratedCampaign.save.world.multiplayer?.rosterLocked === true);
 
 // a save that somehow already carries a pool must not be reset: it is the player's money
 const withTax = structuredClone(r1.save) as SaveGame & { world: Record<string, unknown> };

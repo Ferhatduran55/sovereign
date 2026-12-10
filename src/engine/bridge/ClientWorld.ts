@@ -4,7 +4,8 @@ import type { NewGameConfig, SandboxState } from '../../shared/types/config';
 import type { Army, Battle, Corps, Courier, Siege } from '../../shared/types/entities';
 import type { DiplomacyState } from '../../shared/types/diplomacy';
 import type { EventLogEntry, TimelapseFrame, VictoryState } from '../../shared/types/events';
-import type { DeltaPacket } from '../../shared/types/protocol';
+import type { DeltaPacket, GuestVisibilityPacket } from '../../shared/types/protocol';
+import type { MultiplayerMatchView } from '../../shared/types/worldState';
 import type { ProvinceState, Realm, RegionWeather } from '../../shared/types/world';
 
 export class ClientWorld {
@@ -24,7 +25,13 @@ export class ClientWorld {
   weather: RegionWeather[] = [];
   diplomacy: DiplomacyState | null = null;
   events: EventLogEntry[] = [];
+  dynamicRoads: NonNullable<DeltaPacket['dynamicRoads']> = [];
+  dynamicBridges: NonNullable<DeltaPacket['dynamicBridges']> = [];
+  settlementChanges: NonNullable<DeltaPacket['settlementChanges']> = [];
   victory: VictoryState | null = null;
+  match: MultiplayerMatchView = { enabled: false, started: false, startedTick: -1, preparationYears: 0, targetScore: 0, allianceCooldownYears: 0, scores: [], battleScores: [] };
+  /** Non-null only for host-authoritative guest views. */
+  visibility: GuestVisibilityPacket | null = null;
   sandbox: SandboxState = { ...DEFAULT_SANDBOX };
   snapshots: TimelapseFrame[] = [];
   version = 0;
@@ -40,7 +47,12 @@ export class ClientWorld {
     this.battles.clear();
     this.corps.clear();
     this.events = [];
+    this.dynamicRoads = [];
+    this.dynamicBridges = [];
+    this.settlementChanges = [];
     this.victory = null;
+    this.match = { enabled: false, started: false, startedTick: -1, preparationYears: 0, targetScore: 0, allianceCooldownYears: 0, scores: [], battleScores: [] };
+    this.visibility = null;
     this.snapshots = [];
     this.diplomacy = null;
     this.ready = false;
@@ -91,8 +103,13 @@ export class ClientWorld {
     for (const c of p.corps) this.corps.set(c.id, c);
     for (const id of p.corpsRemoved) this.corps.delete(id);
     if (p.weather) this.weather = p.weather;
+    if (p.dynamicRoads !== null && p.dynamicRoads !== undefined) this.dynamicRoads = p.dynamicRoads;
+    if (p.dynamicBridges !== null && p.dynamicBridges !== undefined) this.dynamicBridges = p.dynamicBridges;
+    if (p.settlementChanges !== null && p.settlementChanges !== undefined) this.settlementChanges = p.settlementChanges;
     if (p.diplomacy) this.diplomacy = p.diplomacy;
     if (p.victory !== null || p.full) this.victory = p.victory;
+    this.match = p.match;
+    if (p.visibility) this.visibility = p.visibility;
     if (p.sandbox) this.sandbox = p.sandbox;
     if (p.snapshots) this.snapshots = p.snapshots;
     if (p.events.length) {

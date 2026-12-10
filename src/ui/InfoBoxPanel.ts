@@ -11,7 +11,7 @@ import { armyTotal, recruitCost } from '../engine/combat/ArmyTemplate';
 import { buildingCost } from '../engine/sim/EconomySystem';
 import { fmtNum } from '../shared/util/math';
 import { bar, button, clear, div, el, interactionGuard, select, span } from './dom';
-import { iconButton, warnLine, chip, closeButton, glyphButton } from './design/chrome';
+import { iconButton, warnLine, chip, closeButton, glyph, glyphButton } from './design/chrome';
 import type { IconName } from './design/icons';
 import { bound } from './i18n-bindings';
 import type { GameApi } from './GameApi';
@@ -112,10 +112,11 @@ export class InfoBoxPanel {
     return div('irow', span('il', label), typeof value === 'string' ? span('iv', value) : value);
   }
 
-  private header(title: string, sub: string, color: number, emblem: number, banner?: import('../shared/types/world').BannerDesign): HTMLElement {
+  private header(title: string | HTMLElement, sub: string, color: number, emblem: number, banner?: import('../shared/types/world').BannerDesign): HTMLElement {
     const img = el('img', 'crest');
     img.src = crestDataUrl(banner ?? color, emblem, 56);
-    return div('ihead', img, div('ititle', div('iname', title), div('isub', sub)), closeButton(() => this.api.clearSelection()));
+    const titleNode = typeof title === 'string' ? div('iname', title) : title;
+    return div('ihead', img, div('ititle', titleNode, div('isub', sub)), closeButton(() => this.api.clearSelection()));
   }
 
   /* ---------------------------------------------------------------- province */
@@ -267,8 +268,9 @@ export class InfoBoxPanel {
     let best = -1;
     let bd = 1e9;
     const wars = cw.diplomacy?.wars ?? [];
+    const currentlyVisible = cw.visibility ? new Set(cw.visibility.visible) : null;
     for (const p of cw.provinces) {
-      if (p.owner === cw.playerRealm || p.owner < 0) continue;
+      if (p.owner === cw.playerRealm || p.owner < 0 || (currentlyVisible && !currentlyVisible.has(p.id))) continue;
       const atWar = wars.some((w) => (w.attackers.includes(cw.playerRealm) && w.defenders.includes(p.owner)) || (w.defenders.includes(cw.playerRealm) && w.attackers.includes(p.owner)));
       if (!atWar) continue;
       const g = this.api.geo().provinces[p.id]!;
@@ -335,7 +337,13 @@ export class InfoBoxPanel {
     acts.append(
       iconButton('manpower', `${t('act.summon')}`, () => api.send({ type: 'summon', leadId: a.id, ids: [] }), 'btn small', t('act.summonTip')),
       iconButton('alert', `${t('act.detach')}`, () => api.send({ type: 'detach', ids }), 'btn small'),
-      iconButton('march', `${t('act.kurultay')}`, () => api.openCouncil(a.siege >= 0 ? 'siege' : a.battle >= 0 ? 'battle' : 'campaign', a.id, -1), 'btn small'),
+      iconButton('march', `${t('act.kurultay')}`, () => {
+        if (a.siege >= 0) {
+          const siege = cw.sieges.get(a.siege);
+          if (siege) api.openCouncil('siege', a.id, siege.province);
+        } else if (a.battle >= 0) api.openCouncil('battle', a.id, -1);
+        else api.openCouncil('campaign', a.id, -1);
+      }, 'btn small'),
     );
     this.body.append(acts);
     const orders = (['none', 'patrol', 'defend', 'hunt', 'raid', 'besiege', 'escort'] as OrderKind[]).map((o) => ({ value: o, label: tt(`order.${o}`) }));
@@ -343,7 +351,10 @@ export class InfoBoxPanel {
       div('order-row', span('il', t('info.orders')), select(orders, a.order.kind, (v) => {
         let province = a.lastProvince;
         let entity = -1;
-        if (v === 'raid' || v === 'besiege') province = this.nearestEnemyProvince(a);
+        if (v === 'raid' || v === 'besiege') {
+          province = this.nearestEnemyProvince(a);
+          if (province < 0) return;
+        }
         if (v === 'escort' && armies.length > 1) entity = armies[0]!.id;
         const targetIds = v === 'escort' && armies.length > 1 ? ids.slice(1) : ids;
         api.send({ type: 'order', ids: targetIds, kind: v, province, entity });
@@ -417,14 +428,16 @@ export class InfoBoxPanel {
     if (!c) return;
     const geo = api.geo();
     const realm = cw.realms.get(c.owner);
-    this.body.append(this.header(`${PAYLOAD_ICON[c.payload]} ${tt(`payload.${c.trade ? 'trade' : c.payload}`)}`, `${c.type === 'caravan' ? t('info.caravan') : t('info.courier')} · ${realmName(cw, c.owner)}`, realm?.color ?? 0x777777, realm?.emblem ?? 0));
+    const payloadIcon = c.type === 'caravan' ? 'caravan' : PAYLOAD_ICON[c.payload];
+    const payloadTitle = div('iname courier-title', glyph(payloadIcon, 16), span('', tt(`payload.${c.trade ? 'trade' : c.payload}`)));
+    this.body.append(this.header(payloadTitle, `${c.type === 'caravan' ? t('info.caravan') : t('info.courier')} · ${realmName(cw, c.owner)}`, realm?.color ?? 0x777777, realm?.emblem ?? 0));
     this.body.append(
       this.row(t('couriers.from'), geo.provinces[c.origin]?.name ?? ''),
       this.row(t('couriers.to'), geo.provinces[c.dest]?.name ?? ''),
       this.row(t('couriers.etaLabel'), `${c.eta.toFixed(1)} ${t('unit.days')}`),
       this.row(t('couriers.route'), tt(`route.${c.mode}`)),
       this.row(t('couriers.risk'), (() => {
-        const r = span('riskpill', `${Math.round(c.risk * 100)}%`);
+        const r = span('riskpill', c.risk < 0 ? '—' : `${Math.round(c.risk * 100)}%`);
         r.style.background = riskColor(c.risk);
         return r;
       })()),

@@ -187,7 +187,7 @@ function think(ctx: SimContext, r: Realm): void {
     for (const o of neighborRealms(ctx, r)) {
       const O = w.realms[o]!;
       if (!O.alive || hasTreaty(w, 'truce', r.id, o) || isFriendly(w, r.id, o) || hasTreaty(w, 'nap', r.id, o)) continue;
-      if (o === w.playerRealm && day < AI.playerGraceDays) continue;
+      if ((o === w.playerRealm || O.isPlayer) && day < AI.playerGraceDays) continue;
       const ratio = realmStrength(w, o) / Math.max(1, my);
       // the throne holder is everyone's rival — otherwise a realm parks on the free city uncontested
       const throne = w.throneHolder === o ? AI.throneRivalryBonus : 0;

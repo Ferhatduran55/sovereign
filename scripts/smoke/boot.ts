@@ -125,4 +125,4 @@ handle?.dispose();
 await server.close().catch(() => undefined);
 clearTimeout(watchdog);
 console.log(failures === 0 ? 'PASS: boot smoke' : `FAIL: ${failures} check(s) failed`);
-process.exit(failures === 0 ? 0 : 1);
+process.exitCode = failures === 0 ? 0 : 1;

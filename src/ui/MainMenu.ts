@@ -1,7 +1,7 @@
 /** Main Menu, New Game customization wizard, Load screen entry and loading overlay. */
 import {
   BANNER_BORDERS, BANNER_COLORS, BANNER_PATTERNS, DIFFICULTIES, EMBLEM_COLORS, EMBLEMS,
-  PROVINCE_SCALES, VICTORY_KINDS, WORLD_TYPES, defaultNewGame, randomBanner,
+  MULTIPLAYER_VICTORY_PRESETS, PROVINCE_SCALES, VICTORY_KINDS, WORLD_TYPES, defaultNewGame, randomBanner,
 } from '../shared/types/config';
 import type { NewGameConfig } from '../shared/types/config';
 import { CULTURES } from '../shared/types/world';
@@ -13,12 +13,15 @@ import { repaintIcons } from './design/install';
 import { icon } from './design/icons';
 import { iconButton, glyphButton } from './design/chrome';
 import type { PlainKey } from '../shared/i18n';
-import { cultureDesc } from './i18n-bindings';
+import { cultureDesc, victoryPresetLabel } from './i18n-bindings';
 
 export interface MenuHandlers {
   newGame(cfg: NewGameConfig): void;
+  hostGame(cfg: NewGameConfig): void;
   openLoad(): void;
   openSettings(): void;
+  openLanTest(): void;
+  openLanGame(): void;
   continueGame(): void;
   hasContinue(): Promise<boolean>;
 }
@@ -96,6 +99,8 @@ export class MainMenu {
         this.render();
       }, 'btn big primary'),
       mk('menu.continue', () => this.h.continueGame(), 'btn big', !this.canContinue),
+      mk('menu.joinLan', () => this.h.openLanGame()),
+      mk('menu.lanTest', () => this.h.openLanTest()),
       mk('menu.load', () => this.h.openLoad()),
       mk('menu.settings', () => this.h.openSettings()),
       mk('menu.guide', () => {
@@ -231,6 +236,19 @@ export class MainMenu {
       field(t('new.lakeDensity'), slider(0.0, 2.0, 0.1, c.lakeDensity, (v) => (c.lakeDensity = v), (v) => `${Math.round(v * 100)}%`)),
       field(t('new.rivals'), slider(1, 7, 1, c.rivals, (v) => (c.rivals = v))),
       field(t('new.victory'), select(VICTORY_KINDS.map((v) => ({ value: v, label: tt(`victory.${v}`) })), c.victory, (v) => (c.victory = v))),
+      div('multiplayer-victory-settings',
+        el('h4', '', t('new.multiplayerVictory')),
+        field(t('new.victoryPreset'), select((Object.keys(MULTIPLAYER_VICTORY_PRESETS) as (keyof typeof MULTIPLAYER_VICTORY_PRESETS)[])
+          .map((preset) => ({ value: preset, label: victoryPresetLabel(preset) })),
+        c.multiplayerVictory.targetPreset, (preset) => {
+          c.multiplayerVictory.targetPreset = preset;
+          c.multiplayerVictory.targetScore = MULTIPLAYER_VICTORY_PRESETS[preset];
+          this.render();
+        })),
+        field(t('new.preparationYears'), slider(0, 30, 1, c.multiplayerVictory.preparationYears, (value) => { c.multiplayerVictory.preparationYears = value; })),
+        field(t('new.targetScore'), slider(25, 200, 5, c.multiplayerVictory.targetScore, (value) => { c.multiplayerVictory.targetScore = value; })),
+        field(t('new.allianceCooldownYears'), slider(0, 5, 0.5, c.multiplayerVictory.allianceCooldownYears, (value) => { c.multiplayerVictory.allianceCooldownYears = value; })),
+      ),
       field(t('new.difficulty'), select(DIFFICULTIES.map((v) => ({ value: v, label: tt(`difficulty.${v}`) })), c.difficulty, (v) => (c.difficulty = v))),
       field(t('new.wealth'), slider(200, 2000, 50, c.startingWealth, (v) => (c.startingWealth = v))),
       field(t('new.development'), slider(1, 8, 1, c.startingDevelopment, (v) => (c.startingDevelopment = v))),
@@ -243,7 +261,8 @@ export class MainMenu {
     box.append(cols, div('row', button(t('common.back'), () => {
       this.screen = 'main';
       this.render();
-    }), button(t('new.start'), () => this.h.newGame({ ...c, banner: { ...c.banner } }), 'btn big primary')));
+    }), button(t('new.start'), () => this.h.newGame({ ...c, banner: { ...c.banner } }), 'btn big'),
+    button(t('new.startHost'), () => this.h.hostGame({ ...c, banner: { ...c.banner } }), 'btn big primary')));
     this.body.append(box);
   }
 }

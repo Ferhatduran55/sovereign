@@ -17,10 +17,16 @@ installDom({ mode: 'ok' });
 
 const { en, } = await import('../src/shared/i18n/locales/en');
 const { tr } = await import('../src/shared/i18n/locales/tr');
-const { setLanguage, paramsOf, isParameterised } = await import('../src/shared/i18n');
+const { setLanguage, paramsOf, isParameterised, tt } = await import('../src/shared/i18n');
 const { BINDINGS, bound, edictPro, edictCon, doctrineLine, cultureDesc } = await import('../src/ui/i18n-bindings');
-const { EDICT_DEFS } = await import('../src/data/edicts');
+const { EDICT_DEFS, EDICT_PILLARS, ZERO_EFFECTS } = await import('../src/data/edicts');
 const { CULTURE_DEFS } = await import('../src/data/cultures');
+const { BUILDING_IDS } = await import('../src/data/buildings');
+const { DOCTRINE_DEFS } = await import('../src/data/doctrines');
+const { UNIT_TYPES, ORDER_KINDS, COURIER_PAYLOADS, PRESETS } = await import('../src/shared/types/entities');
+const { BIOMES, CULTURES, SEASONS, WEATHER_KINDS, TRAITS } = await import('../src/shared/types/world');
+const { BANNER_BORDERS, BANNER_PATTERNS, DIFFICULTIES, PROVINCE_SCALES, QUALITY_PRESETS, VICTORY_KINDS, WORLD_TYPES } = await import('../src/shared/types/config');
+const { DIPLOMACY_ACTIONS } = await import('../src/shared/types/diplomacy');
 
 type Dict = Record<string, string>;
 const EN = en as unknown as Dict;
@@ -80,6 +86,9 @@ const CALL_SITE_BOUND: Record<string, string> = {
   'court.age': 'a character age, live',
   'divan.founding': 'the engine\'s own founding progress, 0..1',
   'court.house': 'the dynasty name of the viewed realm',
+  'diplo.offerCede': 'the province names included in an incoming peace offer',
+  'diplo.offerPay': 'the recipient-side payment amount in an incoming peace offer',
+  'diplo.offerReceive': 'the recipient-side receipt amount in an incoming peace offer',
   'hud.heldTax': 'the tax assessed but not yet delivered, live every month',
   'hud.groupAssigned': 'the corps number the player just pressed',
   'info.armiesN': 'how many armies are stacked in the tile',
@@ -87,6 +96,12 @@ const CALL_SITE_BOUND: Record<string, string> = {
   'info.occupiedBy': 'the occupier and the owner, both live',
   'info.siegeOf': 'the province under siege',
   'info.totalMen': 'the summed strength of the selected armies',
+  'lanGame.inviteTitle': 'the invite number shown for each parallel guest connection',
+  'lanGame.status.guestError': 'a protocol error returned by the guest session boundary',
+  'lanGame.status.snapshotProgress': 'the live number of verified transfer chunks received',
+  'lanGame.status.snapshotReady': 'the assigned realm and tick of the accepted initial snapshot',
+  'lanGame.status.welcome': 'the host-assigned realm in the live welcome frame',
+  'lanGame.status.workerRejected': 'a rejection reason returned by the host Worker',
   'ledger.armiesCount': 'the corps strength shown in the ledger row',
   'ledger.corpsName': 'the corps label, which carries its number',
   'task.invest': 'the building being invested in, chosen in the drawer',
@@ -139,6 +154,62 @@ const shapeMismatch = Object.keys(EN)
   .filter((k) => paramsOf(k as never).sort().join(',') !== [...(TR[k] ?? '').matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(','))
   .sort();
 check('tr uses exactly the same placeholders as en', shapeMismatch.length === 0, shapeMismatch.slice(0, 6).join(', '));
+
+// ---- 4b. data-composed labels resolve instead of leaking raw keys -------------------------------
+const runtimeKeys = new Set<string>();
+const add = (prefix: string, values: readonly (string | number)[]): void => {
+  values.forEach((value) => runtimeKeys.add(`${prefix}.${value}`));
+};
+add('loading', ['start', 'terrain', 'rivers', 'provinces', 'settlements', 'roads', 'raster', 'done', 'upload']);
+add('worldtype', WORLD_TYPES);
+add('scale', PROVINCE_SCALES);
+add('pattern', BANNER_PATTERNS);
+add('border', BANNER_BORDERS);
+add('culture', CULTURES);
+add('victory', [...VICTORY_KINDS, 'defeat']);
+add('difficulty', DIFFICULTIES);
+add('quality', QUALITY_PRESETS);
+add('detail', [1, 2, 3]);
+add('tier', ['city', 'tactical', 'operational', 'strategic']);
+add('mapmode', ['terrain', 'political', 'supply', 'diplomacy']);
+add('season', SEASONS);
+add('weather', WEATHER_KINDS);
+add('unit', UNIT_TYPES);
+add('biome', BIOMES);
+add('settlement', ['city', 'castle', 'village', 'none']);
+add('building', BUILDING_IDS);
+add('stance', ['idle', 'march', 'camp', 'siege', 'ambush', 'patrol', 'rout', 'battle', 'defend', 'hunt', 'raid', 'escort']);
+add('order', ORDER_KINDS);
+add('route', ['fastest', 'safest']);
+add('title', ['king', 'heir', 'marshal', 'bailiff']);
+add('trait', TRAITS);
+add('action', DIPLOMACY_ACTIONS);
+DIPLOMACY_ACTIONS.forEach((action) => runtimeKeys.add(`action.${action}.tip`));
+add('status', ['war', 'alliance', 'nap', 'trade', 'truce', 'vassal', 'coalition']);
+add('result', ['accepted', 'rejected', 'success', 'failure', 'disaster']);
+add('pillar', EDICT_PILLARS);
+add('siegemode', ['starve', 'assault']);
+add('divanfocus', ['balanced', 'economy', 'military', 'defense', 'stability']);
+add('preset', PRESETS);
+add('sbtreaty', ['war', 'peace', 'alliance', 'nap', 'trade']);
+add('reason', ['rout', 'shattered', 'cornered', 'outnumbered']);
+add('payload', [...COURIER_PAYLOADS, 'tax', 'trade']);
+add('council', ['battle', 'siege', 'campaign']);
+add('mod', ['cavalry', 'rain', 'mud', 'enemyLight', 'infantry', 'hills', 'enemyRanged', 'forest', 'scouting', 'fog', 'overcast', 'winter', 'supplies', 'walls', 'siegeTrain', 'garrisonLow']);
+add('fx', Object.keys(ZERO_EFFECTS));
+add('doctrine', DOCTRINE_DEFS.flatMap((doctrine) => [`${doctrine.id}.name`, `${doctrine.id}.desc`]));
+add('edict', EDICT_DEFS.flatMap((edict) => [`${edict.id}.name`, `${edict.id}.desc`]));
+add('unitname', CULTURES.flatMap((culture) => UNIT_TYPES.map((unit) => `${culture}.${unit}`)));
+add('city', ['keep', 'barracks', 'market', 'council', 'granary', 'gates']);
+for (const reason of ['abandoned', 'invalid', 'expired']) runtimeKeys.add(`siege.lift.${reason}`);
+
+const unresolvedRuntimeKeys = [...runtimeKeys].filter((key) => tt(key) === key).sort();
+check(`all ${runtimeKeys.size} data-composed labels resolve`, unresolvedRuntimeKeys.length === 0, unresolvedRuntimeKeys.slice(0, 10).join(', '));
+for (const lang of ['en', 'tr'] as const) {
+  setLanguage(lang);
+  const unresolved = [...runtimeKeys].filter((key) => tt(key) === key).sort();
+  check(`[${lang}] runtime labels never render as raw keys`, unresolved.length === 0, unresolved.slice(0, 10).join(', '));
+}
 
 // ---- 5. derived edict lines are sane -----------------------------------------------------------
 console.log('\ni18n · derived edict lines');

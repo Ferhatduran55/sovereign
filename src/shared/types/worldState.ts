@@ -12,6 +12,70 @@ import type {
   BridgeSite, ProvinceState, Realm, RegionWeather, RoadPath, SettlementKind, TerrainMod,
 } from './world';
 
+export interface MultiplayerRosterSeat {
+  peerId: string;
+  realmId: number;
+  /** Opaque guest-held resume secret; host stores it here, while only that peer's join/welcome frames carry it. */
+  resumeToken: string;
+  connected: boolean;
+  ready: boolean;
+  aiControlled: boolean;
+  reclaimPending: boolean;
+  disconnectedAtMs: number | null;
+}
+
+/** Host-only persistent campaign metadata; never included in guest DeltaPackets. */
+export interface MultiplayerCampaignState {
+  sessionId: string;
+  roster: MultiplayerRosterSeat[];
+  rosterLocked: boolean;
+  matchStarted: boolean;
+  startedTick: number;
+  preparationYears: number;
+  targetScore: number;
+  allianceCooldownYears: number;
+  objectiveProvinces: number[];
+  scoredThroughTick: number;
+  scores: number[];
+  battleScores: number[];
+  allianceCooldownUntil: number[];
+}
+
+export interface SessionLobbyRealm {
+  id: number;
+  name: string;
+  color: number;
+  alive: boolean;
+}
+
+export interface SessionLobbySeat {
+  peerId: string;
+  realmId: number;
+  connected: boolean;
+  ready: boolean;
+  reclaimPending: boolean;
+  aiControlled: boolean;
+}
+
+export interface SessionLobbyState {
+  hostRealm: number;
+  rosterLocked: boolean;
+  matchStarted: boolean;
+  realms: SessionLobbyRealm[];
+  seats: SessionLobbySeat[];
+}
+
+export interface MultiplayerMatchView {
+  enabled: boolean;
+  started: boolean;
+  startedTick: number;
+  preparationYears: number;
+  targetScore: number;
+  allianceCooldownYears: number;
+  scores: number[];
+  battleScores: number[];
+}
+
 export interface WorldState {
   version: number;
   config: NewGameConfig;
@@ -32,7 +96,11 @@ export interface WorldState {
   battleStartOrg: Record<number, number>;
   nextEventId: number;
   playerRealm: number;
+  /** Null in ordinary campaigns; host credentials stay in its save/Worker and guests keep only their own token locally. */
+  multiplayer: MultiplayerCampaignState | null;
   realms: Realm[];
+  /** Host-authoritative, per-realm fog memory persisted with the campaign save. */
+  vision: RealmVisionState[];
   provinces: ProvinceState[];
   armies: Army[];
   corps: Corps[];
@@ -53,5 +121,14 @@ export interface WorldState {
   throneHolder: number;
   throneSince: number;
   battlesWon: number[];
+}
+
+/** Per-realm province visibility and stale ownership memory. -2 means never explored; -1 is known neutral. */
+export interface RealmVisionState {
+  realmId: number;
+  current: boolean[];
+  explored: boolean[];
+  lastKnownOwner: number[];
+  lastSeenTick: number[];
 }
 

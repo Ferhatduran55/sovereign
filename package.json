@@ -32,7 +32,9 @@
     "design:audit": "tsx scripts/design/audit.ts",
     "design": "npm run design:gallery && npm run design:plates && npm run design:audit",
     "uidomprobe": "tsx scripts/uidomprobe.ts",
-    "i18nprobe": "tsx scripts/i18nprobe.ts"
+    "i18nprobe": "tsx scripts/i18nprobe.ts",
+    "multiplayerprobe": "tsx scripts/multiplayerprobe.ts",
+    "multiplayerbrowserprobe": "tsx scripts/multiplayerbrowserprobe.ts"
   },
   "dependencies": {
     "@fontsource/cinzel": "^5.3.1",

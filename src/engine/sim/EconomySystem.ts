@@ -152,8 +152,8 @@ export function recalcRealms(ctx: SimContext): void {
   const diff = DIFFICULTY_PROFILES[w.config.difficulty] ?? DIFFICULTY_PROFILES.normal;
   for (const r of w.realms) {
     const fx = aggregateEdicts(r.edicts);
-    // The player is realm 0 by construction (WorldState.create); the AI rows get the AI multipliers.
-    const isPlayer = r.id === 0;
+    // The host player realm and any seated LAN guest realms use the player-side difficulty profile.
+    const isPlayer = r.id === w.playerRealm || r.isPlayer;
     const incomeMul = isPlayer ? 1 : diff.aiIncomeMul;
     const manpowerMul = isPlayer ? 1 : diff.aiManpowerMul;
     const upkeepMul = isPlayer ? diff.playerUpkeepMul : 1;

@@ -5,6 +5,29 @@ import { addRel, atWar, emit, getRel, hasTreaty, overlordOf, realmStrength } fro
 import type { SimContext } from './WorldState';
 import { spawnTradeCaravan } from './CourierSystem';
 import { AI_BALANCE as AI } from '../content/balance/ai';
+import { DAYS_PER_YEAR, TICKS_PER_DAY } from '../../shared/types/world';
+
+function isHumanRealm(ctx: SimContext, realmId: number): boolean {
+  const world = ctx.world;
+  return realmId === world.playerRealm || world.realms[realmId]?.isPlayer === true;
+}
+
+function startAllianceCooldown(ctx: SimContext, realmIds: readonly number[]): void {
+  const world = ctx.world;
+  const match = world.multiplayer;
+  if (!match?.matchStarted) return;
+  const until = world.tick + Math.round(match.allianceCooldownYears * DAYS_PER_YEAR * TICKS_PER_DAY);
+  for (const realmId of realmIds) {
+    if (isHumanRealm(ctx, realmId) && realmId >= 0 && realmId < match.allianceCooldownUntil.length) {
+      match.allianceCooldownUntil[realmId] = Math.max(match.allianceCooldownUntil[realmId] ?? 0, until);
+    }
+  }
+}
+
+function allianceCooldownActive(ctx: SimContext, realmId: number): boolean {
+  const match = ctx.world.multiplayer;
+  return isHumanRealm(ctx, realmId) && !!match?.matchStarted && (match.allianceCooldownUntil[realmId] ?? 0) > ctx.world.tick;
+}
 
 // Phase 3.8: 1080 days (3 years) of forced peace made the world stall; 240 days lets a won war
 // be followed up while still giving the loser time to recover.
@@ -30,7 +53,9 @@ export function declareWar(ctx: SimContext, a: number, d: number): boolean {
   const D = w.realms[d];
   if (!A || !D || !A.alive || !D.alive || a === d || atWar(w, a, d)) return false;
   if (hasTreaty(w, 'truce', a, d) || hasTreaty(w, 'vassal', a, d)) return false;
-  const brokePact = hasTreaty(w, 'nap', a, d) || hasTreaty(w, 'alliance', a, d);
+  const brokeAlliance = hasTreaty(w, 'alliance', a, d);
+  const brokePact = hasTreaty(w, 'nap', a, d) || brokeAlliance;
+  if (brokeAlliance) startAllianceCooldown(ctx, [a, d]);
   removeTreaties(ctx, a, d, ['nap', 'alliance', 'trade']);
   const war: War = { id: w.diplomacy.nextId++, attackers: [a], defenders: [d], started: w.tick, warscore: 0, battleScore: 0, leaderA: a, leaderD: d };
   const inCoalition = w.diplomacy.coalitions.some((c) => c.target === d && c.members.includes(a));
@@ -40,14 +65,14 @@ export function declareWar(ctx: SimContext, a: number, d: number): boolean {
     const vD = overlordOf(w, x.id) === d;
     if (vD || (hasTreaty(w, 'alliance', x.id, d) && ctx.rng.chance(0.85) && !atWar(w, x.id, d))) {
       war.defenders.push(x.id);
-      if (x.id === w.playerRealm) emit(ctx, 'war', x.id, { a: A.name, d: D.name, called: 1 }, 'warn', { other: a });
+      if (isHumanRealm(ctx, x.id)) emit(ctx, 'war', x.id, { a: A.name, d: D.name, called: 1 }, 'warn', { other: a });
     } else if (vA || (hasTreaty(w, 'alliance', x.id, a) && ctx.rng.chance(0.7) && !atWar(w, x.id, a))) war.attackers.push(x.id);
   }
   w.diplomacy.wars.push(war);
   w.diplomacy.infamy[a] = (w.diplomacy.infamy[a] ?? 0) + (inCoalition ? 0 : 14) + (brokePact ? 8 : 0);
   addRel(w, a, d, -40);
   A.prestige = Math.max(0, A.prestige - (brokePact ? 8 : 0));
-  emit(ctx, 'war', a, { a: A.name, d: D.name }, a === w.playerRealm ? 'info' : d === w.playerRealm ? 'bad' : 'info', { other: d });
+  emit(ctx, 'war', a, { a: A.name, d: D.name }, isHumanRealm(ctx, a) ? 'info' : isHumanRealm(ctx, d) ? 'bad' : 'info', { other: d });
   return true;
 }
 
@@ -119,7 +144,7 @@ export function proposePeace(ctx: SimContext, from: number, to: number, terms: P
   const w = ctx.world;
   const war = findWar(ctx, from, to);
   if (!war) return false;
-  if (to === w.playerRealm) {
+  if (isHumanRealm(ctx, to)) {
     if (!w.diplomacy.offers.some((o) => o.from === from && o.to === to && o.action === 'proposePeace')) w.diplomacy.offers.push({ id: w.diplomacy.nextId++, from, to, action: 'proposePeace', terms, expires: w.tick + 600 });
     emit(ctx, 'offer', to, { from: w.realms[from]!.name, action: 'proposePeace' }, 'warn', { other: from });
     return true;
@@ -150,7 +175,11 @@ function treatyAcceptable(ctx: SimContext, kind: TreatyKind, from: number, to: n
 export function proposeTreaty(ctx: SimContext, kind: 'alliance' | 'nap' | 'trade', from: number, to: number): boolean {
   const w = ctx.world;
   if (hasTreaty(w, kind, from, to)) return false;
-  if (to === w.playerRealm) {
+  if (kind === 'alliance' && (allianceCooldownActive(ctx, from) || allianceCooldownActive(ctx, to))) {
+    emit(ctx, 'treaty', from, { action: kind, result: 'cooldown', target: w.realms[to]?.name ?? '' }, 'warn', { other: to });
+    return false;
+  }
+  if (isHumanRealm(ctx, to)) {
     if (!w.diplomacy.offers.some((o) => o.from === from && o.to === to && o.action === kind)) w.diplomacy.offers.push({ id: w.diplomacy.nextId++, from, to, action: kind, terms: null, expires: w.tick + 600 });
     emit(ctx, 'offer', to, { from: w.realms[from]!.name, action: kind }, 'info', { other: from });
     return true;
@@ -170,11 +199,12 @@ export function vassalize(ctx: SimContext, from: number, to: number): boolean {
   const w = ctx.world;
   const F = w.realms[from]!;
   const T = w.realms[to]!;
-  const ok = !atWar(w, from, to) && realmStrength(w, from) > realmStrength(w, to) * 2.5 && F.provinceCount > T.provinceCount * 1.5 && !T.vassalOf && T.id !== w.playerRealm;
+  const ok = !atWar(w, from, to) && realmStrength(w, from) > realmStrength(w, to) * 2.5 && F.provinceCount > T.provinceCount * 1.5 && T.vassalOf < 0 && !isHumanRealm(ctx, T.id);
   if (!ok) {
     emit(ctx, 'treaty', from, { action: 'vassalize', result: 'rejected', target: T.name }, 'warn', { other: to });
     return false;
   }
+  if (hasTreaty(w, 'alliance', from, to)) startAllianceCooldown(ctx, [from, to]);
   removeTreaties(ctx, from, to, ['nap', 'alliance']);
   addTreaty(ctx, 'vassal', from, to, -1);
   T.vassalOf = from;
@@ -187,6 +217,8 @@ export function breakTreaty(ctx: SimContext, from: number, to: number): void {
   const w = ctx.world;
   const had = w.diplomacy.treaties.some((t) => ['alliance', 'nap', 'trade', 'vassal'].includes(t.kind) && ((t.a === from && t.b === to) || (t.a === to && t.b === from)));
   if (!had) return;
+  const brokeAlliance = hasTreaty(w, 'alliance', from, to);
+  if (brokeAlliance) startAllianceCooldown(ctx, [from, to]);
   const wasVassal = overlordOf(w, to) === from || overlordOf(w, from) === to;
   removeTreaties(ctx, from, to, ['alliance', 'nap', 'trade', 'vassal']);
   if (wasVassal) {
@@ -216,7 +248,7 @@ export function callCoalition(ctx: SimContext, caller: number, target: number): 
   }
   if (!c.members.includes(caller)) c.members.push(caller);
   for (const x of w.realms) {
-    if (!x.alive || x.id === target || c.members.includes(x.id) || x.id === w.playerRealm) continue;
+    if (!x.alive || x.id === target || c.members.includes(x.id) || isHumanRealm(ctx, x.id)) continue;
     if (getRel(w, x.id, target) < 10 && getRel(w, x.id, caller) > -20 && !hasTreaty(w, 'alliance', x.id, target) && ctx.rng.chance(0.55 + w.diplomacy.infamy[target]! * 0.004)) c.members.push(x.id);
   }
   emit(ctx, 'coalition', caller, { target: w.realms[target]!.name, n: c.members.length }, 'warn', { other: target });
@@ -234,6 +266,10 @@ export function checkRealmDeath(ctx: SimContext): void {
     r.alive = false;
     w.armies = w.armies.filter((a) => a.owner !== r.id);
     w.couriers = w.couriers.filter((c) => c.owner !== r.id);
+    const alliancePartners = w.diplomacy.treaties
+      .filter((treaty) => treaty.kind === 'alliance' && (treaty.a === r.id || treaty.b === r.id))
+      .map((treaty) => treaty.a === r.id ? treaty.b : treaty.a);
+    startAllianceCooldown(ctx, alliancePartners);
     w.diplomacy.treaties = w.diplomacy.treaties.filter((t) => t.a !== r.id && t.b !== r.id);
     for (const x of w.realms) if (x.vassalOf === r.id) x.vassalOf = -1;
     for (const war of [...w.diplomacy.wars]) {
@@ -241,7 +277,7 @@ export function checkRealmDeath(ctx: SimContext): void {
       war.defenders = war.defenders.filter((x) => x !== r.id);
       if (war.attackers.length === 0 || war.defenders.length === 0) w.diplomacy.wars = w.diplomacy.wars.filter((x) => x.id !== war.id);
     }
-    emit(ctx, 'conquest', r.id, { name: r.name, destroyed: 1 }, r.id === w.playerRealm ? 'bad' : 'warn');
+    emit(ctx, 'conquest', r.id, { name: r.name, destroyed: 1 }, isHumanRealm(ctx, r.id) ? 'bad' : 'warn');
   }
 }
 
@@ -296,7 +332,7 @@ export function monthlyDiplomacy(ctx: SimContext): void {
     if ((w.diplomacy.infamy[r.id] ?? 0) > 35) {
       const c = w.diplomacy.coalitions.find((x) => x.target === r.id);
       if (!c || c.members.length < 2) {
-        const cand = w.realms.find((x) => x.alive && x.id !== r.id && x.id !== w.playerRealm && getRel(w, x.id, r.id) < 15 && !hasTreaty(w, 'alliance', x.id, r.id));
+        const cand = w.realms.find((x) => x.alive && x.id !== r.id && !isHumanRealm(ctx, x.id) && getRel(w, x.id, r.id) < 15 && !hasTreaty(w, 'alliance', x.id, r.id));
         if (cand) callCoalition(ctx, cand.id, r.id);
       }
     }
@@ -306,7 +342,7 @@ export function monthlyDiplomacy(ctx: SimContext): void {
     c.members = c.members.filter((m) => w.realms[m]?.alive);
     if (!target.alive || c.members.length < 2) continue;
     for (const m of c.members) {
-      if (m === w.playerRealm || atWar(w, m, c.target) || !ctx.rng.chance(0.3)) continue;
+      if (isHumanRealm(ctx, m) || atWar(w, m, c.target) || !ctx.rng.chance(0.3)) continue;
       declareWar(ctx, m, c.target);
     }
   }
@@ -341,6 +377,10 @@ export function answerOffer(ctx: SimContext, offerId: number, accept: boolean): 
     const war = findWar(ctx, o.from, o.to);
     if (war && o.terms) endWar(ctx, war, o.terms, o.from, o.to);
   } else if (o.action === 'alliance' || o.action === 'nap' || o.action === 'trade') {
+    if (o.action === 'alliance' && (allianceCooldownActive(ctx, o.from) || allianceCooldownActive(ctx, o.to))) {
+      emit(ctx, 'treaty', o.to, { action: o.action, result: 'cooldown', target: w.realms[o.from]!.name }, 'warn', { other: o.from });
+      return;
+    }
     addTreaty(ctx, o.action, o.from, o.to, o.action === 'nap' ? 3600 : -1);
     addRel(w, o.from, o.to, 12);
     emit(ctx, 'treaty', o.to, { action: o.action, result: 'accepted', target: w.realms[o.from]!.name }, 'good', { other: o.from });
