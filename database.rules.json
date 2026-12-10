@@ -20,10 +20,11 @@
           ".read": "auth != null && auth.uid === root.child('rooms').child($roomId).child('meta').child('hostUid').val()",
           "$presenceUid": {
             ".read": "auth != null && (auth.uid === $presenceUid || auth.uid === root.child('rooms').child($roomId).child('meta').child('hostUid').val())",
-            ".write": "auth != null && auth.uid === $presenceUid && root.child('rooms').child($roomId).child('members').child($presenceUid).exists() && (newData.val() === null || root.child('rooms').child($roomId).child('expiresAt').val() > now) && (newData.val() === null || (newData.hasChildren(['connected', 'updatedAt']) && newData.numChildren() === 2))",
+            ".write": "auth != null && auth.uid === $presenceUid && root.child('rooms').child($roomId).child('members').child($presenceUid).exists() && (newData.val() === null || root.child('rooms').child($roomId).child('expiresAt').val() > now) && (newData.val() === null || newData.hasChildren(['connected', 'updatedAt']))",
             ".validate": "newData.val() === null || (newData.child('connected').val() === true && newData.child('updatedAt').isNumber() && newData.child('updatedAt').val() >= now - 300000 && newData.child('updatedAt').val() <= now + 300000)",
             "connected": { ".validate": "newData.isBoolean() && newData.val() === true" },
-            "updatedAt": { ".validate": "newData.isNumber()" }
+            "updatedAt": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
           }
         },
         "signals": {

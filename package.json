@@ -39,6 +39,7 @@
     "firebase-remote-probe": "tsx scripts/firebaseRemoteSessionProbe.ts",
     "functionsprobe": "tsx scripts/firebasefunctionprobe.ts",
     "firebase-emulator-probe-typecheck": "tsc -p functions/tsconfig.emulator.json --noEmit",
+    "firebase-emulator-probe": "npm --prefix functions run build && npx firebase-tools emulators:exec --only auth,database,functions --project demo-sovereign-functions \"npm run functionsemulatorprobe\"",
     "functionsemulatorprobe": "tsx functions/test/firebaseEmulatorProbe.ts"
   },
   "dependencies": {

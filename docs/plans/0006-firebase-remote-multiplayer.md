@@ -104,11 +104,13 @@ lock, and game state. Firebase membership is only permission to negotiate a peer
 - `npm run typecheck`, `npm run arch`, and `npm run verify`: preserve app compilation, layering,
   deterministic simulation, save migrations, and existing LAN/multiplayer tests; `verify` includes the
   Functions build and lifecycle probe.
-- `npx firebase-tools emulators:exec --only auth,database,functions --project demo-sovereign-functions "npm run functionsemulatorprobe"`
-  runs the opt-in probe against the official Auth, RTDB, and Functions emulators. It covers anonymous
-  identity, concurrent invite reservation/redemption, capacity, expiry queries, member-scoped room and
-  signal rules, presence, host lifecycle, and denied outsider/unauthenticated access. The probe typechecks
-  but could not run in this sandbox because `java` is not installed.
+- From a fresh checkout, install dependencies with `npm ci` and `npm --prefix functions ci`, then run
+  `npm run firebase-emulator-probe`. This builds the Functions entry point before launching Auth, RTDB,
+  and Functions emulators, then runs the opt-in probe. It covers anonymous identity, concurrent invite
+  reservation/redemption, capacity, expiry queries, member-scoped room and signal rules, strict presence
+  shape, host lifecycle, and denied outsider/unauthenticated access. Install a Java runtime and verify
+  `java -version` works in the same terminal before running it. The full probe still needs a successful
+  run; this sandbox has no Java runtime.
 - Emulator-green will verify the configured local Firebase control plane, not live Firebase, HTTPS/WSS,
   physical cross-network connectivity, or TURN relay fallback.
 - Browser integration must prove one host plus two guests join distinct seats, start, receive state, and

@@ -16,10 +16,14 @@ pass the Emulator Suite probe.
 - `npm run functionsemulatorprobe` exercises the service through the Admin RTDB adapter and callable
   clients against the Auth, Realtime Database, and Functions emulators. It covers transactions, expiry
   queries, member-scoped room/presence/signaling rules, and denied outsider/unauthenticated access.
-  Start it with `npx firebase-tools emulators:exec --only auth,database,functions --project demo-sovereign-functions "npm run functionsemulatorprobe"`.
-  It refuses non-loopback emulator hosts and clears only the demo project's `rooms` and `inviteIndex` roots.
-- The Auth/RTDB/Functions Emulator Suite probe has **not** been run in this sandbox: Firebase CLI reports that Java is not
-  installed. Its source typechecks, but this is not emulator-green evidence.
+  From the repository root, install dependencies once and launch the probe with:
+  `npm ci`, `npm --prefix functions ci`, then `npm run firebase-emulator-probe` (run each command separately).
+  The last command builds `functions/lib/index.js` before starting the emulators, then runs the probe. It
+  refuses non-loopback emulator hosts and clears only the demo project's `rooms` and `inviteIndex` roots.
+- The first user-machine attempt exposed two setup issues now addressed in the checked-in branch: RTDB rules
+  do not support `numChildren()` (extra presence fields are instead rejected by a `$other` validation rule),
+  and Functions dependencies/build output must exist before the Functions Emulator starts. The full probe
+  still needs a successful rerun. This sandbox has no Java runtime, so it cannot provide emulator-green evidence.
 - The `@firebase/database-types` override keeps the current Admin SDK dependency tree on the Node 22
   compatible `@firebase/util` release. Revisit/remove it when the Admin SDK dependency constraints move.
 - `firebase.json` configures Functions plus the RTDB rules and emulator. Project-specific browser config

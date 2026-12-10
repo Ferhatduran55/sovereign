@@ -251,7 +251,12 @@ async function main(): Promise<void> {
     check('presence is advisory and readable only to its owner and host; other guests cannot spoof it',
       hostPresence.child('connected').val() === true &&
       await expectRulesDenied(() => clientGet(clientRef(guests[1]!.database, presencePath))) &&
-      await expectRulesDenied(() => clientSet(clientRef(guests[1]!.database, presencePath), { connected: true, updatedAt: serverTimestamp() })));
+      await expectRulesDenied(() => clientSet(clientRef(guests[1]!.database, presencePath), { connected: true, updatedAt: serverTimestamp() })) &&
+      await expectRulesDenied(() => clientSet(clientRef(guests[0]!.database, presencePath), {
+        connected: true,
+        updatedAt: serverTimestamp(),
+        extra: 'not-allowed',
+      })));
 
     const inviteIndexPath = `inviteIndex/${firstHash}`;
     const inviteHashPath = `rooms/${created.roomId}/inviteHashes/${firstHash}`;
