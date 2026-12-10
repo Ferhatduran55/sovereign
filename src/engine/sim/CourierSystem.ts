@@ -26,27 +26,55 @@ export interface CourierRequest {
   tasks?: CourierTask[];
 }
 
-/** Per-province danger map for a realm (enemy land, armies, battles), cached briefly. */
+/** True when this calculation represents a remote guest with fog still enabled. */
+function usesGuestVision(ctx: SimContext, realmId: number): boolean {
+  const world = ctx.world;
+  return world.sandbox.fogOfWar && (
+    ctx.guestRealmId === realmId || (realmId !== world.playerRealm && world.realms[realmId]?.isPlayer === true)
+  );
+}
+
+function provinceIsVisibleTo(ctx: SimContext, realmId: number, provinceId: number): boolean {
+  return ctx.world.vision?.[realmId]?.current[provinceId] === true;
+}
+
+/** Per-province danger map. Guest-safe routes use only current or last-known public intel. */
 export function riskGridFor(ctx: SimContext, realm: number): Float32Array {
   const w = ctx.world;
-  const hit = ctx.riskCache.get(realm);
+  const guestLimited = usesGuestVision(ctx, realm);
+  // A remote seat can be AI-controlled before join and human-controlled later in the same tick;
+  // never reuse a full-information AI grid for the guest-scoped route calculation.
+  const cacheKey = realm + (guestLimited ? 8 : 0);
+  const hit = ctx.riskCache.get(cacheKey);
   if (hit && w.tick - hit.tick < 30) return hit.grid;
+  const memory = guestLimited ? w.vision?.[realm] : undefined;
   const prov = new Float32Array(w.provinces.length);
   for (const p of w.provinces) {
-    const o = p.controller;
-    if (o >= 0 && isFriendly(w, realm, o)) continue;
-    prov[p.id] = o < 0 ? 0.7 : atWar(w, realm, o) ? 0.35 + 0.02 * p.development + 0.08 * p.buildings.watchtower : 0.05;
+    if (guestLimited && memory?.current[p.id] !== true) {
+      if (memory?.explored[p.id] !== true) continue;
+      const knownOwner = memory.lastKnownOwner[p.id] ?? -2;
+      if (knownOwner === -2 || (knownOwner >= 0 && isFriendly(w, realm, knownOwner))) continue;
+      // No current controller/building details are available for explored-but-unseen land.
+      prov[p.id] = knownOwner < 0 ? 0.7 : atWar(w, realm, knownOwner) ? 0.35 : 0.05;
+      continue;
+    }
+    const owner = p.controller;
+    if (owner >= 0 && isFriendly(w, realm, owner)) continue;
+    prov[p.id] = owner < 0 ? 0.7 : atWar(w, realm, owner) ? 0.35 + 0.02 * p.development + 0.08 * p.buildings.watchtower : 0.05;
   }
   for (const a of w.armies) {
-    if (a.owner === realm || !atWar(w, realm, a.owner)) continue;
+    if (a.owner === realm || !atWar(w, realm, a.owner) || (guestLimited && !provinceIsVisibleTo(ctx, realm, a.lastProvince))) continue;
     for (const g of ctx.geo.provinces) {
       const d = Math.hypot(g.x - a.x, g.z - a.z);
       if (d < 95) prov[g.id] = Math.min(1, prov[g.id]! + (1 - d / 95) * 0.6 * a.organization);
     }
   }
-  for (const b of w.battles) prov[b.province] = Math.min(1, (prov[b.province] ?? 0) + 0.6);
+  for (const b of w.battles) {
+    if (guestLimited && !provinceIsVisibleTo(ctx, realm, b.province)) continue;
+    prov[b.province] = Math.min(1, (prov[b.province] ?? 0) + 0.6);
+  }
   const grid = ctx.pf.buildRiskGrid(prov, hit?.grid);
-  ctx.riskCache.set(realm, { tick: w.tick, grid });
+  ctx.riskCache.set(cacheKey, { tick: w.tick, grid });
   return grid;
 }
 
@@ -56,15 +84,27 @@ export function interceptionRisk(ctx: SimContext, c: Courier, x: number, z: numb
   const p = pid >= 0 ? w.provinces[pid] : undefined;
   if (!p) return 0;
   const g = ctx.geo.provinces[pid]!;
-  const o = p.controller;
+  const guestLimited = usesGuestVision(ctx, c.owner);
+  const currentlyVisible = provinceIsVisibleTo(ctx, c.owner, pid);
+  const privatelyKnownHome = p.owner === c.owner && p.controller === c.owner;
+  const hiddenState = guestLimited && !currentlyVisible && !privatelyKnownHome;
+  const knownOwner = hiddenState
+    ? ctx.world.vision?.[c.owner]?.explored[pid]
+      ? ctx.world.vision[c.owner]!.lastKnownOwner[pid] ?? -2
+      : -2
+    : p.controller;
+  const development = hiddenState ? 0 : p.development;
+  const watchtower = hiddenState ? 0 : p.buildings.watchtower;
   let war = 0;
-  if (o < 0) war = 1;
-  else if (isFriendly(w, c.owner, o)) war = 0;
-  else if (atWar(w, c.owner, o)) war = 1;
+  if (knownOwner === -2) war = 0.12;
+  else if (knownOwner < 0) war = 1;
+  else if (isFriendly(w, c.owner, knownOwner)) war = 0;
+  else if (atWar(w, c.owner, knownOwner)) war = 1;
   else war = 0.12;
-  let risk = 0.01 + war * (0.03 + 0.012 * p.development + 0.05 * p.buildings.watchtower);
+  let risk = 0.01 + war * (0.03 + 0.012 * development + 0.05 * watchtower);
   for (const a of w.armies) {
-    if (a.owner === c.owner || !atWar(w, c.owner, a.owner)) continue;
+    if (a.owner === c.owner || !atWar(w, c.owner, a.owner) ||
+        (guestLimited && !provinceIsVisibleTo(ctx, c.owner, a.lastProvince))) continue;
     const d = Math.hypot(a.x - x, a.z - z);
     if (d > 55) continue;
     risk += (1 - d / 55) * 0.28 * a.organization * (1 + armyRecon(a) * 1.3);
@@ -282,11 +322,15 @@ export function tickCouriers(ctx: SimContext): void {
       let px = c.x;
       let pz = c.z;
       let blocked = false;
+      const guestLimited = usesGuestVision(ctx, c.owner);
       for (const p of c.path) {
         ahead += Math.hypot(p.x - px, p.z - pz);
         px = p.x;
         pz = p.z;
-        for (const a of w.armies) if (atWar(w, c.owner, a.owner) && Math.hypot(a.x - p.x, a.z - p.z) < 28) blocked = true;
+        for (const a of w.armies) {
+          if (atWar(w, c.owner, a.owner) && (!guestLimited || provinceIsVisibleTo(ctx, c.owner, a.lastProvince)) &&
+              Math.hypot(a.x - p.x, a.z - p.z) < 28) blocked = true;
+        }
         if (blocked || ahead > 90) break;
       }
       if (blocked && c.reroutes < 4) {

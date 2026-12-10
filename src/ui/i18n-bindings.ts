@@ -25,6 +25,9 @@ import { CULTURE_DEFS } from '../data/cultures';
 import { EDICT_DEFS } from '../data/edicts';
 import type { EdictEffects } from '../data/edicts';
 import type { EdictId } from '../shared/types/world';
+import { MULTIPLAYER_VICTORY_PRESETS } from '../shared/types/config';
+import type { VictoryTargetPreset } from '../shared/types/config';
+import { GUEST_RECONNECT_GRACE_SECONDS } from '../shared/types/session';
 import { hasKey, t, tt } from '../shared/i18n';
 import type { TKey } from '../shared/i18n';
 
@@ -54,6 +57,14 @@ export const BINDINGS = {
   'court.noBailiffs': () => ({ cost: ECONOMY_BALANCE.baliffCost }),
   /** the diplomacy gift action gates on this amount */
   'action.gift': () => ({ cost: ECONOMY_BALANCE.giftCost }),
+
+  // --- multiplayer session and victory settings ----------------------------------------------
+  /** Host seat reservation duration, enforced by the session boundary. */
+  'lanGame.disconnected': () => ({ seconds: GUEST_RECONNECT_GRACE_SECONDS }),
+  /** Suggested targets shared by the new-game wizard and multiplayer scoring system. */
+  'new.victoryPreset.short': () => ({ target: MULTIPLAYER_VICTORY_PRESETS.short }),
+  'new.victoryPreset.standard': () => ({ target: MULTIPLAYER_VICTORY_PRESETS.standard }),
+  'new.victoryPreset.long': () => ({ target: MULTIPLAYER_VICTORY_PRESETS.long }),
 
   // --- doctrine durations and multipliers ---------------------------------------------------
   /** CombatResolver: def *= shieldWallDefMul, atk *= shieldWallAtkMul while the wall holds */
@@ -181,6 +192,11 @@ export function cultureDesc(id: string): string {
 export function bound(key: keyof typeof BINDINGS): string {
   const resolve = BINDINGS[key] as Resolver;
   return t(key as TKey, resolve() as never);
+}
+
+/** Runtime-safe, data-bound label for one of the host's multiplayer target presets. */
+export function victoryPresetLabel(preset: VictoryTargetPreset): string {
+  return bound(`new.victoryPreset.${preset}` as keyof typeof BINDINGS);
 }
 
 /** Keys the manifest owns — used by the probe to know what it must cover. */

@@ -4,7 +4,7 @@ import type { Army, ArmyOrder, BattleLine, Battle, Corps, Courier, CourierPayloa
 import type { CouncilContext, CouncilSession, DiplomacyAction, DiplomacyState, DoctrineId, PeaceTerms } from './diplomacy';
 import type { EventLogEntry, VictoryState } from './events';
 import type { BridgeSite, BuildingId, DivanFocus, EdictId, GeometryPacket, ProvinceState, Realm, RegionWeather, RoadPath, Season, SettlementKind, WeatherKind } from './world';
-import type { WorldState } from './worldState';
+import type { MultiplayerMatchView, SessionLobbyState, WorldState } from './worldState';
 
 export type SandboxOp =
   | { op: 'addGold'; amount: number }
@@ -63,6 +63,9 @@ export type Command =
 
 export type WorkerRequest = Command
   | { type: 'sessionStart'; sessionId: string }
+  | { type: 'sessionAdmin'; action: 'start-match' }
+  | { type: 'sessionAdmin'; action: 'assign-realm'; peerId: string; realmId: number }
+  | { type: 'sessionAdmin'; action: 'approve-reclaim'; peerId: string; approve: boolean }
   | { type: 'sessionFrame'; frame: string }
   | { type: 'sessionSaveResult'; peerId: string; requestId: number; saved: boolean }
   | { type: 'sessionDisconnect'; peerId: string }
@@ -71,10 +74,18 @@ export type WorkerRequest = Command
 export type WorkerSessionStatus =
   | { type: 'session-status'; state: 'ready' | 'stopped' }
   | { type: 'session-status'; state: 'snapshot-sent' | 'guest-ready'; peerId: string }
+  | { type: 'session-status'; state: 'lobby'; lobby: SessionLobbyState }
   | { type: 'session-status'; state: 'rejected'; reason: string; peerId?: string };
+
+export interface GuestVisibilityPacket {
+  visible: number[];
+  explored: number[];
+}
 
 export interface DeltaPacket {
   full: boolean;
+  /** Present only on host-projected guest packets; hidden-state filtering is not client-side policy. */
+  visibility: GuestVisibilityPacket | null;
   tick: number;
   speed: number;
   paused: boolean;
@@ -94,6 +105,8 @@ export interface DeltaPacket {
   diplomacy: DiplomacyState | null;
   events: EventLogEntry[];
   victory: VictoryState | null;
+  /** Public multiplayer scoreboard/timing; no session ID or peer credentials. */
+  match: MultiplayerMatchView;
   sandbox: SandboxState | null;
   playerRealm: number;
   throneProvince: number;

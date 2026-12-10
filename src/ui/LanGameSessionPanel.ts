@@ -8,16 +8,25 @@ import type {
   LanLinkEvent,
   LanLinkState,
 } from '../shared/types/multiplayer';
+import type { GuestResumeCredential } from '../shared/types/session';
+import type { SessionLobbyState } from '../shared/types/worldState';
 import { button, clear, div, el, span } from './dom';
 import { LanHostInviteManager } from './LanHostInviteManager';
+import { bound } from './i18n-bindings';
 
 export type LanGameRole = 'host' | 'guest';
 export type LanGameStatusKind = 'info' | 'good' | 'error';
 
 export interface LanGameSessionHandlers {
-  attach(role: LanGameRole, link: LanGameSessionLink, peerId: string | null): void;
+  attach(role: LanGameRole, link: LanGameSessionLink, identity: GuestResumeCredential | null): void;
+  guestIdentity(sessionId: string): GuestResumeCredential;
   linkState(role: LanGameRole, link: LanGameSessionLink, state: LanLinkState): void;
   requestSave(): boolean;
+  startMatch(): boolean;
+  assignRealm(peerId: string, realmId: number): boolean;
+  approveReclaim(peerId: string, approve: boolean): boolean;
+  selectRealm(realmId: number): boolean;
+  setReady(ready: boolean): boolean;
   detach(): void;
 }
 
@@ -49,6 +58,8 @@ export class LanGameSessionPanel {
   private readonly hostInvites: LanHostInviteManager;
   private role: LanGameRole | null = null;
   private link: LanGameSessionLink | null = null;
+  private guestIdentity: GuestResumeCredential | null = null;
+  private lobbyState: SessionLobbyState | null = null;
   private attached = false;
   private localSignal = '';
   private remoteOffer = '';
@@ -87,11 +98,11 @@ export class LanGameSessionPanel {
   }
 
   /** Start a host's offer flow once its authoritative Worker world is ready. */
-  openHost(): void {
+  openHost(resumeSessionId?: string): void {
     this.reset();
     this.role = 'host';
     this.root.classList.remove('hidden');
-    this.hostInvites.open();
+    this.hostInvites.open(resumeSessionId);
     this.render();
   }
 
@@ -131,6 +142,11 @@ export class LanGameSessionPanel {
     this.root.remove();
   }
 
+  setLobbyState(state: SessionLobbyState): void {
+    this.lobbyState = structuredClone(state);
+    if (!this.root.classList.contains('hidden')) this.render();
+  }
+
   setStatus(key: PlainKey, kind: LanGameStatusKind = 'info'): void {
     this.statusKey = key;
     this.statusText = null;
@@ -152,6 +168,8 @@ export class LanGameSessionPanel {
     this.operationId++;
     this.linkEpoch++;
     this.role = null;
+    this.guestIdentity = null;
+    this.lobbyState = null;
     this.localSignal = '';
     this.remoteOffer = '';
     this.statusKey = 'lanGame.status.choose';
@@ -186,10 +204,86 @@ export class LanGameSessionPanel {
 
   private renderHost(): void {
     this.body.append(div('hint', t('lanGame.hostInstruction')), this.hostInvites.render());
+    if (this.lobbyState) this.renderHostLobby(this.lobbyState);
+  }
+
+  private renderHostLobby(state: SessionLobbyState): void {
+    this.body.append(div('lan-game-lobby-title', t('lanGame.lobbyTitle')));
+    for (const realm of state.realms) {
+      const seat = state.seats.find((entry) => entry.realmId === realm.id);
+      const seatStatus = realm.id === state.hostRealm ? t('lanGame.host') : seat
+        ? seat.aiControlled ? t('lanGame.aiControlled') : seat.connected ? seat.ready ? t('lanGame.ready') : t('lanGame.connected') : bound('lanGame.disconnected')
+        : t('lanGame.openSeat');
+      const row = div('lan-game-seat', span('lan-game-seat-name', realm.name), span('lan-game-seat-state', seatStatus));
+      if (seat?.reclaimPending) {
+        row.append(
+          button(t('lanGame.approveReclaim'), () => this.handlers.approveReclaim(seat.peerId, true), 'btn'),
+          button(t('lanGame.returnToAi'), () => this.handlers.approveReclaim(seat.peerId, false), 'btn'),
+        );
+      } else if (seat && !seat.connected && !state.matchStarted) {
+        row.append(button(t('lanGame.returnToAi'), () => this.handlers.approveReclaim(seat.peerId, false), 'btn'));
+      }
+      if (!state.rosterLocked && !state.matchStarted) {
+        const assign = el('select');
+        assign.setAttribute('aria-label', t('lanGame.assignRealm'));
+        for (const optionRealm of state.realms) {
+          const option = el('option', '', optionRealm.name);
+          option.value = String(optionRealm.id);
+          option.selected = optionRealm.id === realm.id;
+          option.disabled = !optionRealm.alive || optionRealm.id === state.hostRealm || state.seats.some((other) => other.peerId !== seat?.peerId && other.realmId === optionRealm.id);
+          assign.append(option);
+        }
+        assign.disabled = !seat;
+        assign.addEventListener('change', () => { if (seat) this.handlers.assignRealm(seat.peerId, Number(assign.value)); });
+        row.append(assign);
+      }
+      this.body.append(row);
+    }
+    this.body.append(button(state.matchStarted ? t('lanGame.matchStarted') : t('lanGame.startMatch'),
+      () => this.handlers.startMatch(), 'btn primary'));
+    const start = this.body.lastElementChild as HTMLButtonElement | null;
+    if (start) start.disabled = state.matchStarted || state.seats.length === 0 ||
+      !state.seats.every((seat) => !seat.reclaimPending && (seat.aiControlled || (seat.connected && seat.ready)));
+  }
+
+  private renderGuestLobby(state: SessionLobbyState): void {
+    const ownSeat = state.seats.find((seat) => seat.peerId === this.guestIdentity?.peerId);
+    this.body.append(div('lan-game-lobby-title', t('lanGame.lobbyTitle')));
+    const realmSelect = el('select');
+    realmSelect.setAttribute('aria-label', t('lanGame.assignRealm'));
+    for (const realm of state.realms) {
+      const option = el('option', '', realm.name);
+      option.value = String(realm.id);
+      option.selected = realm.id === ownSeat?.realmId;
+      option.disabled = !realm.alive || realm.id === state.hostRealm || state.seats.some((seat) => seat.realmId === realm.id && seat.peerId !== ownSeat?.peerId);
+      realmSelect.append(option);
+    }
+    realmSelect.disabled = state.rosterLocked || state.matchStarted || !ownSeat?.connected || ownSeat.aiControlled || ownSeat.reclaimPending;
+    realmSelect.addEventListener('change', () => this.handlers.selectRealm(Number(realmSelect.value)));
+    const ready = el('input');
+    ready.type = 'checkbox';
+    ready.checked = ownSeat?.ready === true;
+    ready.disabled = state.matchStarted || !ownSeat?.connected || ownSeat.aiControlled || ownSeat.reclaimPending;
+    ready.addEventListener('change', () => this.handlers.setReady(ready.checked));
+    this.body.append(this.lobbyRoster(state), div('lan-game-seat', span('lan-game-seat-name', t('lanGame.selectRealm')), realmSelect),
+      div('lan-game-seat', ready, span('', t('lanGame.ready'))));
+  }
+
+  private lobbyRoster(state: SessionLobbyState): HTMLElement {
+    const list = div('lan-game-roster');
+    for (const realm of state.realms) {
+      const seat = state.seats.find((entry) => entry.realmId === realm.id);
+      const seatStatus = realm.id === state.hostRealm ? t('lanGame.host') : seat
+        ? seat.aiControlled ? t('lanGame.aiControlled') : seat.connected ? seat.ready ? t('lanGame.ready') : t('lanGame.connected') : bound('lanGame.disconnected')
+        : t('lanGame.openSeat');
+      list.append(div('lan-game-seat', span('lan-game-seat-name', realm.name), span('lan-game-seat-state', seatStatus)));
+    }
+    return list;
   }
 
   private renderGuest(): void {
     this.body.append(div('hint', t('lanGame.guestInstruction')));
+    if (this.lobbyState) this.renderGuestLobby(this.lobbyState);
     if (!this.localSignal) {
       const create = button(t('lanTest.createAnswer'), () => void this.createGuest(), 'btn primary');
       const offer = this.textarea(this.remoteOffer, false, 'lanTest.offer', (value) => {
@@ -241,9 +335,9 @@ export class LanGameSessionPanel {
       }
       this.link = result.link;
       this.localSignal = result.signal;
-      const peerId = crypto.randomUUID();
+      this.guestIdentity = this.handlers.guestIdentity(result.link.currentSessionId);
       this.attached = true;
-      this.handlers.attach('guest', result.link, peerId);
+      this.handlers.attach('guest', result.link, this.guestIdentity);
       this.statusKey = 'lanGame.status.waitingPeer';
       this.statusKind = 'info';
     } catch (error) {
@@ -271,6 +365,7 @@ export class LanGameSessionPanel {
   private handleLinkEvent(role: LanGameRole, event: LanLinkEvent, link: LanGameSessionLink | null = this.link): void {
     if (event.type === 'state') {
       if (link) this.handlers.linkState(role, link, event.state);
+      if (role === 'host' && link && (event.state === 'closed' || event.state === 'failed')) this.hostInvites.removeLink(link);
       this.statusKey = STATE_TEXT[event.state];
       this.statusText = null;
       this.statusKind = event.state === 'connected' ? 'good' : event.state === 'failed' ? 'error' : 'info';

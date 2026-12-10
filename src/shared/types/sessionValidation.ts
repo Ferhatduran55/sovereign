@@ -228,7 +228,7 @@ function isCourier(value: unknown): boolean {
     isArrayOf(value.path, 20_000, isPoint) && isInteger(value.origin, -1, 4095) && isInteger(value.dest, -1, 4095) &&
     isNumber(value.gold) && (value.taxFrom === undefined || isIdList(value.taxFrom, 4096, 0, 4095)) &&
     isNumber(value.manpower) && isText(value.invest, 128) && isInteger(value.armyId, -1) && isEnum(value.mode, ROUTE_MODES) &&
-    isNumber(value.speed) && isNumber(value.eta) && isNumber(value.risk) && isInteger(value.escort, -1) &&
+    isNumber(value.speed) && isNumber(value.eta) && isNumber(value.risk) && value.risk >= -1 && value.risk <= 1 && isInteger(value.escort, -1) &&
     isInteger(value.reroutes, 0) && typeof value.trade === 'boolean' && isInteger(value.tradePartner, -1, 7) &&
     isInteger(value.startTick) && isArrayOf(value.tasks, 128, isCourierTask);
 }
@@ -306,8 +306,22 @@ function isEvent(value: unknown): boolean {
 }
 
 function isVictory(value: unknown): boolean {
-  return isRecord(value) && hasKeys(value, ['kind', 'winner', 'tick']) &&
-    isEnum(value.kind, [...VICTORY_KINDS, 'defeat']) && isInteger(value.winner, -1, 7) && isInteger(value.tick);
+  return isRecord(value) && hasKeys(value, ['kind', 'winner', 'tick'], ['participants']) &&
+    isEnum(value.kind, [...VICTORY_KINDS, 'defeat', 'score', 'draw']) && isInteger(value.winner, -1, 7) && isInteger(value.tick) &&
+    (value.participants === undefined || isIdList(value.participants, 8, 0, 7));
+}
+
+function isMatch(value: unknown): boolean {
+  if (!isRecord(value) || !hasKeys(value, ['enabled', 'started', 'startedTick', 'preparationYears', 'targetScore', 'allianceCooldownYears', 'scores', 'battleScores']) ||
+      typeof value.enabled !== 'boolean' || typeof value.started !== 'boolean' || !isInteger(value.startedTick, -1) ||
+      !isInteger(value.preparationYears, 0, 100) || !isNumber(value.targetScore) || value.targetScore < 0 ||
+      !isNumber(value.allianceCooldownYears) || value.allianceCooldownYears < 0 ||
+      !isArrayOf(value.scores, 8, isNumber) || !isArrayOf(value.battleScores, 8, isNumber)) return false;
+  const scores = value.scores as number[];
+  const battleScores = value.battleScores as number[];
+  if (!value.enabled) return !value.started && value.startedTick === -1 && scores.length === 0 && battleScores.length === 0;
+  return scores.length > 0 && scores.length === battleScores.length &&
+    scores.every((score) => score >= 0) && battleScores.every((score) => score >= 0);
 }
 
 function isSandbox(value: unknown): boolean {
@@ -316,17 +330,24 @@ function isSandbox(value: unknown): boolean {
     isNumber(value.manpowerMul) && isNumber(value.speedMul) && isNumber(value.moraleMul);
 }
 
+function isMultiplayerVictoryConfig(value: unknown): boolean {
+  return isRecord(value) && hasKeys(value, ['targetPreset', 'preparationYears', 'targetScore', 'allianceCooldownYears']) &&
+    isEnum(value.targetPreset, ['short', 'standard', 'long']) && isInteger(value.preparationYears, 0, 100) &&
+    isNumber(value.targetScore) && value.targetScore >= 1 && value.targetScore <= 1_000_000 &&
+    isNumber(value.allianceCooldownYears) && value.allianceCooldownYears >= 0 && value.allianceCooldownYears <= 100;
+}
+
 function isConfig(value: unknown): boolean {
   const fields = [
     'kingdomName', 'dynastyName', 'rulerName', 'capitalName', 'bannerColor', 'emblem', 'banner', 'culture', 'seed', 'rivals',
-    'victory', 'difficulty', 'startingWealth', 'startingDevelopment', 'cityCount', 'villagesPerCity', 'provinceCount',
+    'victory', 'multiplayerVictory', 'difficulty', 'startingWealth', 'startingDevelopment', 'cityCount', 'villagesPerCity', 'provinceCount',
     'provinceScale', 'worldType', 'waterRatio', 'riverDensity', 'lakeDensity', 'sandbox',
   ];
   if (!isRecord(value) || !hasKeys(value, fields)) return false;
   return isText(value.kingdomName) && isText(value.dynastyName) && isText(value.rulerName) && isText(value.capitalName) &&
     isInteger(value.bannerColor, 0, 0xffffff) && isInteger(value.emblem, 0, 255) && isBanner(value.banner) &&
     isEnum(value.culture, CULTURES) && isText(value.seed, 128) && isInteger(value.rivals, 0, 7) &&
-    isEnum(value.victory, VICTORY_KINDS) && isEnum(value.difficulty, DIFFICULTIES) && isNumber(value.startingWealth) &&
+    isEnum(value.victory, VICTORY_KINDS) && isMultiplayerVictoryConfig(value.multiplayerVictory) && isEnum(value.difficulty, DIFFICULTIES) && isNumber(value.startingWealth) &&
     isNumber(value.startingDevelopment) && isInteger(value.cityCount, 0, 4096) && isInteger(value.villagesPerCity, 0, 4096) &&
     isInteger(value.provinceCount, 1, 4096) && isEnum(value.provinceScale, PROVINCE_SCALES) && isEnum(value.worldType, WORLD_TYPES) &&
     isNumber(value.waterRatio) && isNumber(value.riverDensity) && isNumber(value.lakeDensity) && typeof value.sandbox === 'boolean';
@@ -377,6 +398,7 @@ export const sessionPacketValidators = {
   isEvent,
   isTimelapse,
   isVictory,
+  isMatch,
   isSandbox,
   isConfig,
   isRoad,

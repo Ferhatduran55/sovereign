@@ -22,6 +22,7 @@ const {
   isEvent,
   isTimelapse,
   isVictory,
+  isMatch,
   isSandbox,
   isConfig,
   isRoad,
@@ -32,7 +33,7 @@ const {
 const PACKET_FIELDS = [
   'full', 'tick', 'speed', 'paused', 'realms', 'provinces', 'armies', 'armiesRemoved', 'couriers', 'couriersRemoved',
   'sieges', 'siegesRemoved', 'battles', 'battlesRemoved', 'corps', 'corpsRemoved', 'weather', 'diplomacy', 'events',
-  'victory', 'sandbox', 'playerRealm', 'throneProvince', 'config', 'snapshots', 'terrainMods',
+  'victory', 'match', 'sandbox', 'playerRealm', 'throneProvince', 'config', 'snapshots', 'terrainMods', 'visibility',
 ];
 const OPTIONAL_PACKET_FIELDS = ['dynamicRoads', 'dynamicBridges', 'settlementChanges'];
 
@@ -46,8 +47,16 @@ function isOptionalArray(value: unknown, limit: number, check: (entry: unknown) 
   return value === null || isArrayOf(value, limit, check);
 }
 
+function isVisibility(value: unknown, maxProvinceId: number): boolean {
+  if (!isRecord(value) || !hasKeys(value, ['visible', 'explored'])) return false;
+  if (!isIdList(value.visible, 4096, 0, maxProvinceId) || !isIdList(value.explored, 4096, 0, maxProvinceId)) return false;
+  const explored = new Set(value.explored as number[]);
+  return (value.visible as number[]).every((id) => explored.has(id));
+}
+
 function isDeltaPacket(value: unknown, realmId: number, full: boolean): value is DeltaPacket {
-  if (!isRecord(value) || !hasKeys(value, PACKET_FIELDS, OPTIONAL_PACKET_FIELDS)) return false;
+  if (!isRecord(value) || !hasKeys(value, PACKET_FIELDS, OPTIONAL_PACKET_FIELDS) || !Array.isArray(value.provinces)) return false;
+  const provinceCount = value.provinces.length;
   if (value.full !== full || !isInteger(realmId, 0, 7) || !isInteger(value.tick) || !isNumber(value.speed) || typeof value.paused !== 'boolean') return false;
   if (!hasUniqueRecords(value.realms, 8, isRealm, full) || !hasUniqueRecords(value.provinces, 4096, isProvince, full)) return false;
   const realms = value.realms as unknown[];
@@ -67,8 +76,14 @@ function isDeltaPacket(value: unknown, realmId: number, full: boolean): value is
   const validSnapshots = full ? isArrayOf(value.snapshots, 1000, isTimelapse) : isOptionalArray(value.snapshots, 1000, isTimelapse);
   const validSandbox = full ? isSandbox(value.sandbox) : value.sandbox === null || isSandbox(value.sandbox);
   const validConfig = full ? isConfig(value.config) : value.config === null || isConfig(value.config);
-  if (!validWeather || !validDiplomacy || !isArrayOf(value.events, 500, isEvent) || !validSnapshots) return false;
+  // Full snapshots contain every sequential province record. Delta province arrays are sparse, so
+  // visibility IDs must be checked against the protocol's world-wide cap, not this delta's length.
+  const maxVisibilityProvinceId = full ? provinceCount - 1 : 4095;
+  const validVisibility = full ? isVisibility(value.visibility, maxVisibilityProvinceId) :
+    value.visibility === null || isVisibility(value.visibility, maxVisibilityProvinceId);
+  if (!validWeather || !validDiplomacy || !isArrayOf(value.events, 500, isEvent) || !validSnapshots || !validVisibility) return false;
   if (value.victory !== null && !isVictory(value.victory)) return false;
+  if (!isMatch(value.match)) return false;
   if (!validSandbox || !validConfig || !isInteger(value.playerRealm, 0, 7) ||
       !isInteger(value.throneProvince, -1, 4095) || !isInteger(value.terrainMods)) return false;
   if (value.dynamicRoads !== undefined && value.dynamicRoads !== null && !isArrayOf(value.dynamicRoads, 20_000, isRoad)) return false;

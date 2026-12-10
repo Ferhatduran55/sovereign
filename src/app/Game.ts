@@ -6,8 +6,9 @@ import type { RouteMode } from '../shared/types/entities';
 import type { Severity } from '../shared/types/events';
 import type { CouncilContext } from '../shared/types/diplomacy';
 import type { Command, SaveGame, WorkerMessage } from '../shared/types/protocol';
-import type { GuestGameplayCommand } from '../shared/types/session';
+import type { GuestGameplayCommand, GuestResumeCredential } from '../shared/types/session';
 import { WORLD_SIZE } from '../shared/types/world';
+import type { GeometryPacket } from '../shared/types/world';
 import { SoundEngine } from '../render/audio/SoundEngine';
 import type { SfxName } from '../render/audio/SoundEngine';
 import { fromPacket, generateWorld, toPacket } from '../engine/map/WorldGenerator';
@@ -27,6 +28,7 @@ import { LanDataChannel } from './multiplayer/LanDataChannel';
 import { HostGameSessionClient } from './multiplayer/HostGameSessionClient';
 import type { HostGameSessionEvent } from './multiplayer/HostGameSessionClient';
 import { GuestGameSessionClient } from './multiplayer/GuestGameSessionClient';
+import { guestResumeIdentity } from './multiplayer/GuestIdentityStore';
 import type { GuestGameSessionEvent } from './multiplayer/GuestGameSessionClient';
 import { LanGameSessionPanel } from '../ui/LanGameSessionPanel';
 import type { LanGameRole } from '../ui/LanGameSessionPanel';
@@ -53,11 +55,10 @@ const MULTIPLAYER_AUTOSAVE_INTERVAL_MS = 5 * 60 * 1000;
 
 function guestGameplayCommand(command: Command): GuestGameplayCommand | null {
   switch (command.type) {
-    case 'move':
-    case 'stop':
-    case 'stance':
-    case 'order': return command;
-    default: return null;
+    case 'init': case 'load': case 'setSpeed': case 'setPaused': case 'save': case 'sandbox':
+      return null;
+    default:
+      return command;
   }
 }
 
@@ -98,6 +99,7 @@ class Game {
   private disposed = false;
   private frameFailureShown = false;
   private geo: GeoCore | null = null;
+  private geometryBaseline: Pick<GeometryPacket, 'provinces' | 'roads' | 'bridges'> | null = null;
   private menuGeo: GeoCore | null = null;
   private state: State = 'menu';
   private listeners = new Set<() => void>();
@@ -124,6 +126,7 @@ class Game {
   private guestSessionClient: GuestGameSessionClient | null = null;
   private guestView = false;
   private pendingHostSession = false;
+  private hostResumeSessionId: string | null = null;
   private settingsPanel!: SettingsPanel;
   private saveLoad!: SaveLoadPanel;
   private pause!: PauseMenu;
@@ -208,9 +211,27 @@ class Game {
       createHost: (onEvent, sessionId) => LanDataChannel.createHost(onEvent, sessionId),
       createGuest: (offer, onEvent) => LanDataChannel.createGuest(offer, onEvent),
     }, {
-      attach: (role, link, peerId) => this.attachLanSession(role, link, peerId),
+      attach: (role, link, identity) => this.attachLanSession(role, link, identity),
+      guestIdentity: (sessionId) => guestResumeIdentity(sessionId),
       linkState: (role, link, state) => this.handleLanLinkState(role, link, state),
       requestSave: () => this.guestSessionClient?.requestHostSave() ?? false,
+      startMatch: () => {
+        if (!this.worker || !this.hostSessionClient) return false;
+        this.worker.postMessage({ type: 'sessionAdmin', action: 'start-match' });
+        return true;
+      },
+      assignRealm: (peerId, realmId) => {
+        if (!this.worker || !this.hostSessionClient) return false;
+        this.worker.postMessage({ type: 'sessionAdmin', action: 'assign-realm', peerId, realmId });
+        return true;
+      },
+      approveReclaim: (peerId, approve) => {
+        if (!this.worker || !this.hostSessionClient) return false;
+        this.worker.postMessage({ type: 'sessionAdmin', action: 'approve-reclaim', peerId, approve });
+        return true;
+      },
+      selectRealm: (realmId) => this.guestSessionClient?.selectRealm(realmId) ?? false,
+      setReady: (ready) => this.guestSessionClient?.setReady(ready) ?? false,
       detach: () => this.detachLanSession(),
     });
     this.pause = new PauseMenu(this.ui, {
@@ -221,7 +242,7 @@ class Game {
       openLoad: () => this.saveLoad.open('load'),
       openLanSession: () => {
         this.pause.hide();
-        if (this.worker && this.state === 'playing' && !this.hostSessionClient && !this.guestSessionClient) this.lanGame?.openHost();
+        if (this.worker && this.state === 'playing' && !this.hostSessionClient && !this.guestSessionClient) this.lanGame?.openHost(this.hostResumeSessionId ?? undefined);
         else this.lanGame?.openCurrent();
       },
       openSandbox: () => this.sandbox.toggle(true),
@@ -388,6 +409,11 @@ class Game {
         this.menu.setLoading(m.stage, m.pct);
         break;
       case 'geometry':
+        this.geometryBaseline = {
+          provinces: structuredClone(m.packet.provinces),
+          roads: m.packet.roads.slice(),
+          bridges: m.packet.bridges.slice(),
+        };
         this.geo = fromPacket(m.packet);
         this.cw.reset();
         this.scene.loadGeometry(this.geo, false);
@@ -406,10 +432,7 @@ class Game {
         } else this.hud.pushEvents(events);
         this.pruneSelection();
         this.notify();
-        if (this.cw.victory && !this.victoryShown && this.state === 'playing') {
-          this.victoryShown = true;
-          setTimeout(() => this.timelapse.play(() => this.exitToMenu()), 1400);
-        }
+        this.showMatchOutcomeIfNeeded();
         break;
       }
       case 'session-frame':
@@ -432,6 +455,21 @@ class Game {
     }
   }
 
+  private showMatchOutcomeIfNeeded(): void {
+    if (!this.cw.victory || this.victoryShown || this.state !== 'playing') return;
+    this.victoryShown = true;
+    const guestView = this.guestView;
+    window.setTimeout(() => {
+      if (this.disposed || this.state !== 'playing') return;
+      this.timelapse.play(() => {
+        if (guestView) {
+          this.lanGame?.clearSession();
+          this.detachLanSession();
+        } else this.exitToMenu();
+      });
+    }, 1400);
+  }
+
   /** Geometry makes the first guest a spectator; commands remain disabled until host authorization exists. */
   private beginGuestView(): void {
     if (!this.cw.ready || !this.geo || !this.guestSessionClient) return;
@@ -440,9 +478,9 @@ class Game {
     this.victoryShown = false;
     this.menu.hide();
     this.menu.setLoading(null);
-    this.hud.hide();
-    this.info.hide();
-    this.counters.hidden = true;
+    this.hud.show();
+    this.info.show();
+    this.counters.hidden = false;
     this.pause.hide();
     this.scene.menuMode = false;
     this.scene.setMapMode('terrain');
@@ -495,6 +533,7 @@ class Game {
 
   private startNewGame(cfg: NewGameConfig, hostSession: boolean): void {
     this.guestView = false;
+    this.hostResumeSessionId = null;
     this.lanGame?.clearSession();
     this.lanGame?.close();
     this.pendingHostSession = hostSession;
@@ -507,6 +546,7 @@ class Game {
 
   private loadSave(save: SaveGame): void {
     this.guestView = false;
+    this.hostResumeSessionId = save.world.multiplayer?.sessionId ?? null;
     this.lanGame?.clearSession();
     this.lanGame?.close();
     this.pendingHostSession = false;
@@ -531,6 +571,7 @@ class Game {
   private exitToMenu(): void {
     this.guestView = false;
     this.pendingHostSession = false;
+    this.hostResumeSessionId = null;
     this.lanGame?.clearSession();
     this.lanGame?.close();
     this.worker?.terminate();
@@ -553,10 +594,11 @@ class Game {
   }
 
   /* --------------------------------------------------------- LAN session */
-  private attachLanSession(role: LanGameRole, link: LanGameSessionLink, peerId: string | null): void {
+  private attachLanSession(role: LanGameRole, link: LanGameSessionLink, identity: GuestResumeCredential | null): void {
     if (role === 'guest') this.detachLanSession();
     const sessionId = link.currentSessionId;
     if (role === 'host') {
+      this.hostResumeSessionId = sessionId;
       if (!this.worker || !this.cw.ready || !this.geo || this.state !== 'playing') {
         this.lanGame?.setStatus('lanGame.status.hostUnavailable', 'error');
         link.close();
@@ -569,7 +611,14 @@ class Game {
         }
         return;
       }
-      const guestGeometry = projectGeometryForGuest(toPacket(this.geo), this.cw.provinces.map((province) => province.owner), this.cw.throneProvince);
+      // Static geometry must not carry the host's live ownership map; each peer receives only its
+      // own last-known province state in the ACK-gated projected snapshot.
+      const guestGeometry = projectGeometryForGuest(
+        toPacket(this.geo),
+        new Array<number>(this.cw.provinces.length).fill(-1),
+        this.cw.throneProvince,
+        this.geometryBaseline ?? undefined,
+      );
       this.hostSessionClient = new HostGameSessionClient(this.worker, link, sessionId, guestGeometry, (event) => this.handleHostSessionEvent(event));
       return;
     }
@@ -578,11 +627,11 @@ class Game {
       link.close();
       return;
     }
-    if (!peerId) {
+    if (!identity) {
       this.lanGame?.setStatus('lanGame.status.guestIdentityError', 'error');
       return;
     }
-    this.guestSessionClient = new GuestGameSessionClient(link, this.cw, { sessionId, peerId }, (event) => this.handleGuestSessionEvent(event));
+    this.guestSessionClient = new GuestGameSessionClient(link, this.cw, { sessionId, ...identity }, (event) => this.handleGuestSessionEvent(event));
   }
 
   private handleLanLinkState(role: LanGameRole, link: LanGameSessionLink, state: LanLinkState): void {
@@ -608,6 +657,7 @@ class Game {
     }
     const status = event.status;
     if (status.state === 'ready') this.lanGame?.setStatus('lanGame.status.hostReady', 'good');
+    else if (status.state === 'lobby') this.lanGame?.setLobbyState(status.lobby);
     else if (status.state === 'snapshot-sent') this.lanGame?.setStatus('lanGame.status.snapshotSent', 'info');
     else if (status.state === 'guest-ready') this.lanGame?.setStatus('lanGame.status.guestReady', 'good');
     else if (status.state === 'stopped') this.lanGame?.setStatus('lanGame.status.disconnected');
@@ -621,7 +671,14 @@ class Game {
 
   private handleGuestSessionEvent(event: GuestGameSessionEvent): void {
     if (event.type === 'join-rejected') {
-      this.lanGame?.setStatus(event.reason === 'session-full' ? 'lanGame.status.sessionFull' : 'lanGame.status.realmUnavailable', 'error');
+      const key = event.reason === 'session-full' ? 'lanGame.status.sessionFull'
+        : event.reason === 'roster-locked' ? 'lanGame.status.rosterLocked'
+          : event.reason === 'authentication-failed' ? 'lanGame.status.authenticationFailed' : 'lanGame.status.realmUnavailable';
+      this.lanGame?.setStatus(key, 'error');
+    } else if (event.type === 'lobby') {
+      this.lanGame?.setLobbyState(event.state);
+      const ownSeat = event.state.seats.find((seat) => seat.peerId === this.guestSessionClient?.peerId);
+      if (ownSeat?.reclaimPending) this.lanGame?.setStatus('lanGame.status.reclaimPending', 'info');
     } else if (event.type === 'welcome') {
       this.lanGame?.setStatusText(t('lanGame.status.welcome', { realm: event.identity.realmId + 1 }), 'good');
     } else if (event.type === 'snapshot-progress') {
@@ -632,17 +689,24 @@ class Game {
     } else if (event.type === 'geometry-ready') {
       this.geo = fromPacket(event.packet);
       this.scene.loadGeometry(this.geo, false);
+      this.scene.syncDynamicGeometry(this.cw.dynamicRoads, this.cw.dynamicBridges, this.cw.settlementChanges);
       this.scene.syncWorld(this.cw);
       this.beginGuestView();
+      this.showMatchOutcomeIfNeeded();
       this.lanGame?.setStatus('lanGame.status.geometryReady', 'good');
     } else if (event.type === 'delta-applied') {
       this.scene.syncDynamicGeometry(event.packet.dynamicRoads, event.packet.dynamicBridges, event.packet.settlementChanges);
       this.scene.syncWorld(this.cw);
+      this.hud.pushEvents(event.packet.events);
+      this.pruneSelection();
       this.notify();
+      this.showMatchOutcomeIfNeeded();
     } else if (event.type === 'command-ack') {
       this.lanGame?.setStatus('lanGame.status.commandAccepted', 'good');
     } else if (event.type === 'command-rejected') {
       this.lanGame?.setStatus('lanGame.status.commandRejected', 'error');
+    } else if (event.type === 'council') {
+      this.council.show(event.session);
     } else if (event.type === 'save-result') {
       this.lanGame?.setStatus(event.saved ? 'lanGame.status.saveCompleted' : 'lanGame.status.saveFailed', event.saved ? 'good' : 'error');
     } else if (event.type === 'error') {
@@ -968,7 +1032,10 @@ class Game {
       const g = this.geo.provinces[set.id]!;
       const p = cw.provinces[set.id];
       this.send({ type: 'move', ids, x: g.x, z: g.z, append: e.shiftKey, mode: this.routeMode });
-      if (p && p.owner !== cw.playerRealm && hostile(p.owner)) this.send({ type: 'order', ids, kind: 'besiege', province: set.id, entity: -1 });
+      const currentlyVisible = !cw.visibility || cw.visibility.visible.includes(set.id);
+      if (p && currentlyVisible && p.owner !== cw.playerRealm && hostile(p.owner)) {
+        this.send({ type: 'order', ids, kind: 'besiege', province: set.id, entity: -1 });
+      }
       this.sfx('hooves');
       return;
     }

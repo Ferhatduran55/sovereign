@@ -52,11 +52,11 @@ export class GuestSessionBoundary {
   private deltaTransfer: DeltaTransfer | null = null;
   private activeSnapshotId: string | null = null;
   private lastDeltaSequence = 0;
-  private readonly expected: { readonly sessionId: string; readonly peerId: string };
+  private readonly expected: { readonly sessionId: string; readonly peerId: string; readonly resumeToken: string };
 
   constructor(
     private readonly clientWorld: ClientWorld,
-    expected: { readonly sessionId: string; readonly peerId: string },
+    expected: { readonly sessionId: string; readonly peerId: string; readonly resumeToken: string },
   ) {
     this.expected = Object.freeze({ ...expected });
   }
@@ -107,7 +107,8 @@ export class GuestSessionBoundary {
     if (!accepted.ok) return accepted;
     if (this.identity && (
       this.identity.sessionId !== accepted.value.sessionId || this.identity.peerId !== accepted.value.peerId ||
-      this.identity.hostRealm !== accepted.value.hostRealm || this.identity.realmId !== accepted.value.realmId
+      this.identity.hostRealm !== accepted.value.hostRealm ||
+      (this.identity.realmId !== accepted.value.realmId && (this.activeSnapshotId !== null || this.transfer !== null))
     )) {
       this.transfer = null;
       return { ok: false, error: 'identity-mismatch' };

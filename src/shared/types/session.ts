@@ -1,10 +1,18 @@
 /** Versioned host/guest game-session frames, separate from the LAN connectivity diagnostic. */
 import type { Command, DeltaPacket } from './protocol';
+import type { SessionLobbyState } from './worldState';
+import { BATTLE_LINES, COURIER_PAYLOADS, ORDER_KINDS, PRESETS, UNIT_TYPES } from './entities';
+import type { CourierTask } from './entities';
+import { DIPLOMACY_ACTIONS } from './diplomacy';
+import type { CouncilSession } from './diplomacy';
 import { hashString } from '../util/math';
 import { isFullDeltaPacket, isGuestDeltaPacket } from './sessionPacketValidation';
 import { WORLD_SIZE } from './world';
 
-export const GAME_SESSION_PROTOCOL_VERSION = 1 as const;
+export const GAME_SESSION_PROTOCOL_VERSION = 3 as const;
+/** Real-time disconnect reservation for a guest seat before AI takeover. */
+export const GUEST_RECONNECT_GRACE_MS = 60_000;
+export const GUEST_RECONNECT_GRACE_SECONDS = GUEST_RECONNECT_GRACE_MS / 1_000;
 export const MAX_GAME_SESSION_FRAME_CHARS = 16_384;
 export const GAME_SESSION_CHUNK_CHARS = 6_000;
 export const MAX_GAME_SESSION_SNAPSHOT_CHARS = 8 * 1024 * 1024;
@@ -26,12 +34,15 @@ type SessionFrameBase = {
   peerId: string;
 };
 
-export type GuestJoinRejectReason = 'session-full' | 'realm-unavailable';
+export type GuestJoinRejectReason = 'session-full' | 'realm-unavailable' | 'roster-locked' | 'authentication-failed';
 
 export type GameSessionFrame =
-  | (SessionFrameBase & { type: 'join'; role: 'guest' })
+  | (SessionFrameBase & { type: 'join'; role: 'guest'; resumeToken: string })
   | (SessionFrameBase & { type: 'join-reject'; reason: GuestJoinRejectReason })
-  | (SessionFrameBase & { type: 'welcome'; role: 'host'; hostRealm: number; assignedRealm: number })
+  | (SessionFrameBase & { type: 'welcome'; role: 'host'; hostRealm: number; assignedRealm: number; resumeToken: string })
+  | (SessionFrameBase & { type: 'lobby-state'; state: SessionLobbyState })
+  | (SessionFrameBase & { type: 'realm-select'; realmId: number })
+  | (SessionFrameBase & { type: 'set-ready'; ready: boolean })
   | (SessionFrameBase & {
       type: 'snapshot-start';
       snapshotId: string;
@@ -60,6 +71,7 @@ export type GameSessionFrame =
   | (SessionFrameBase & { type: 'guest-command'; sequence: number; command: GuestGameplayCommand })
   | (SessionFrameBase & { type: 'guest-command-ack'; sequence: number; tick: number })
   | (SessionFrameBase & { type: 'guest-command-reject'; sequence: number; reason: GuestCommandRejectReason })
+  | (SessionFrameBase & { type: 'council-session'; session: CouncilSession })
   | (SessionFrameBase & { type: 'guest-save-request'; requestId: number })
   | (SessionFrameBase & { type: 'guest-save-result'; requestId: number; outcome: 'saved' | 'rejected'; reason: GuestSaveResultReason | null })
   | (SessionFrameBase & { type: 'delta-ack'; snapshotId: string; sequence: number; tick: number; checksum: string })
@@ -87,6 +99,12 @@ export type GameSessionParseError =
 
 export type GameSessionParseResult<T> = { ok: true; value: T } | { ok: false; error: GameSessionParseError };
 
+export interface GuestResumeCredential {
+  peerId: string;
+  resumeToken: string;
+}
+
+/** Public welcome metadata; unlike GuestResumeCredential, this never exposes the secret to UI events. */
 export interface GuestSessionIdentity {
   sessionId: string;
   peerId: string;
@@ -115,8 +133,8 @@ export interface GuestDeltaUpdate {
   packet: DeltaPacket;
 }
 
-/** The first guest command slice is deliberately limited to army movement and orders. */
-export type GuestGameplayCommand = Extract<Command, { type: 'move' | 'stop' | 'stance' | 'order' }>;
+/** Gameplay commands are actor-scoped; host-global speed, pause, save, sandbox and lifecycle commands stay host-only. */
+export type GuestGameplayCommand = Exclude<Command, { type: 'init' | 'load' | 'setSpeed' | 'setPaused' | 'save' | 'sandbox' }>;
 export type GuestCommandRejectReason = 'not-ready' | 'sequence-mismatch' | 'queue-full' | 'not-authorized' | 'match-ended';
 export type GuestSaveRequestRejectReason = 'not-ready' | 'sequence-mismatch' | 'busy' | 'not-authorized';
 export type GuestSaveResultReason = GuestSaveRequestRejectReason | 'save-failed';
@@ -124,10 +142,17 @@ export type GuestSaveResultReason = GuestSaveRequestRejectReason | 'save-failed'
 const SESSION_ID_PATTERN = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const PEER_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 const SNAPSHOT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const RESUME_TOKEN_PATTERN = /^[a-zA-Z0-9_-]{16,128}$/;
 const CHECKSUM_PATTERN = /^[a-f0-9]{8}$/;
 const MAX_GUEST_COMMAND_ARMIES = 64;
-const GUEST_COMMAND_STANCES = new Set(['idle', 'camp', 'ambush']);
-const GUEST_COMMAND_ORDERS = new Set(['none', 'patrol', 'defend', 'hunt', 'raid', 'besiege', 'escort']);
+const MAX_GUEST_COMMAND_TASKS = 24;
+const GUEST_COMMAND_STANCES = new Set(['idle', 'march', 'camp', 'siege', 'ambush', 'patrol', 'defend', 'hunt', 'raid', 'escort']);
+const GUEST_COMMAND_ORDERS = new Set(ORDER_KINDS);
+const GUEST_COMMAND_BUILDINGS = new Set(['irrigation', 'roads', 'walls', 'watchtower', 'market']);
+const GUEST_COMMAND_EDICTS = new Set(['levy', 'drill', 'migration', 'granary', 'tariffs', 'minting', 'amnesty', 'martial']);
+const GUEST_COMMAND_DOCTRINES = new Set(['feignedRetreat', 'shieldWall', 'flankCharge', 'ambush', 'nightRaid', 'scorchedEarth', 'starveOut', 'escalade', 'bribeGates', 'forcedMarch']);
+const GUEST_COMMAND_CONTEXTS = new Set(['battle', 'siege', 'campaign']);
+const GUEST_COMMAND_FOCI = new Set(['balanced', 'economy', 'military', 'defense', 'stability']);
 const GUEST_COMMAND_REJECT_REASONS = new Set<GuestCommandRejectReason>([
   'not-ready', 'sequence-mismatch', 'queue-full', 'not-authorized', 'match-ended',
 ]);
@@ -151,26 +176,217 @@ function isInteger(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): valu
   return Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max;
 }
 
+function isNumber(value: unknown, min = -Number.MAX_VALUE, max = Number.MAX_VALUE): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function isText(value: unknown, max = 128): value is string {
+  return typeof value === 'string' && value.length <= max;
+}
+
+function isEnum(value: unknown, values: readonly string[] | Set<string>): value is string {
+  return typeof value === 'string' && (values instanceof Set ? values.has(value) : values.includes(value));
+}
+
+function isIdList(value: unknown, minCount = 1, maxCount = MAX_GUEST_COMMAND_ARMIES, maxId = Number.MAX_SAFE_INTEGER): value is number[] {
+  return Array.isArray(value) && value.length >= minCount && value.length <= maxCount &&
+    value.every((id) => isInteger(id, 0, maxId)) && new Set(value).size === value.length;
+}
+
+function isProvince(value: unknown, allowNone = false): value is number {
+  return isInteger(value, allowNone ? -1 : 0, 4095);
+}
+
+function isWorldCoordinate(value: unknown): value is number {
+  return isNumber(value, 0, WORLD_SIZE);
+}
+
+function isPeaceTerms(value: unknown): boolean {
+  return isRecord(value) && hasExactlyKeys(value, ['provinces', 'tribute', 'vassalize']) &&
+    isIdList(value.provinces, 0, 64, 4095) && isNumber(value.tribute, -1_000_000, 1_000_000) && typeof value.vassalize === 'boolean';
+}
+
+function isSessionLobbyState(value: unknown): value is SessionLobbyState {
+  if (!isRecord(value) || !hasExactlyKeys(value, ['hostRealm', 'rosterLocked', 'matchStarted', 'realms', 'seats']) ||
+      !isInteger(value.hostRealm, 0, 7) || typeof value.rosterLocked !== 'boolean' || typeof value.matchStarted !== 'boolean' ||
+      !Array.isArray(value.realms) || value.realms.length < 1 || value.realms.length > 8 ||
+      !Array.isArray(value.seats) || value.seats.length > 5) return false;
+  const realms = value.realms;
+  const realmIds = new Set<number>();
+  for (const realm of realms) {
+    if (!isRecord(realm) || !hasExactlyKeys(realm, ['id', 'name', 'color', 'alive']) || !isInteger(realm.id, 0, 7) ||
+        !isText(realm.name, 64) || !isInteger(realm.color, 0, 0xffffff) || typeof realm.alive !== 'boolean' || realmIds.has(realm.id)) return false;
+    realmIds.add(realm.id);
+  }
+  if (!realmIds.has(value.hostRealm)) return false;
+  const peers = new Set<string>();
+  const seats = value.seats;
+  for (const seat of seats) {
+    if (!isRecord(seat) || !hasExactlyKeys(seat, ['peerId', 'realmId', 'connected', 'ready', 'reclaimPending', 'aiControlled']) ||
+        !isSafeId(seat.peerId, PEER_ID_PATTERN) || seat.peerId === 'host' || !isInteger(seat.realmId, 0, 7) ||
+        seat.realmId === value.hostRealm || !realmIds.has(seat.realmId) || typeof seat.connected !== 'boolean' ||
+        typeof seat.ready !== 'boolean' || typeof seat.reclaimPending !== 'boolean' || typeof seat.aiControlled !== 'boolean' ||
+        peers.has(seat.peerId)) return false;
+    peers.add(seat.peerId);
+  }
+  return new Set(seats.map((seat) => (seat as Record<string, unknown>).realmId)).size === seats.length;
+}
+
+function isGuestCourierInvestment(kind: unknown, investment: unknown): boolean {
+  if (typeof investment !== 'string') return false;
+  if (kind === 'gold') return investment === '' || isEnum(investment, GUEST_COMMAND_BUILDINGS);
+  if (kind === 'order') return isEnum(investment, GUEST_COMMAND_ORDERS);
+  return investment === '';
+}
+
+function isCourierTask(value: unknown): value is CourierTask {
+  if (!isRecord(value) || typeof value.kind !== 'string') return false;
+  switch (value.kind) {
+    case 'collectTax': case 'holdCourt': case 'governor': case 'raiseArmy': case 'moveDivan':
+      return hasExactlyKeys(value, ['kind']);
+    case 'invest':
+      return hasExactlyKeys(value, ['kind', 'building']) && isEnum(value.building, GUEST_COMMAND_BUILDINGS);
+    case 'recruit':
+      return hasExactlyKeys(value, ['kind', 'unit', 'count']) && isEnum(value.unit, UNIT_TYPES) && isInteger(value.count, 50, 100_000);
+    case 'armyOrder':
+      return hasExactlyKeys(value, ['kind', 'armyId', 'order']) && isInteger(value.armyId) && isEnum(value.order, GUEST_COMMAND_ORDERS);
+    case 'divanDirective':
+      return hasExactlyKeys(value, ['kind', 'focus', 'autoTax', 'autoBuild', 'autoRecruit', 'budgetReserve']) &&
+        isEnum(value.focus, GUEST_COMMAND_FOCI) && typeof value.autoTax === 'boolean' && typeof value.autoBuild === 'boolean' &&
+        typeof value.autoRecruit === 'boolean' && isNumber(value.budgetReserve, 0, 1_000_000);
+    case 'migrateVillage': case 'buildRoad':
+      return hasExactlyKeys(value, ['kind', 'to']) && isProvince(value.to);
+    case 'buildBridge':
+      return hasExactlyKeys(value, ['kind', 'x', 'z']) && isWorldCoordinate(value.x) && isWorldCoordinate(value.z);
+    case 'buildRoadAt':
+      return hasExactlyKeys(value, ['kind', 'ax', 'az', 'bx', 'bz']) &&
+        isWorldCoordinate(value.ax) && isWorldCoordinate(value.az) && isWorldCoordinate(value.bx) && isWorldCoordinate(value.bz);
+    default:
+      return false;
+  }
+}
+
 function parseGuestGameplayCommand(value: unknown): GuestGameplayCommand | null {
   if (!isRecord(value) || typeof value.type !== 'string') return null;
-  if (!Array.isArray(value.ids) || value.ids.length < 1 || value.ids.length > MAX_GUEST_COMMAND_ARMIES ||
-      !value.ids.every((id) => isInteger(id)) || new Set(value.ids).size !== value.ids.length) return null;
-  if (value.type === 'move' && hasExactlyKeys(value, ['type', 'ids', 'x', 'z', 'append', 'mode'])) {
-    if (typeof value.x !== 'number' || !Number.isFinite(value.x) || value.x < 0 || value.x > WORLD_SIZE ||
-        typeof value.z !== 'number' || !Number.isFinite(value.z) || value.z < 0 || value.z > WORLD_SIZE) return null;
-    if (typeof value.append !== 'boolean' || (value.mode !== 'fastest' && value.mode !== 'safest')) return null;
-    return value as unknown as GuestGameplayCommand;
+  switch (value.type) {
+    case 'move':
+      return hasExactlyKeys(value, ['type', 'ids', 'x', 'z', 'append', 'mode']) && isIdList(value.ids) &&
+        isWorldCoordinate(value.x) && isWorldCoordinate(value.z) && typeof value.append === 'boolean' &&
+        (value.mode === 'fastest' || value.mode === 'safest') ? value as unknown as GuestGameplayCommand : null;
+    case 'stop': case 'merge': case 'detach':
+      return hasExactlyKeys(value, ['type', 'ids']) && isIdList(value.ids) ? value as unknown as GuestGameplayCommand : null;
+    case 'stance':
+      return hasExactlyKeys(value, ['type', 'ids', 'stance']) && isIdList(value.ids) && isEnum(value.stance, GUEST_COMMAND_STANCES)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'order':
+      return hasExactlyKeys(value, ['type', 'ids', 'kind', 'province', 'entity']) && isIdList(value.ids) &&
+        isEnum(value.kind, GUEST_COMMAND_ORDERS) && isProvince(value.province, true) && isInteger(value.entity, -1)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'split':
+      // An empty list is the existing UI's "split every stack in half" operation.
+      return hasExactlyKeys(value, ['type', 'id', 'slotIds']) && isInteger(value.id) && isIdList(value.slotIds, 0, 128)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'preset':
+      return hasExactlyKeys(value, ['type', 'id', 'preset']) && isInteger(value.id) && isEnum(value.preset, PRESETS)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'autoBalance':
+      return hasExactlyKeys(value, ['type', 'id']) && isInteger(value.id) ? value as unknown as GuestGameplayCommand : null;
+    case 'moveSlot':
+      return hasExactlyKeys(value, ['type', 'id', 'slotId', 'line']) && isInteger(value.id) && isInteger(value.slotId) && isEnum(value.line, BATTLE_LINES)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'lock':
+      return hasExactlyKeys(value, ['type', 'ids', 'locked']) && isIdList(value.ids) && typeof value.locked === 'boolean'
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'corps':
+      return hasExactlyKeys(value, ['type', 'key', 'ids']) && isInteger(value.key, 0, 9) && isIdList(value.ids)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'recruit':
+      return hasExactlyKeys(value, ['type', 'province', 'unit', 'count']) && isProvince(value.province) &&
+        isEnum(value.unit, UNIT_TYPES) && isInteger(value.count, 50, 100_000)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'raiseArmy': case 'establishDivan': case 'governor': case 'holdCourt': case 'collectTax':
+      return hasExactlyKeys(value, ['type', 'province']) && isProvince(value.province, value.type === 'collectTax')
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'summon':
+      // Empty IDs means the UI's "summon nearby armies" action; the host expands this only to the
+      // authenticated realm's own eligible armies before invoking the shared handler.
+      return hasExactlyKeys(value, ['type', 'leadId', 'ids']) && isInteger(value.leadId) && isIdList(value.ids, 0)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'courier':
+      if (!hasExactlyKeys(value, ['type', 'kind', 'from', 'to', 'gold', 'manpower', 'armyId', 'mode', 'invest']) ||
+          !isEnum(value.kind, COURIER_PAYLOADS) || !isProvince(value.from) || !isProvince(value.to) ||
+          !isNumber(value.gold, 0, 1_000_000) || !isNumber(value.manpower, 0, 1_000_000) || !isInteger(value.armyId, -1) ||
+          (value.mode !== 'fastest' && value.mode !== 'safest') || !isText(value.invest, 128) ||
+          !isGuestCourierInvestment(value.kind, value.invest)) return null;
+      if ((value.kind !== 'gold' && value.gold !== 0) || (value.kind !== 'reinforce' && value.manpower !== 0)) return null;
+      if (value.kind !== 'order' && value.kind !== 'reinforce' && value.armyId !== -1) return null;
+      return value as unknown as GuestGameplayCommand;
+    case 'courierBundle':
+      return hasExactlyKeys(value, ['type', 'from', 'to', 'mode', 'tasks']) && isProvince(value.from) && isProvince(value.to) &&
+        (value.mode === 'fastest' || value.mode === 'safest') && Array.isArray(value.tasks) && value.tasks.length > 0 &&
+        value.tasks.length <= MAX_GUEST_COMMAND_TASKS && value.tasks.every(isCourierTask)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'setDivanDirective':
+      return hasExactlyKeys(value, ['type', 'focus', 'autoTax', 'autoBuild', 'autoRecruit', 'budgetReserve']) &&
+        isEnum(value.focus, GUEST_COMMAND_FOCI) && typeof value.autoTax === 'boolean' && typeof value.autoBuild === 'boolean' &&
+        typeof value.autoRecruit === 'boolean' && isNumber(value.budgetReserve, 0, 1_000_000)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'migrateVillage': case 'buildRoad':
+      return hasExactlyKeys(value, ['type', 'from', 'to']) && isProvince(value.from) && isProvince(value.to)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'buildRoadAt':
+      return hasExactlyKeys(value, ['type', 'province', 'ax', 'az', 'bx', 'bz']) && isProvince(value.province) &&
+        isWorldCoordinate(value.ax) && isWorldCoordinate(value.az) && isWorldCoordinate(value.bx) && isWorldCoordinate(value.bz)
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'buildBridge':
+      return hasExactlyKeys(value, ['type', 'province', 'x', 'z']) && isProvince(value.province) &&
+        isWorldCoordinate(value.x) && isWorldCoordinate(value.z) ? value as unknown as GuestGameplayCommand : null;
+    case 'invest':
+      return hasExactlyKeys(value, ['type', 'province', 'building', 'via', 'mode']) && isProvince(value.province) &&
+        isEnum(value.building, GUEST_COMMAND_BUILDINGS) && (value.via === 'hero' || value.via === 'courier') &&
+        (value.mode === 'fastest' || value.mode === 'safest') ? value as unknown as GuestGameplayCommand : null;
+    case 'sendTaxCaravan':
+      return hasExactlyKeys(value, ['type', 'expedite']) && typeof value.expedite === 'boolean'
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'diplomacy':
+      if (!hasExactlyKeys(value, 'terms' in value ? ['type', 'action', 'target', 'terms'] : ['type', 'action', 'target']) ||
+          !isEnum(value.action, DIPLOMACY_ACTIONS) || !isInteger(value.target, 0, 7) ||
+          ('terms' in value && !isPeaceTerms(value.terms))) return null;
+      return value as unknown as GuestGameplayCommand;
+    case 'answerOffer':
+      return hasExactlyKeys(value, ['type', 'id', 'accept']) && isInteger(value.id) && typeof value.accept === 'boolean'
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'edict':
+      return hasExactlyKeys(value, ['type', 'id', 'enable']) && isEnum(value.id, GUEST_COMMAND_EDICTS) && typeof value.enable === 'boolean'
+        ? value as unknown as GuestGameplayCommand : null;
+    case 'councilOpen':
+      return hasExactlyKeys(value, ['type', 'context', 'armyId', 'targetId']) && isEnum(value.context, GUEST_COMMAND_CONTEXTS) &&
+        isInteger(value.armyId) && isInteger(value.targetId, -1) ? value as unknown as GuestGameplayCommand : null;
+    case 'councilChoose':
+      return hasExactlyKeys(value, ['type', 'sessionId', 'doctrine']) && isInteger(value.sessionId) &&
+        isEnum(value.doctrine, GUEST_COMMAND_DOCTRINES) ? value as unknown as GuestGameplayCommand : null;
+    case 'siegeMode':
+      return hasExactlyKeys(value, ['type', 'id', 'mode']) && isInteger(value.id) &&
+        (value.mode === 'starve' || value.mode === 'assault') ? value as unknown as GuestGameplayCommand : null;
+    default:
+      return null;
   }
-  if (value.type === 'stop' && hasExactlyKeys(value, ['type', 'ids'])) return value as unknown as GuestGameplayCommand;
-  if (value.type === 'stance' && hasExactlyKeys(value, ['type', 'ids', 'stance']) && typeof value.stance === 'string' && GUEST_COMMAND_STANCES.has(value.stance)) {
-    return value as unknown as GuestGameplayCommand;
-  }
-  if (value.type === 'order' && hasExactlyKeys(value, ['type', 'ids', 'kind', 'province', 'entity'])) {
-    if (typeof value.kind !== 'string' || !GUEST_COMMAND_ORDERS.has(value.kind) ||
-        !isInteger(value.province, -1, 4095) || !isInteger(value.entity, -1)) return null;
-    return value as unknown as GuestGameplayCommand;
-  }
-  return null;
+}
+
+function isCouncilSession(value: unknown): value is CouncilSession {
+  if (!isRecord(value) || !hasExactlyKeys(value, ['id', 'context', 'armyId', 'targetId', 'uncertainty', 'options', 'armyName', 'targetName']) ||
+      !isInteger(value.id) || !isEnum(value.context, GUEST_COMMAND_CONTEXTS) || !isInteger(value.armyId) || !isInteger(value.targetId, -1) ||
+      !isNumber(value.uncertainty, 0, 1) || !Array.isArray(value.options) || value.options.length > 10 ||
+      !isText(value.armyName, 128) || !isText(value.targetName, 128)) return false;
+  return value.options.every((option) => {
+    if (!isRecord(option) || !hasExactlyKeys(option, ['doctrine', 'success', 'risk', 'rewardLo', 'rewardHi', 'modifiers', 'proposer', 'proposerTitle', 'loyal', 'cost']) ||
+        !isEnum(option.doctrine, GUEST_COMMAND_DOCTRINES) || !isNumber(option.success, 0, 1) || !isNumber(option.risk, 0, 1) ||
+        !isNumber(option.rewardLo, 0, 1_000_000) || !isNumber(option.rewardHi, 0, 1_000_000) ||
+        !Array.isArray(option.modifiers) || option.modifiers.length > 16 || !isText(option.proposer, 128) ||
+        !isText(option.proposerTitle, 64) || typeof option.loyal !== 'boolean' || !isNumber(option.cost, 0, 1_000_000)) return false;
+    return option.modifiers.every((modifier) => isRecord(modifier) && hasExactlyKeys(modifier, ['key', 'value']) &&
+      isText(modifier.key, 64) && isNumber(modifier.value, -10, 10));
+  });
 }
 
 export function encodeGameSessionFrame(frame: GameSessionFrame): string {
@@ -193,18 +409,32 @@ export function parseGameSessionFrame(text: unknown): GameSessionParseResult<Gam
   if (!isSafeId(value.peerId, PEER_ID_PATTERN)) return { ok: false, error: 'invalid-peer' };
   const base: SessionFrameBase = { version: GAME_SESSION_PROTOCOL_VERSION, sessionId: value.sessionId, peerId: value.peerId };
 
-  if (value.type === 'join' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'role']) && value.role === 'guest') {
-    return { ok: true, value: { ...base, type: 'join', role: 'guest' } };
+  if (value.type === 'join' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'role', 'resumeToken']) &&
+      value.role === 'guest' && isSafeId(value.resumeToken, RESUME_TOKEN_PATTERN)) {
+    return { ok: true, value: { ...base, type: 'join', role: 'guest', resumeToken: value.resumeToken } };
   }
   if (value.type === 'join-reject' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'reason'])) {
-    if (value.reason !== 'session-full' && value.reason !== 'realm-unavailable') return { ok: false, error: 'invalid-shape' };
-    return { ok: true, value: { ...base, type: 'join-reject', reason: value.reason } };
+    if (!['session-full', 'realm-unavailable', 'roster-locked', 'authentication-failed'].includes(String(value.reason))) return { ok: false, error: 'invalid-shape' };
+    return { ok: true, value: { ...base, type: 'join-reject', reason: value.reason as GuestJoinRejectReason } };
   }
-  if (value.type === 'welcome' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'role', 'hostRealm', 'assignedRealm'])) {
-    if (value.role !== 'host' || !isInteger(value.hostRealm, 0, 7) || !isInteger(value.assignedRealm, 0, 7) || value.hostRealm === value.assignedRealm) {
+  if (value.type === 'welcome' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'role', 'hostRealm', 'assignedRealm', 'resumeToken'])) {
+    if (value.role !== 'host' || !isInteger(value.hostRealm, 0, 7) || !isInteger(value.assignedRealm, 0, 7) || value.hostRealm === value.assignedRealm ||
+        !isSafeId(value.resumeToken, RESUME_TOKEN_PATTERN)) {
       return { ok: false, error: 'invalid-shape' };
     }
-    return { ok: true, value: { ...base, type: 'welcome', role: 'host', hostRealm: value.hostRealm, assignedRealm: value.assignedRealm } };
+    return { ok: true, value: { ...base, type: 'welcome', role: 'host', hostRealm: value.hostRealm, assignedRealm: value.assignedRealm, resumeToken: value.resumeToken } };
+  }
+  if (value.type === 'lobby-state' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'state'])) {
+    if (!isSessionLobbyState(value.state)) return { ok: false, error: 'invalid-shape' };
+    return { ok: true, value: { ...base, type: 'lobby-state', state: value.state } };
+  }
+  if (value.type === 'realm-select' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'realmId'])) {
+    if (!isInteger(value.realmId, 0, 7)) return { ok: false, error: 'invalid-shape' };
+    return { ok: true, value: { ...base, type: 'realm-select', realmId: value.realmId } };
+  }
+  if (value.type === 'set-ready' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'ready'])) {
+    if (typeof value.ready !== 'boolean') return { ok: false, error: 'invalid-shape' };
+    return { ok: true, value: { ...base, type: 'set-ready', ready: value.ready } };
   }
   if (value.type === 'snapshot-start' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'snapshotId', 'realmId', 'tick', 'chunkCount', 'totalChars', 'checksum'])) {
     if (!isSafeId(value.snapshotId, SNAPSHOT_ID_PATTERN) || !isInteger(value.realmId, 0, 7) || !isInteger(value.tick)) return { ok: false, error: 'invalid-shape' };
@@ -254,6 +484,10 @@ export function parseGameSessionFrame(text: unknown): GameSessionParseResult<Gam
     if (!isInteger(value.sequence, 1) || typeof value.reason !== 'string' || !GUEST_COMMAND_REJECT_REASONS.has(value.reason as GuestCommandRejectReason)) return { ok: false, error: 'invalid-shape' };
     return { ok: true, value: { ...base, type: 'guest-command-reject', sequence: value.sequence, reason: value.reason as GuestCommandRejectReason } };
   }
+  if (value.type === 'council-session' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'session'])) {
+    if (!isCouncilSession(value.session)) return { ok: false, error: 'invalid-shape' };
+    return { ok: true, value: { ...base, type: 'council-session', session: value.session } };
+  }
   if (value.type === 'guest-save-request' && hasExactlyKeys(value, ['version', 'sessionId', 'peerId', 'type', 'requestId'])) {
     if (!isInteger(value.requestId, 1)) return { ok: false, error: 'invalid-shape' };
     return { ok: true, value: { ...base, type: 'guest-save-request', requestId: value.requestId } };
@@ -277,14 +511,16 @@ export function parseGameSessionFrame(text: unknown): GameSessionParseResult<Gam
 
 export function acceptGuestWelcome(
   message: unknown,
-  expected: Pick<GuestSessionIdentity, 'sessionId' | 'peerId'>,
+  expected: Pick<GuestSessionIdentity, 'sessionId' | 'peerId'> & { resumeToken?: string },
 ): GameSessionParseResult<GuestSessionIdentity> {
   if (!isSafeId(expected.sessionId, SESSION_ID_PATTERN)) return { ok: false, error: 'invalid-session' };
   if (!isSafeId(expected.peerId, PEER_ID_PATTERN)) return { ok: false, error: 'invalid-peer' };
+  if (expected.resumeToken !== undefined && !isSafeId(expected.resumeToken, RESUME_TOKEN_PATTERN)) return { ok: false, error: 'invalid-shape' };
   const parsed = parseGameSessionFrame(message);
   if (!parsed.ok) return parsed;
   const welcome = parsed.value;
-  if (welcome.type !== 'welcome' || welcome.sessionId !== expected.sessionId || welcome.peerId !== expected.peerId) {
+  if (welcome.type !== 'welcome' || welcome.sessionId !== expected.sessionId || welcome.peerId !== expected.peerId ||
+      (expected.resumeToken !== undefined && welcome.resumeToken !== expected.resumeToken)) {
     return { ok: false, error: 'identity-mismatch' };
   }
   return {

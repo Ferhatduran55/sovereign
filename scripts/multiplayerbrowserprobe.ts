@@ -68,9 +68,36 @@ async function connectGuest(host: Page, guest: Page, offer: string, inviteIndex 
   await guest.getByRole('button', { name: 'Generate Answer' }).click();
   const answer = guest.locator('textarea[aria-label="Your connection code"]');
   await answer.waitFor({ timeout: 60_000 });
-  await host.locator('textarea[aria-label="Guest answer"]').nth(inviteIndex).fill(await answer.inputValue());
+  const hostAnswer = host.locator('textarea[aria-label="Guest answer"]').nth(inviteIndex);
+  try {
+    await hostAnswer.waitFor({ state: 'visible', timeout: 60_000 });
+  } catch (error) {
+    const [hostStatus, hostFields, inviteCount] = await Promise.all([
+      host.locator('.lan-test-status').allTextContents(),
+      host.locator('textarea').evaluateAll((fields) => fields.map((field) => ({ label: field.getAttribute('aria-label'), valueLength: (field as HTMLTextAreaElement).value.length }))),
+      host.locator('.lan-host-invite').count(),
+    ]);
+    throw new Error(`host answer field ${inviteIndex + 1} missing; status=${JSON.stringify(hostStatus)}; fields=${JSON.stringify(hostFields)}; invites=${inviteCount}; browser errors=${errors.join(' | ')}; cause=${error instanceof Error ? error.message : String(error)}`);
+  }
+  await hostAnswer.fill(await answer.inputValue(), { timeout: 60_000 });
   // The browser canvas is continuously animated, so invoke the stable UI button action directly.
   await host.getByRole('button', { name: 'Apply Guest Answer' }).nth(inviteIndex).evaluate((button) => (button as HTMLButtonElement).click());
+  await guest.waitForFunction(() => document.querySelector('.lan-game-lobby-title') !== null, null, { timeout: 60_000 });
+  const ready = guest.locator('.lan-game-seat input[type="checkbox"]');
+  await ready.waitFor({ timeout: 30_000 });
+  await ready.check();
+}
+
+async function startLobbyMatch(host: Page): Promise<void> {
+  const startButton = host.getByRole('button', { name: 'Lock roster and start match' });
+  await host.waitForFunction(() => {
+    const button = Array.from(document.querySelectorAll('button')).find((item) => item.textContent?.trim() === 'Lock roster and start match');
+    return button !== undefined && !button.disabled;
+  }, null, { timeout: 60_000 });
+  await startButton.click({ force: true });
+}
+
+async function waitForGuestMap(host: Page, guest: Page, inviteIndex: number): Promise<void> {
   // Geometry is sent only after the host receives the exact snapshot ACK, so map-ready proves
   // the snapshot ACK gate advanced even if the host status text is rerendered during UI updates.
   try {
@@ -172,11 +199,15 @@ async function runBrowserProbe(url: string, executablePath: string): Promise<voi
     const offer = await startHostMatch(host);
     console.log('BROWSER: host offer ready');
     await connectGuest(host, guest, offer);
-    console.log('BROWSER: first guest map ready');
+    console.log('BROWSER: first guest joined and is ready');
     const secondOffer = await createAdditionalHostInvite(host);
     console.log('BROWSER: second host invite ready');
     await connectGuest(host, secondGuest, secondOffer, 1);
-    console.log('BROWSER: second guest map ready');
+    console.log('BROWSER: second guest joined and is ready');
+    await startLobbyMatch(host);
+    console.log('BROWSER: host locked the roster and started the match');
+    await Promise.all([waitForGuestMap(host, guest, 0), waitForGuestMap(host, secondGuest, 1)]);
+    console.log('BROWSER: both guests received the map');
     const [command, secondCommand] = await Promise.all([issueGuestMove(guest), issueGuestMove(secondGuest)]);
     console.log('BROWSER: both guest commands acknowledged');
     if (errors.length) throw new Error(errors.join('\n'));

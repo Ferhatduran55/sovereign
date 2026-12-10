@@ -12,7 +12,7 @@ import type { RealmLabel } from '../../engine/map/BorderDissolver';
 import type { GeoCore } from '../../engine/map/WorldGenerator';
 import { provinceAt } from '../../engine/map/WorldGenerator';
 import { getTerrainHeight, getTerrainNormal, setActiveHeightfield } from '../../engine/map/TerrainHeightfield';
-import { armyRecon, armyTotal } from '../../engine/combat/ArmyTemplate';
+import { armyTotal } from '../../engine/combat/ArmyTemplate';
 import { clamp, lerp, smoothstep, wrapAngle } from '../../shared/util/math';
 import { AssetFactory } from '../assets/AssetFactory';
 import { CampaignArrows } from './CampaignArrows';
@@ -22,6 +22,7 @@ import { ClientWorld } from '../../engine/bridge/ClientWorld';
 import { RTSCameraController } from '../camera/RTSCameraController';
 import type { ZoomTier } from '../camera/RTSCameraController';
 import { FogGrid, createTerrainMaterial, makeDataTexture } from './TerrainShader';
+import { isEntityCurrentlyVisible, updateBattleSiegeVisibility, updateFogGrid } from './FogUpdater';
 import type { MapMode, TerrainTextures } from './TerrainShader';
 import { buildDataTexture, buildHullGeometry, buildLabelMesh, buildRiverGeometry, buildRoadGeometry, buildTerrainGeometry, createHullMaterial, createRoadMaterial, scatterTrees } from './TerrainMeshBuilder';
 import { buildWaterGeometry, buildWaterline } from './Coastline';
@@ -853,6 +854,9 @@ export class SceneManager {
       const pick = new THREE.Mesh(this.pickGeo, this.pickMat);
       pick.userData = { type: 'battle', id: b.id, province: b.province, base: 14 };
       pick.position.set(b.x, getTerrainHeight(b.x, b.z) + 2, b.z);
+      const visible = isEntityCurrentlyVisible(this.fog, cw, this.fogEnabled, b.province, b.x, b.z);
+      group.visible = visible;
+      pick.visible = visible;
       this.pickGroup.add(pick);
       this.battleVis.set(b.id, { group, pick });
     }
@@ -870,6 +874,7 @@ export class SceneManager {
       const pick = new THREE.Mesh(this.pickGeo, this.pickMat);
       pick.userData = { type: 'siege', id: s.id, province: s.province, base: 15 };
       pick.position.set(g.x, getTerrainHeight(g.x, g.z) + 2, g.z);
+      pick.visible = isEntityCurrentlyVisible(this.fog, cw, this.fogEnabled, s.province, g.x, g.z);
       this.pickGroup.add(pick);
       this.siegePicks.set(s.id, pick);
     }
@@ -877,6 +882,7 @@ export class SceneManager {
       this.pickGroup.remove(p);
       this.siegePicks.delete(id);
     }
+    updateBattleSiegeVisibility(this.fog, this.cw, this.geo, this.fogEnabled, this.battleVis, this.siegePicks);
   }
 
   private removeArmyVis(v: ArmyVis): void {
@@ -1239,18 +1245,7 @@ export class SceneManager {
   }
 
   private updateFog(): void {
-    const cw = this.cw;
-    const src: { x: number; z: number; r: number }[] = [];
-    if (this.geo && cw.ready) {
-      for (const g of this.geo.provinces) {
-        const p = cw.provinces[g.id];
-        if (!p) continue;
-        if (this.isFriendlyRealm(p.owner) && p.controller >= 0) src.push({ x: g.x, z: g.z, r: 55 + p.buildings.watchtower * 18 });
-      }
-      for (const a of cw.armies.values()) if (this.isFriendlyRealm(a.owner)) src.push({ x: a.x, z: a.z, r: 70 + armyRecon(a) * 55 });
-      for (const c of cw.couriers.values()) if (c.owner === cw.playerRealm) src.push({ x: c.x, z: c.z, r: 40 });
-    }
-    this.fog.update(src, !this.fogEnabled);
+    updateFogGrid(this.fog, this.geo, this.cw, this.fogEnabled, (realmId) => this.isFriendlyRealm(realmId));
     if (this.geo) {
       for (const b of this.bridgeSites) b.mesh.visible = !this.fogEnabled || this.fog.isExplored(b.x, b.z);
       for (const [id, s] of this.settlements) {
@@ -1261,6 +1256,7 @@ export class SceneManager {
         s.pick.visible = exp;
       }
     }
+    updateBattleSiegeVisibility(this.fog, this.cw, this.geo, this.fogEnabled, this.battleVis, this.siegePicks);
   }
 
   private updateEntities(nowMs: number, dist: number): void {
@@ -1386,7 +1382,9 @@ export class SceneManager {
       if (!b) continue;
       v.group.rotation.y = this.time * 0.8;
       v.group.scale.setScalar(1 + Math.sin(this.time * 6) * 0.05);
-      v.group.visible = !(fogOn && !this.fog.isVisible(b.x, b.z));
+      const visible = isEntityCurrentlyVisible(this.fog, cw, fogOn, b.province, b.x, b.z);
+      v.group.visible = visible;
+      v.pick.visible = visible;
     }
     if (this.torchPoints.visible) {
       this.torchGeo.setDrawRange(0, torchIdx);

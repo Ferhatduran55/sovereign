@@ -16,6 +16,7 @@ import { generateName } from '../../shared/util/names';
 import type { Pathfinder } from '../map/Pathfinder';
 import type { WorldGeometry } from '../map/WorldGenerator';
 import { armyPower, armyTotal, buildArmy, makeSlots } from '../combat/ArmyTemplate';
+import { evaluateMultiplayerVictory } from './MultiplayerVictorySystem';
 
 /**
  * Save format version.
@@ -25,6 +26,7 @@ import { armyPower, armyTotal, buildArmy, makeSlots } from '../combat/ArmyTempla
  * 6 -> 7 (river crossings): water is a barrier; stored army routes are dropped and re-planned.
  * 7 -> 8 (tax caravans): held-tax pools and caravan timers are added to saved worlds.
  * 8 -> 9 (battle resume): opening organization for active battles is persisted.
+ * 9 -> 10: per-realm current and explored vision, with last-known ownership, is saved.
  */
 export const WORLD_VERSION = CURRENT_SAVE_VERSION;
 
@@ -36,6 +38,8 @@ export interface SimContext {
   rng: Rng;
   pf: Pathfinder;
   riskCache: Map<number, { tick: number; grid: Float32Array }>;
+  /** Set only while applying a host-authorized command on behalf of a remote guest. */
+  guestRealmId?: number;
 }
 
 export const newId = (w: WorldState): number => w.nextId++;
@@ -162,7 +166,9 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
     battleStartOrg: {},
     nextEventId: 1,
     playerRealm: 0,
+    multiplayer: null,
     realms: [],
+    vision: [],
     provinces: [],
     armies: [],
     corps: [],
@@ -292,6 +298,13 @@ export function createWorldState(cfg: NewGameConfig, geo: WorldGeometry, seed: n
       w.armies.push(a);
     }
   }
+  w.vision = w.realms.map((realm) => ({
+    realmId: realm.id,
+    current: new Array<boolean>(w.provinces.length).fill(false),
+    explored: new Array<boolean>(w.provinces.length).fill(false),
+    lastKnownOwner: new Array<number>(w.provinces.length).fill(-2),
+    lastSeenTick: new Array<number>(w.provinces.length).fill(-1),
+  }));
   w.throneHolder = w.provinces[w.throneProvince]!.owner;
   w.snapshots.push({ tick: 0, owners: encodeOwners(w) });
   w.rngState = rng.state;
@@ -334,6 +347,17 @@ export function computeScore(ctx: SimContext, r: Realm): number {
 export function checkVictory(ctx: SimContext): void {
   const w = ctx.world;
   if (w.victory) return;
+  if (w.multiplayer) {
+    if (!w.multiplayer.matchStarted) return;
+    const result = evaluateMultiplayerVictory(ctx);
+    if (!result) return;
+    w.victory = result;
+    w.snapshots.push({ tick: w.tick, owners: encodeOwners(w) });
+    const members = result.participants ?? [];
+    emit(ctx, 'victory', result.winner, { kind: result.kind, members: members.join(',') },
+      result.kind === 'draw' ? 'info' : members.includes(w.playerRealm) ? 'good' : 'bad');
+    return;
+  }
   const alive = w.realms.filter((r) => r.alive);
   const player = w.realms[w.playerRealm]!;
   if (!player.alive) {

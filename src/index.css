@@ -97,6 +97,15 @@ select option { background: #2a2118; }
 .lan-host-invite { display: flex; flex-direction: column; gap: 6px; border: 1px solid rgba(217,184,74,0.24); border-radius: 5px; padding: 8px; }
 .lan-host-invite .lan-test-textarea { min-height: 70px; }
 .lan-test-rtt { margin-left: 6px; font-variant-numeric: tabular-nums; }
+.lan-game-lobby-title { margin-top: 12px; font-family: var(--font-display); color: var(--gold); font-size: 15px; }
+.lan-game-roster { display: flex; flex-direction: column; gap: 5px; margin: 6px 0; max-height: 30vh; overflow-y: auto; }
+.lan-game-seat { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 8px; border: 1px solid rgba(217,184,74,0.2); border-radius: 4px; background: rgba(0,0,0,0.2); }
+.lan-game-seat-name { flex: 1 1 130px; font-weight: 600; }
+.lan-game-seat-state { color: var(--ink-dim); font-size: 12px; }
+.lan-game-seat select { max-width: 180px; }
+.multiplayer-victory-settings { grid-column: 1 / -1; border: 1px solid rgba(217,184,74,0.3); border-radius: 5px; padding: 8px 10px; margin: 4px 0 8px; }
+.multiplayer-victory-settings h4 { margin: 0 0 6px; color: var(--gold); }
+.multiplayer-victory-settings .field { margin: 4px 0; }
 
 /* ---------- settings / save / pause */
 .settings-modal { width: 520px; } .pane { display: flex; flex-direction: column; } .keys { margin-top: 10px; } .key-row { font-size: 12px; color: var(--ink-dim); padding: 2px 0; }
@@ -178,7 +187,7 @@ select option { background: #2a2118; }
 .diplo-modal { width: 980px; } .diplo-cols { display: grid; grid-template-columns: 300px 1fr; gap: 14px; } .realm-list { display: flex; flex-direction: column; gap: 5px; max-height: 56vh; overflow: auto; }
 .realm-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: rgba(0,0,0,0.25); cursor: pointer; } .realm-row.sel { border-color: var(--gold); } .rr-main { flex: 1; min-width: 0; } .rr-name { font-weight: 600; font-size: 13px; } .rr-sub { color: var(--ink-dim); font-size: 12px; } .rr-rel { font-weight: 700; font-size: 12px; }
 .diplo-panel { background: rgba(0,0,0,0.2); border-radius: 8px; padding: 10px 12px; } .stat-grid { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; } .diplo-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 6px; }
-.offers { background: rgba(217,184,74,0.1); border: 1px solid var(--gold-dim); border-radius: 8px; padding: 8px; margin-bottom: 10px; } .offer-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; } .offer-row span { flex: 1; }
+.offers { background: rgba(217,184,74,0.1); border: 1px solid var(--gold-dim); border-radius: 8px; padding: 8px; margin-bottom: 10px; } .offer-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; } .offer-description { flex: 1; min-width: 0; } .offer-title { font-weight: 600; } .offer-terms { margin-top: 2px; font-size: 11px; line-height: 1.35; color: var(--ink-dim); overflow-wrap: anywhere; }
 .peace { border-top: 1px solid var(--gold-dim); margin-top: 10px; padding-top: 8px; } .peace-provs { max-height: 150px; overflow: auto; } .peace-cost { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 8px 0; }
 .court-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .char-card { background: rgba(0,0,0,0.28); border: 1px solid var(--gold-dim); border-radius: 8px; padding: 10px; } .char-head { display: flex; align-items: center; gap: 10px; } .char-ic { font-size: 28px; } .char-name { font-family: Georgia, serif; font-size: 17px; color: var(--gold); } .char-role { font-size: 12px; color: var(--ink-dim); } .char-traits { margin: 6px 0; } .char-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
 .bailiff-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; max-height: 34vh; overflow: auto; }

@@ -20,16 +20,23 @@ import '../../data/edicts';
 import '../../data/doctrines';
 import { DeltaBuilder } from '../bridge/delta';
 import { HostSessionBoundary } from '../bridge/HostSessionBoundary';
-import { GAME_SESSION_PROTOCOL_VERSION, encodeGameSessionFrame, encodeGuestCommandAck, encodeGuestCommandReject, parseGameSessionFrame } from '../../shared/types/session';
+import { GAME_SESSION_PROTOCOL_VERSION, GUEST_RECONNECT_GRACE_MS, encodeGameSessionFrame, encodeGuestCommandAck, encodeGuestCommandReject, parseGameSessionFrame } from '../../shared/types/session';
+import { sessionNowMs } from '../../shared/util/sessionClock';
 import { applyGuestGameplayCommand } from '../bridge/guestCommands';
 import { GuestCommandQueue } from '../bridge/GuestCommandQueue';
 import { handleCommand } from '../bridge/commands';
+import { ensureRealmVision, updateRealmVision } from './VisionSystem';
 
 const scope = self as unknown as {
   postMessage: (message: WorkerMessage, transfer?: Transferable[]) => void;
   onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null;
 };
 const post = (message: WorkerMessage, transfer: Transferable[] = []): void => scope.postMessage(message, transfer);
+
+/** Real-time clock for multiplayer seat lifecycle only; deterministic simulation uses world.tick. */
+function multiplayerWallClock(): number {
+  return sessionNowMs();
+}
 
 const pendingGuestCommands = new GuestCommandQueue();
 let ctx: SimContext | null = null;
@@ -43,35 +50,20 @@ function flush(full = false): void {
   if (packet) post({ type: 'delta', packet });
 }
 
-function stopHostSession(): void {
+function stopHostSession(nowMs = multiplayerWallClock()): void {
   const session = hostSession;
-  if (session && ctx) {
-    let playerSeatReleased = false;
-    for (const peerId of session.guestPeerIds()) {
-      const seat = session.guestSeat(peerId);
-      const realm = seat ? ctx.world.realms[seat.realmId] : undefined;
-      if (realm && realm.id !== ctx.world.playerRealm && realm.isPlayer) {
-        realm.isPlayer = false;
-        playerSeatReleased = true;
-      }
-    }
-    if (playerSeatReleased) recalcRealms(ctx);
+  if (session) {
+    for (const peerId of session.guestPeerIds()) session.disconnectGuest(peerId, nowMs);
   }
   hostSession = null;
   pendingGuestCommands.clear();
 }
 
-function disconnectGuest(peerId: string): void {
+function disconnectGuest(peerId: string, nowMs = multiplayerWallClock()): void {
   const session = hostSession;
-  const context = ctx;
-  const seat = session?.guestSeat(peerId);
-  if (!session || !context || !seat || !session.disconnectGuest(peerId)) return;
+  if (!session || !session.disconnectGuest(peerId, nowMs)) return;
   pendingGuestCommands.removePeer(peerId);
-  const realm = context.world.realms[seat.realmId];
-  if (realm && realm.id !== context.world.playerRealm && realm.isPlayer) {
-    realm.isPlayer = false;
-    recalcRealms(context);
-  }
+  broadcastLobbyState();
 }
 
 function processPendingGuestCommands(): void {
@@ -81,21 +73,83 @@ function processPendingGuestCommands(): void {
     pendingGuestCommands.clear();
     return;
   }
+  let appliedAny = false;
   for (const pending of pendingGuestCommands.drain()) {
     const seat = session.guestSeat(pending.peerId);
     const reason = seat?.realmId === pending.realmId
-      ? applyGuestGameplayCommand(ctx, seat.realmId, pending.command)
+      ? applyGuestGameplayCommand(ctx, seat.realmId, pending.command, (message) => {
+        if (message.type === 'council') {
+          const frame = encodeGameSessionFrame({
+            version: GAME_SESSION_PROTOCOL_VERSION,
+            type: 'council-session',
+            sessionId: session.sessionId,
+            peerId: pending.peerId,
+            session: message.session,
+          });
+          post({ type: 'session-frame', peerId: pending.peerId, frame });
+        } else post(message);
+      })
       : 'not-authorized';
     const frame = reason
       ? encodeGuestCommandReject({ sessionId: session.sessionId, peerId: pending.peerId }, pending.sequence, reason)
       : encodeGuestCommandAck({ sessionId: session.sessionId, peerId: pending.peerId }, pending.sequence, world.tick);
     post({ type: 'session-frame', peerId: pending.peerId, frame });
+    if (!reason) appliedAny = true;
   }
+  // A command can change ownership or diplomacy while the simulation is paused; refresh once per
+  // admitted batch so a guest never waits for the next five-tick sensor pass to see the new boundary.
+  if (appliedAny) updateRealmVision(ctx);
+}
+
+function broadcastLobbyState(): void {
+  const session = hostSession;
+  const context = ctx;
+  if (!session || !context) return;
+  const state = session.lobbyState(context.world);
+  post({ type: 'session-status', state: 'lobby', lobby: state });
+  for (const peerId of session.guestPeerIds()) {
+    post({
+      type: 'session-frame',
+      peerId,
+      frame: encodeGameSessionFrame({
+        version: GAME_SESSION_PROTOCOL_VERSION,
+        type: 'lobby-state',
+        sessionId: session.sessionId,
+        peerId,
+        state,
+      }),
+    });
+  }
+}
+
+function processSessionTimeouts(nowMs = multiplayerWallClock()): void {
+  const context = ctx;
+  if (!context?.world.multiplayer) return;
+  const expired = hostSession
+    ? hostSession.expireDisconnectedSeats(nowMs)
+    : context.world.multiplayer.roster.filter((seat) => !seat.connected && !seat.aiControlled && seat.disconnectedAtMs !== null && nowMs - seat.disconnectedAtMs >= GUEST_RECONNECT_GRACE_MS)
+      .map((seat) => {
+        seat.aiControlled = true;
+        seat.ready = false;
+        seat.reclaimPending = false;
+        return seat.realmId;
+      });
+  let changed = false;
+  for (const realmId of expired) {
+    const realm = context.world.realms[realmId];
+    if (realm && realm.id !== context.world.playerRealm && realm.isPlayer) {
+      realm.isPlayer = false;
+      changed = true;
+    }
+  }
+  if (changed) recalcRealms(context);
+  if (expired.length > 0) broadcastLobbyState();
 }
 
 function loop(): void {
   if (!ctx) return;
   processPendingGuestCommands();
+  processSessionTimeouts();
   const w = ctx.world;
   if (!w.paused && !w.victory) {
     const steps = clamp(Math.round(w.speed), 1, 5);
@@ -118,7 +172,18 @@ function copyGeometry(geo: WorldGeometry): { packet: ReturnType<typeof toPacket>
   };
   const raster = packet.raster.slice();
   return {
-    packet: { ...packet, hf, raster },
+    packet: {
+      ...packet,
+      hf,
+      raster,
+      // The simulation applies saved settlement mutations to its live GeoCore after this snapshot.
+      // Give the renderer a separate baseline so a later peer cannot receive hidden mutations via geometry.
+      provinces: structuredClone(packet.provinces),
+      roads: structuredClone(packet.roads),
+      bridges: structuredClone(packet.bridges),
+      realmStarts: packet.realmStarts.slice(),
+      startOwners: packet.startOwners.slice(),
+    },
     transfer: [hf.heights.buffer, hf.moisture.buffer, hf.forest.buffer, hf.waterSurface.buffer, hf.flowX.buffer, hf.flowZ.buffer, raster.buffer],
   };
 }
@@ -158,6 +223,10 @@ function boot(config: SaveGame['config'], save: SaveGame | null): void {
   for (const mod of world.terrainMods) ctx.pf.applyMod(mod);
   for (const road of world.dynamicRoads) ctx.pf.markRoad(road.points, road.major);
   for (const bridge of world.dynamicBridges) ctx.pf.markBridge(bridge.x, bridge.z, bridge.length * 0.5 + 10);
+  const playerRealm = world.realms[world.playerRealm];
+  const capitalName = world.config.capitalName?.trim();
+  if (capitalName && playerRealm && geo.provinces[playerRealm.capital]) geo.provinces[playerRealm.capital]!.name = capitalName;
+  const geometry = copyGeometry(geo);
   for (const change of world.settlementChanges) {
     const province = geo.provinces[change.id];
     if (province) {
@@ -167,13 +236,14 @@ function boot(config: SaveGame['config'], save: SaveGame | null): void {
       if (change.name) province.name = change.name;
     }
   }
+  ensureRealmVision(world);
+  updateRealmVision(ctx);
   if (!save) {
     recalcRealms(ctx);
     for (const realm of world.realms) realm.manpower = Math.round(realm.manpowerMax * 0.6);
     world.paused = true;
   }
   deltas.reset();
-  const geometry = copyGeometry(geo);
   post({ type: 'geometry', packet: geometry.packet }, geometry.transfer);
   flush(true);
   if (!timer) timer = setInterval(loop, 100);
@@ -185,16 +255,54 @@ function startHostSession(sessionId: string): void {
     return;
   }
   stopHostSession();
+  const world = ctx.world;
+  const now = multiplayerWallClock();
   try {
-    hostSession = new HostSessionBoundary(sessionId, ctx.world.playerRealm, ctx.world.realms.map((realm) => realm.id));
+    let campaign = world.multiplayer?.sessionId === sessionId ? world.multiplayer : null;
+    if (!campaign) {
+      const victory = world.config.multiplayerVictory;
+      const objectives = [...new Set([...world.realms.map((realm) => realm.capital), world.throneProvince])]
+        .filter((provinceId) => Number.isSafeInteger(provinceId) && provinceId >= 0 && provinceId < world.provinces.length);
+      campaign = {
+        sessionId,
+        roster: [],
+        rosterLocked: false,
+        matchStarted: false,
+        startedTick: -1,
+        preparationYears: victory.preparationYears,
+        targetScore: victory.targetScore,
+        allianceCooldownYears: victory.allianceCooldownYears,
+        objectiveProvinces: objectives,
+        scoredThroughTick: -1,
+        scores: new Array<number>(8).fill(0),
+        battleScores: new Array<number>(8).fill(0),
+        allianceCooldownUntil: new Array<number>(8).fill(0),
+      };
+      world.multiplayer = campaign;
+    }
+    for (const seat of campaign.roster) {
+      // The host clock stops while its browser is closed; give each non-AI reservation a fresh
+      // 60-second real-time grace period when the saved campaign opens again.
+      if (!seat.aiControlled) seat.disconnectedAtMs = now;
+      seat.connected = false;
+      seat.ready = false;
+      seat.reclaimPending = false;
+      const realm = world.realms[seat.realmId];
+      if (realm && realm.alive && !seat.aiControlled && realm.id !== world.playerRealm) realm.isPlayer = true;
+    }
+    hostSession = new HostSessionBoundary(sessionId, world.playerRealm, world.realms.map((realm) => realm.id), campaign);
+    recalcRealms(ctx);
+    updateRealmVision(ctx);
     post({ type: 'session-status', state: 'ready' });
+    processSessionTimeouts();
+    broadcastLobbyState();
   } catch {
     hostSession = null;
     post({ type: 'session-status', state: 'rejected', reason: 'invalid-session' });
   }
 }
 
-function rejectGuestJoin(session: HostSessionBoundary, peerId: string, reason: 'session-full' | 'realm-unavailable'): void {
+function rejectGuestJoin(session: HostSessionBoundary, peerId: string, reason: 'session-full' | 'realm-unavailable' | 'roster-locked' | 'authentication-failed'): void {
   const frame = encodeGameSessionFrame({
     version: GAME_SESSION_PROTOCOL_VERSION,
     type: 'join-reject',
@@ -233,6 +341,61 @@ function broadcastGuestDeltas(): void {
   }
 }
 
+function setRealmPlayerControl(context: SimContext, realmId: number, player: boolean): void {
+  const realm = context.world.realms[realmId];
+  if (!realm || realm.id === context.world.playerRealm || !realm.alive) return;
+  realm.isPlayer = player;
+  recalcRealms(context);
+}
+
+function applySessionAdmin(action: WorkerRequest & { type: 'sessionAdmin' }): void {
+  const session = hostSession;
+  const context = ctx;
+  if (!session || !context) {
+    post({ type: 'session-status', state: 'rejected', reason: 'session-not-ready' });
+    return;
+  }
+  const world = context.world;
+  if (action.action === 'start-match') {
+    if (!session.startMatch(world)) {
+      post({ type: 'session-status', state: 'rejected', reason: 'lobby-not-ready' });
+      return;
+    }
+    updateRealmVision(context);
+    for (const peerId of session.guestPeerIds()) {
+      const welcome = session.welcomeForPeer(peerId);
+      if (welcome) post({ type: 'session-frame', peerId, frame: welcome });
+      sendGuestSnapshot(session, peerId, world);
+    }
+    broadcastLobbyState();
+    flush();
+    return;
+  }
+  if (action.action === 'assign-realm') {
+    const before = session.campaign.roster.find((seat) => seat.peerId === action.peerId);
+    const oldRealmId = before?.realmId ?? -1;
+    if (!before || !session.assignGuestRealm(action.peerId, action.realmId, world.realms.filter((realm) => realm.alive).map((realm) => realm.id))) {
+      post({ type: 'session-status', state: 'rejected', reason: 'realm-unavailable', peerId: action.peerId });
+      return;
+    }
+    setRealmPlayerControl(context, oldRealmId, false);
+    setRealmPlayerControl(context, action.realmId, true);
+    updateRealmVision(context);
+    broadcastLobbyState();
+    return;
+  }
+  const before = session.campaign.roster.find((seat) => seat.peerId === action.peerId);
+  const realmId = before?.realmId ?? -1;
+  if (!session.approveReclaim(action.peerId, action.approve)) {
+    post({ type: 'session-status', state: 'rejected', reason: 'reclaim-not-pending', peerId: action.peerId });
+    return;
+  }
+  const current = session.campaign.roster.find((seat) => seat.peerId === action.peerId);
+  setRealmPlayerControl(context, realmId, !!current && !current.aiControlled && !current.reclaimPending);
+  updateRealmVision(context);
+  broadcastLobbyState();
+}
+
 function receiveHostSessionFrame(message: string): void {
   const context = ctx;
   const world = context?.world;
@@ -248,36 +411,64 @@ function receiveHostSessionFrame(message: string): void {
   }
 
   if (parsed.value.type === 'join') {
-    const guestRealm = world.realms.find((realm) => realm.id !== world.playerRealm && realm.alive && !realm.isPlayer);
+    // A throttled or suspended Worker may not have run its interval exactly at the grace deadline;
+    // enforce expiry before deciding whether a reconnect needs host reclaim approval.
+    processSessionTimeouts();
+    const existingSeat = world.multiplayer?.roster.find((seat) => seat.peerId === parsed.value.peerId);
+    const guestRealm = existingSeat
+      ? world.realms[existingSeat.realmId]
+      : world.realms.find((realm) => realm.id !== world.playerRealm && realm.alive && !realm.isPlayer && !world.multiplayer?.roster.some((seat) => seat.realmId === realm.id));
     if (!guestRealm) {
       rejectGuestJoin(session, parsed.value.peerId, 'realm-unavailable');
       return;
     }
     const joined = session.acceptGuestJoin(message, guestRealm.id);
     if (!joined.ok) {
-      rejectGuestJoin(session, parsed.value.peerId, joined.reason === 'guest-slot-full' ? 'session-full' : 'realm-unavailable');
+      const reason = joined.reason === 'guest-slot-full' ? 'session-full'
+        : joined.reason === 'roster-locked' ? 'roster-locked'
+          : joined.reason === 'authentication-failed' ? 'authentication-failed' : 'realm-unavailable';
+      rejectGuestJoin(session, parsed.value.peerId, reason);
       return;
     }
     const assignedGuestRealm = world.realms[joined.seat.realmId];
     if (!assignedGuestRealm || assignedGuestRealm.id !== joined.seat.realmId || !assignedGuestRealm.alive) {
-      session.disconnectGuest(joined.seat.peerId);
+      session.disconnectGuest(joined.seat.peerId, multiplayerWallClock());
       post({ type: 'session-status', state: 'rejected', reason: 'realm-unavailable' });
       return;
     }
-    assignedGuestRealm.isPlayer = true;
+    if (!joined.reclaimPending) assignedGuestRealm.isPlayer = true;
     recalcRealms(context);
+    updateRealmVision(context);
     post({ type: 'session-frame', peerId: joined.seat.peerId, frame: joined.welcome });
-    const snapshot = session.sendInitialState(joined.seat.peerId, world, (frame) => {
-      post({ type: 'session-frame', peerId: joined.seat.peerId, frame });
-    });
-    if (!snapshot.ok) {
-      session.disconnectGuest(joined.seat.peerId);
-      assignedGuestRealm.isPlayer = false;
-      recalcRealms(context);
-      post({ type: 'session-status', state: 'rejected', reason: snapshot.reason });
+    broadcastLobbyState();
+    if (session.campaign.matchStarted) {
+      sendGuestSnapshot(session, joined.seat.peerId, world);
+      if (joined.reclaimPending) post({ type: 'session-status', state: 'rejected', peerId: joined.seat.peerId, reason: 'reclaim-approval-required' });
+    }
+    return;
+  }
+
+  if (parsed.value.type === 'realm-select') {
+    const seat = session.guestSeat(parsed.value.peerId);
+    const oldRealmId = seat?.realmId ?? -1;
+    if (!seat || !session.selectGuestRealm(parsed.value.peerId, parsed.value.realmId, world.realms.filter((realm) => realm.alive).map((realm) => realm.id))) {
+      post({ type: 'session-status', state: 'rejected', peerId: parsed.value.peerId, reason: 'realm-unavailable' });
       return;
     }
-    post({ type: 'session-status', state: 'snapshot-sent', peerId: joined.seat.peerId });
+    const oldRealm = world.realms[oldRealmId];
+    const newRealm = world.realms[parsed.value.realmId];
+    if (oldRealm && oldRealm.id !== world.playerRealm) oldRealm.isPlayer = false;
+    if (newRealm && newRealm.id !== world.playerRealm) newRealm.isPlayer = true;
+    recalcRealms(context);
+    updateRealmVision(context);
+    broadcastLobbyState();
+    return;
+  }
+
+  if (parsed.value.type === 'set-ready') {
+    if (!session.setGuestReady(parsed.value.peerId, parsed.value.ready)) {
+      post({ type: 'session-status', state: 'rejected', peerId: parsed.value.peerId, reason: 'not-ready' });
+    } else broadcastLobbyState();
     return;
   }
 
@@ -357,6 +548,10 @@ function handle(command: WorkerRequest): void {
     startHostSession(command.sessionId);
     return;
   }
+  if (command.type === 'sessionAdmin') {
+    applySessionAdmin(command);
+    return;
+  }
   if (command.type === 'sessionFrame') {
     receiveHostSessionFrame(command.frame);
     return;
@@ -398,6 +593,8 @@ function handle(command: WorkerRequest): void {
   }
   if (!ctx) return;
   handleCommand(ctx, command, post, flush);
+  // Host commands can change a paused world's territory or vision-sharing treaties too.
+  updateRealmVision(ctx);
 }
 
 scope.onmessage = (event: MessageEvent<WorkerRequest>): void => {

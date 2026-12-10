@@ -4,7 +4,7 @@ import type { DiplomacyAction, PeaceTerms } from '../shared/types/diplomacy';
 import type { EdictEffects } from '../data/edicts';
 import type { Character, DivanFocus } from '../shared/types/world';
 import { onLanguageChange, t, tt } from '../shared/i18n';
-import { crestDataUrl } from '../render/assets/AssetFactory';
+import { crestDataUrl } from '../render/assets/heraldry';
 import { armyTotal } from '../engine/combat/ArmyTemplate';
 import { fmtNum } from '../shared/util/math';
 import { bar, button, checkbox, clear, div, el, field, interactionGuard, select, slider, span } from './dom';
@@ -94,7 +94,20 @@ export class DiplomacyGovernanceModal {
     if (offers.length) {
       const box = div('offers', el('h4', '', t('diplo.offers')));
       for (const o of offers) {
-        box.append(div('offer-row', span('', `${cw.realms.get(o.from)?.name ?? '?'} — ${tt(`action.${o.action}`)}${o.terms && o.terms.provinces.length ? ` (${o.terms.provinces.length} ${t('diplo.provinces')})` : ''}`), button(t('diplo.accept'), () => api.send({ type: 'answerOffer', id: o.id, accept: true }), 'btn small primary'), button(t('diplo.decline'), () => api.send({ type: 'answerOffer', id: o.id, accept: false }), 'btn small')));
+        const title = div('offer-title', `${cw.realms.get(o.from)?.name ?? '?'} — ${tt(`action.${o.action}`)}${o.terms && o.terms.provinces.length ? ` (${o.terms.provinces.length} ${t('diplo.provinces')})` : ''}`);
+        const detail: string[] = [];
+        if (o.terms) {
+          const provinceNames = o.terms.provinces.map((id) => api.geo().provinces[id]?.name ?? `#${id + 1}`);
+          if (provinceNames.length) detail.push(t('diplo.offerCede', { provinces: provinceNames.join(', ') }));
+          const tribute = Math.round(o.terms.tribute);
+          if (tribute > 0) detail.push(t('diplo.offerPay', { amount: fmtNum(tribute) }));
+          else if (tribute < 0) detail.push(t('diplo.offerReceive', { amount: fmtNum(-tribute) }));
+          if (o.terms.vassalize) detail.push(t('diplo.offerVassal'));
+        }
+        const description = div('offer-description', title, detail.length ? div('offer-terms', detail.join(' · ')) : '');
+        box.append(div('offer-row', description,
+          button(t('diplo.accept'), () => api.send({ type: 'answerOffer', id: o.id, accept: true }), 'btn small primary'),
+          button(t('diplo.decline'), () => api.send({ type: 'answerOffer', id: o.id, accept: false }), 'btn small')));
       }
       body.append(box);
     }

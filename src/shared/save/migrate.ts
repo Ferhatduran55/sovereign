@@ -5,11 +5,12 @@
  * saves instead of rejecting them. Every migration is a small, deterministic transform.
  */
 import type { SaveGame } from '../types/protocol';
+import { DEFAULT_MULTIPLAYER_VICTORY } from '../types/config';
 
 /** Oldest format we can still open. */
 export const MIN_SUPPORTED_VERSION = 3;
 /** Current format; the engine's `WORLD_VERSION` aliases this shared constant. */
-export const CURRENT_SAVE_VERSION = 9;
+export const CURRENT_SAVE_VERSION = 12;
 
 type MutableSave = SaveGame & { world: Record<string, unknown> & SaveGame['world'] };
 
@@ -128,6 +129,96 @@ function migrateV8toV9(save: MutableSave): void {
   world.battleStartOrg = openingOrg;
 }
 
+/**
+ * v9 -> v10: authoritative per-realm visibility is persisted in multiplayer saves. Legacy worlds only
+ * know the live state of their own fully controlled lands; no foreign fog memory is inferred.
+ */
+function migrateV9toV10(save: MutableSave): void {
+  const world = save.world as MutableSave['world'] & {
+    tick?: number;
+    realms?: { id?: number }[];
+    provinces?: { id?: number; owner?: number; controller?: number }[];
+    vision?: { realmId?: number; current?: boolean[]; explored?: boolean[]; lastKnownOwner?: number[]; lastSeenTick?: number[] }[];
+  };
+  const provinces = world.provinces ?? [];
+  const tick = Number.isSafeInteger(world.tick) && (world.tick ?? -1) >= 0 ? world.tick! : 0;
+  const existing = Array.isArray(world.vision) ? world.vision : [];
+  world.vision = (world.realms ?? []).map((_, realmId) => {
+    const old = existing.find((entry) => entry?.realmId === realmId);
+    const current = new Array<boolean>(provinces.length).fill(false);
+    const explored = new Array<boolean>(provinces.length).fill(false);
+    const lastKnownOwner = new Array<number>(provinces.length).fill(-2);
+    const lastSeenTick = new Array<number>(provinces.length).fill(-1);
+    if (old) {
+      for (let id = 0; id < provinces.length; id++) {
+        current[id] = old.current?.[id] === true;
+        explored[id] = old.explored?.[id] === true;
+        const owner = old.lastKnownOwner?.[id];
+        if (Number.isSafeInteger(owner) && owner! >= -2 && owner! < (world.realms?.length ?? 0)) lastKnownOwner[id] = owner!;
+        const seen = old.lastSeenTick?.[id];
+        if (Number.isSafeInteger(seen) && seen! >= 0) lastSeenTick[id] = seen!;
+        if (!explored[id]) lastKnownOwner[id] = -2;
+      }
+    }
+    for (const province of provinces) {
+      if (province?.owner !== realmId || province?.controller !== realmId || !Number.isSafeInteger(province.id)) continue;
+      const id = province.id!;
+      if (id < 0 || id >= provinces.length) continue;
+      explored[id] = true;
+      lastKnownOwner[id] = realmId;
+      if (lastSeenTick[id]! < 0) lastSeenTick[id] = tick;
+    }
+    return { realmId, current, explored, lastKnownOwner, lastSeenTick };
+  });
+}
+
+/**
+ * v10 -> v11: multiplayer campaign settings and a host-private seat registry are saved with the
+ * authoritative world so a host can resume on the same device. Legacy saves remain single-player.
+ */
+function migrateV10toV11(save: MutableSave): void {
+  const world = save.world as MutableSave['world'] & { multiplayer?: unknown };
+  if (world.multiplayer === undefined) world.multiplayer = null;
+  const config = save.config as SaveGame['config'] & { multiplayerVictory?: unknown };
+  if (!config.multiplayerVictory || typeof config.multiplayerVictory !== 'object') {
+    config.multiplayerVictory = { ...DEFAULT_MULTIPLAYER_VICTORY };
+  }
+}
+
+/**
+ * v11 -> v12: multiplayer roster seats now carry explicit connection, readiness, AI takeover and
+ * reclaim state. A save never claims that a transport survived a browser restart; reconnectable seats
+ * begin disconnected with a fresh grace timestamp when the host opens the session.
+ */
+function migrateV11toV12(save: MutableSave): void {
+  const world = save.world as MutableSave['world'] & { multiplayer?: unknown };
+  const match = world.multiplayer;
+  if (!match || typeof match !== 'object' || Array.isArray(match)) return;
+  const state = match as unknown as Record<string, unknown>;
+  const roster = Array.isArray(state.roster) ? state.roster as unknown[] : [];
+  const validId = /^[a-zA-Z0-9_-]{16,128}$/;
+  state.roster = roster.filter((entry: unknown): entry is Record<string, unknown> => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const seat = entry as Record<string, unknown>;
+    return typeof seat.peerId === 'string' && validId.test(seat.peerId) && Number.isSafeInteger(seat.realmId) &&
+      (seat.realmId as number) >= 0 && (seat.realmId as number) <= 7 &&
+      typeof seat.resumeToken === 'string' && validId.test(seat.resumeToken);
+  });
+  for (const entry of state.roster as Record<string, unknown>[]) {
+    entry.connected = false;
+    entry.ready = false;
+    entry.aiControlled = entry.aiControlled === true;
+    entry.reclaimPending = false;
+    entry.disconnectedAtMs = null;
+  }
+  if (typeof state.rosterLocked !== 'boolean') state.rosterLocked = state.matchStarted === true;
+  if (typeof state.matchStarted !== 'boolean') state.matchStarted = false;
+  if (!Array.isArray(state.objectiveProvinces)) state.objectiveProvinces = [];
+  if (!Array.isArray(state.scores)) state.scores = new Array<number>(8).fill(0);
+  if (!Array.isArray(state.battleScores)) state.battleScores = new Array<number>(8).fill(0);
+  if (!Array.isArray(state.allianceCooldownUntil)) state.allianceCooldownUntil = new Array<number>(8).fill(0);
+}
+
 const STEPS: { from: number; to: number; apply: (s: MutableSave) => void }[] = [
   { from: 3, to: 4, apply: migrateV3toV4 },
   { from: 4, to: 5, apply: migrateV4toV5 },
@@ -135,6 +226,9 @@ const STEPS: { from: number; to: number; apply: (s: MutableSave) => void }[] = [
   { from: 6, to: 7, apply: migrateV6toV7 },
   { from: 7, to: 8, apply: migrateV7toV8 },
   { from: 8, to: 9, apply: migrateV8toV9 },
+  { from: 9, to: 10, apply: migrateV9toV10 },
+  { from: 10, to: 11, apply: migrateV10toV11 },
+  { from: 11, to: 12, apply: migrateV11toV12 },
 ];
 
 export interface MigrationResult {

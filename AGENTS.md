@@ -43,8 +43,11 @@ worker (deterministic sim)  ──delta packets──▶  ClientWorld (mirror)  
 
 **Forbidden (under `engine/`):**
 - `Math.random()` — without exception. Randomness goes through `SimContext.rng` (the `Rng` class).
-- `Date.now()`, `new Date()`, `performance.now()` — sim time is `world.tick`. (Exception: the
-  `savedAt` field in `engine/bridge/commands.ts` save metadata; it does not affect simulation results.)
+- `Date.now()`, `new Date()`, `performance.now()` — sim time is `world.tick`. Exceptions: `savedAt`
+  metadata in `engine/bridge/commands.ts`, plus the dedicated `shared/util/sessionClock.ts` adapter for
+  real-time LAN reconnect grace. That adapter is called only by `workerEntry.ts`'s multiplayer session
+  lifecycle to persist/expire disconnect reservations; it must never influence deterministic rules,
+  scoring, AI, or world generation. `scripts/architecture-check.sh` enforces the narrow call boundary.
 - `crypto.*`, `localStorage`, `fetch`, `WebSocket` — the sim performs no I/O.
 - Game decisions that depend on Map/Set iteration order (JS insertion order is deterministic, but
   `structuredClone`/JSON round-trips can reorder it). Use an ordered array.

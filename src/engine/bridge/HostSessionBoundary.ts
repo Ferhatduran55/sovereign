@@ -1,10 +1,13 @@
 /** Host-side seat, snapshot and ACK-gated delta boundary for up to five LAN guest sessions. */
 import type { DeltaPacket } from '../../shared/types/protocol';
+import { DEFAULT_MULTIPLAYER_VICTORY } from '../../shared/types/config';
 import type { WorldState } from '../sim/WorldState';
+import type { MultiplayerCampaignState, SessionLobbyState } from '../../shared/types/worldState';
 import { projectWorldForGuest } from './GuestStateProjection';
 import { DeltaBuilder } from './delta';
 import {
   GAME_SESSION_PROTOCOL_VERSION,
+  GUEST_RECONNECT_GRACE_MS,
   encodeGameSessionFrame,
   encodeGuestDeltaUpdate,
   encodeGuestInitialState,
@@ -22,8 +25,8 @@ export interface HostGuestSeat {
 }
 
 export type GuestJoinResult =
-  | { ok: true; seat: HostGuestSeat; welcome: string }
-  | { ok: false; reason: 'invalid-handshake' | 'wrong-session' | 'guest-slot-full' | 'duplicate-peer' | 'realm-unavailable' };
+  | { ok: true; seat: HostGuestSeat; welcome: string; resumed: boolean; reclaimPending: boolean }
+  | { ok: false; reason: 'invalid-handshake' | 'wrong-session' | 'guest-slot-full' | 'duplicate-peer' | 'realm-unavailable' | 'roster-locked' | 'authentication-failed' };
 
 export type InitialStateSendResult =
   | { ok: true; frameCount: number; snapshotId: string; checksum: string }
@@ -64,33 +67,71 @@ interface HostPeerState {
 export class HostSessionBoundary {
   private readonly peers = new Map<string, HostPeerState>();
   private readonly claimedRealms: Set<number>;
+  private readonly availableRealms: Set<number>;
+  readonly campaign: MultiplayerCampaignState;
 
   constructor(
     readonly sessionId: string,
     readonly hostRealm: number,
     availableRealmIds: readonly number[],
+    campaign?: MultiplayerCampaignState,
   ) {
     if (!SESSION_ID_PATTERN.test(sessionId)) throw new Error('invalid-session-id');
     if (!Number.isInteger(hostRealm) || hostRealm < 0 || hostRealm > 7) throw new Error('invalid-host-realm');
     if (!availableRealmIds.includes(hostRealm)) throw new Error('host-realm-not-available');
-    this.claimedRealms = new Set([hostRealm]);
     this.availableRealms = new Set(availableRealmIds.filter((id) => Number.isInteger(id) && id >= 0 && id <= 7));
+    this.campaign = campaign ?? {
+      sessionId, roster: [], rosterLocked: false, matchStarted: false, startedTick: -1,
+      preparationYears: DEFAULT_MULTIPLAYER_VICTORY.preparationYears,
+      targetScore: DEFAULT_MULTIPLAYER_VICTORY.targetScore,
+      allianceCooldownYears: DEFAULT_MULTIPLAYER_VICTORY.allianceCooldownYears,
+      objectiveProvinces: [],
+      scoredThroughTick: -1, scores: new Array<number>(8).fill(0), battleScores: new Array<number>(8).fill(0),
+      allianceCooldownUntil: new Array<number>(8).fill(0),
+    };
+    if (this.campaign.sessionId !== sessionId) throw new Error('session-campaign-mismatch');
+    this.claimedRealms = new Set([hostRealm, ...this.campaign.roster.map((seat) => seat.realmId)]);
   }
 
-  private readonly availableRealms: Set<number>;
-
-  /** Accept only a versioned guest hello for this exact session and bind one realm to its peer id. */
+  /** Authenticate a returning seat with its guest-held credential or admit a new guest before roster lock. */
   acceptGuestJoin(message: unknown, assignedRealm: number): GuestJoinResult {
     const parsed = parseGameSessionFrame(message);
     if (!parsed.ok || parsed.value.type !== 'join') return { ok: false, reason: 'invalid-handshake' };
     const frame = parsed.value;
     if (frame.sessionId !== this.sessionId) return { ok: false, reason: 'wrong-session' };
     if (frame.peerId === 'host') return { ok: false, reason: 'duplicate-peer' };
-    if (this.peers.has(frame.peerId)) return { ok: false, reason: 'duplicate-peer' };
-    if (this.peers.size >= Math.min(MAX_REMOTE_GUESTS, this.availableRealms.size - 1)) return { ok: false, reason: 'guest-slot-full' };
-    if (!this.availableRealms.has(assignedRealm) || this.claimedRealms.has(assignedRealm)) return { ok: false, reason: 'realm-unavailable' };
 
-    const seat: HostGuestSeat = Object.freeze({ peerId: frame.peerId, role: 'guest', realmId: assignedRealm });
+    let rosterSeat = this.campaign.roster.find((entry) => entry.peerId === frame.peerId);
+    const resumed = !!rosterSeat;
+    if (rosterSeat) {
+      if (rosterSeat.resumeToken !== frame.resumeToken) return { ok: false, reason: 'authentication-failed' };
+      if (this.peers.has(frame.peerId)) return { ok: false, reason: 'duplicate-peer' };
+      if (!this.availableRealms.has(rosterSeat.realmId) || rosterSeat.realmId === this.hostRealm) return { ok: false, reason: 'realm-unavailable' };
+      if (rosterSeat.connected) return { ok: false, reason: 'duplicate-peer' };
+      rosterSeat.connected = true;
+      rosterSeat.disconnectedAtMs = null;
+      rosterSeat.ready = false;
+      if (rosterSeat.aiControlled) rosterSeat.reclaimPending = true;
+      else rosterSeat.reclaimPending = false;
+    } else {
+      if (this.campaign.rosterLocked || this.campaign.matchStarted) return { ok: false, reason: 'roster-locked' };
+      if (this.campaign.roster.length >= Math.min(MAX_REMOTE_GUESTS, this.availableRealms.size - 1)) return { ok: false, reason: 'guest-slot-full' };
+      if (!this.availableRealms.has(assignedRealm) || this.claimedRealms.has(assignedRealm)) return { ok: false, reason: 'realm-unavailable' };
+      rosterSeat = {
+        peerId: frame.peerId,
+        realmId: assignedRealm,
+        resumeToken: frame.resumeToken,
+        connected: true,
+        ready: false,
+        aiControlled: false,
+        reclaimPending: false,
+        disconnectedAtMs: null,
+      };
+      this.campaign.roster.push(rosterSeat);
+      this.claimedRealms.add(assignedRealm);
+    }
+
+    const seat: HostGuestSeat = Object.freeze({ peerId: rosterSeat.peerId, role: 'guest', realmId: rosterSeat.realmId });
     this.peers.set(seat.peerId, {
       seat,
       deltas: new DeltaBuilder(),
@@ -103,7 +144,6 @@ export class HostSessionBoundary {
       pendingSaveRequestId: null,
       pendingDelta: null,
     });
-    this.claimedRealms.add(assignedRealm);
     const welcome: GameSessionFrame = {
       version: GAME_SESSION_PROTOCOL_VERSION,
       type: 'welcome',
@@ -112,8 +152,117 @@ export class HostSessionBoundary {
       role: 'host',
       hostRealm: this.hostRealm,
       assignedRealm: seat.realmId,
+      resumeToken: rosterSeat.resumeToken,
     };
-    return { ok: true, seat, welcome: encodeGameSessionFrame(welcome) };
+    return { ok: true, seat, welcome: encodeGameSessionFrame(welcome), resumed, reclaimPending: rosterSeat.reclaimPending };
+  }
+
+  /** Lobby information is deliberately rebuilt from public realm labels and excludes resume credentials. */
+  lobbyState(world: WorldState): SessionLobbyState {
+    return {
+      hostRealm: this.hostRealm,
+      rosterLocked: this.campaign.rosterLocked,
+      matchStarted: this.campaign.matchStarted,
+      realms: world.realms.map((realm) => ({ id: realm.id, name: realm.name, color: realm.color, alive: realm.alive })),
+      seats: this.campaign.roster.map(({ peerId, realmId, connected, ready, reclaimPending, aiControlled }) =>
+        ({ peerId, realmId, connected, ready, reclaimPending, aiControlled })),
+    };
+  }
+
+  selectGuestRealm(peerId: string, realmId: number, aliveRealmIds: readonly number[]): boolean {
+    if (this.campaign.rosterLocked || this.campaign.matchStarted || !aliveRealmIds.includes(realmId) ||
+        !this.availableRealms.has(realmId) || realmId === this.hostRealm) return false;
+    const seat = this.campaign.roster.find((entry) => entry.peerId === peerId);
+    if (!seat?.connected || seat.reclaimPending || this.campaign.roster.some((entry) => entry !== seat && entry.realmId === realmId)) return false;
+    this.claimedRealms.delete(seat.realmId);
+    this.claimedRealms.add(realmId);
+    seat.realmId = realmId;
+    seat.ready = false;
+    const peer = this.peers.get(peerId);
+    if (peer) peer.seat = Object.freeze({ ...peer.seat, realmId });
+    return true;
+  }
+
+  setGuestReady(peerId: string, ready: boolean): boolean {
+    if (this.campaign.rosterLocked || this.campaign.matchStarted) return false;
+    const seat = this.campaign.roster.find((entry) => entry.peerId === peerId);
+    if (!seat?.connected || seat.reclaimPending || seat.aiControlled) return false;
+    seat.ready = ready;
+    return true;
+  }
+
+  assignGuestRealm(peerId: string, realmId: number, aliveRealmIds: readonly number[]): boolean {
+    if (this.campaign.rosterLocked || this.campaign.matchStarted || !aliveRealmIds.includes(realmId) ||
+        !this.availableRealms.has(realmId) || realmId === this.hostRealm) return false;
+    const seat = this.campaign.roster.find((entry) => entry.peerId === peerId);
+    if (!seat || seat.reclaimPending || this.campaign.roster.some((entry) => entry !== seat && entry.realmId === realmId)) return false;
+    this.claimedRealms.delete(seat.realmId);
+    this.claimedRealms.add(realmId);
+    seat.realmId = realmId;
+    seat.ready = false;
+    const peer = this.peers.get(peerId);
+    if (peer) peer.seat = Object.freeze({ ...peer.seat, realmId });
+    return true;
+  }
+
+  approveReclaim(peerId: string, approve: boolean): boolean {
+    const seat = this.campaign.roster.find((entry) => entry.peerId === peerId);
+    if (!seat) return false;
+    if (!seat.connected && !this.campaign.rosterLocked && !this.campaign.matchStarted) {
+      this.campaign.roster.splice(this.campaign.roster.indexOf(seat), 1);
+      this.claimedRealms.delete(seat.realmId);
+      return true;
+    }
+    if (!seat.connected || !seat.reclaimPending) return false;
+    seat.reclaimPending = false;
+    if (approve) {
+      seat.aiControlled = false;
+      seat.ready = true;
+    } else {
+      seat.aiControlled = true;
+      seat.ready = false;
+    }
+    return true;
+  }
+
+  startMatch(world: WorldState): boolean {
+    if (this.campaign.rosterLocked || this.campaign.matchStarted || this.campaign.roster.length < 1) return false;
+    if (!this.campaign.roster.every((seat) => !seat.reclaimPending && (seat.aiControlled || (seat.connected && seat.ready)))) return false;
+    if (this.campaign.roster.some((seat) => !world.realms[seat.realmId]?.alive || seat.realmId === this.hostRealm)) return false;
+    this.campaign.rosterLocked = true;
+    this.campaign.matchStarted = true;
+    this.campaign.startedTick = world.tick;
+    this.campaign.scoredThroughTick = world.tick;
+    return true;
+  }
+
+  /** Mark expired reservations as AI-controlled; caller applies the isPlayer/economy changes. */
+  expireDisconnectedSeats(nowMs: number, graceMs = GUEST_RECONNECT_GRACE_MS): number[] {
+    const expired: number[] = [];
+    for (const seat of this.campaign.roster) {
+      if (seat.connected || seat.aiControlled || seat.disconnectedAtMs === null || nowMs - seat.disconnectedAtMs < graceMs) continue;
+      seat.aiControlled = true;
+      seat.ready = false;
+      seat.reclaimPending = false;
+      expired.push(seat.realmId);
+    }
+    return expired;
+  }
+
+  welcomeForPeer(peerId: string): string | null {
+    const peer = this.peers.get(peerId);
+    const rosterSeat = this.campaign.roster.find((entry) => entry.peerId === peerId);
+    if (!peer || !rosterSeat) return null;
+    return encodeGameSessionFrame({
+      version: GAME_SESSION_PROTOCOL_VERSION,
+      type: 'welcome',
+      sessionId: this.sessionId,
+      peerId,
+      role: 'host',
+      hostRealm: this.hostRealm,
+      assignedRealm: rosterSeat.realmId,
+      resumeToken: rosterSeat.resumeToken,
+    });
   }
 
   /**
@@ -131,7 +280,7 @@ export class HostSessionBoundary {
     try {
       if (world.playerRealm !== this.hostRealm || world.realms[this.hostRealm]?.id !== this.hostRealm) return { ok: false, reason: 'invalid-snapshot' };
       const guestView = projectWorldForGuest(world, peer.seat.realmId);
-      projected = peer.deltas.build(guestView, true);
+      projected = peer.deltas.build(guestView, true, true);
     } catch {
       return { ok: false, reason: 'invalid-snapshot' };
     }
@@ -176,7 +325,7 @@ export class HostSessionBoundary {
     let packet: DeltaPacket | null;
     try {
       const guestView = projectWorldForGuest(world, peer.seat.realmId);
-      packet = peer.deltas.build(guestView, false);
+      packet = peer.deltas.build(guestView, false, true);
     } catch {
       peer.deltas.reset();
       peer.needsFullResync = true;
@@ -242,7 +391,9 @@ export class HostSessionBoundary {
     if (!peer) return { ok: false, reason: 'not-authorized' };
     if (frame.sequence !== peer.lastCommandSequence + 1) return { ok: false, reason: 'sequence-mismatch' };
     peer.lastCommandSequence = frame.sequence;
-    if (peer.needsFullResync || peer.pendingSnapshot || !peer.activeSnapshotId) return { ok: false, reason: 'not-ready' };
+    const rosterSeat = this.campaign.roster.find((entry) => entry.peerId === frame.peerId);
+    if (!this.campaign.matchStarted || peer.needsFullResync || peer.pendingSnapshot || !peer.activeSnapshotId) return { ok: false, reason: 'not-ready' };
+    if (!rosterSeat?.connected || rosterSeat.aiControlled || rosterSeat.reclaimPending) return { ok: false, reason: 'not-authorized' };
     return { ok: true, peerId: frame.peerId, sequence: frame.sequence, command: frame.command };
   }
 
@@ -255,6 +406,8 @@ export class HostSessionBoundary {
     const frame = parsed.value;
     const peer = this.peers.get(frame.peerId);
     if (!peer) return { ok: false, reason: 'not-authorized' };
+    const rosterSeat = this.campaign.roster.find((entry) => entry.peerId === frame.peerId);
+    if (!this.campaign.matchStarted || !rosterSeat?.connected || rosterSeat.aiControlled || rosterSeat.reclaimPending) return { ok: false, reason: 'not-authorized' };
     if (frame.requestId !== peer.lastSaveRequestId + 1) return { ok: false, reason: 'sequence-mismatch' };
     peer.lastSaveRequestId = frame.requestId;
     if (peer.needsFullResync || peer.pendingSnapshot || !peer.activeSnapshotId) return { ok: false, reason: 'not-ready' };
@@ -289,12 +442,25 @@ export class HostSessionBoundary {
     return seat ? Object.freeze({ ...seat }) : null;
   }
 
-  disconnectGuest(peerId: string): boolean {
+  disconnectGuest(peerId: string, nowMs: number): boolean {
     const peer = this.peers.get(peerId);
     if (!peer) return false;
     this.peers.delete(peerId);
-    this.claimedRealms.delete(peer.seat.realmId);
+    const rosterSeat = this.campaign.roster.find((entry) => entry.peerId === peerId);
+    if (rosterSeat) {
+      rosterSeat.connected = false;
+      rosterSeat.ready = false;
+      rosterSeat.disconnectedAtMs = nowMs;
+      rosterSeat.reclaimPending = false;
+    }
+    // Keep the realm claimed during its grace period and after AI takeover. The same credential can
+    // reclaim it; a different guest cannot inherit a disconnected player's identity.
     return true;
+  }
+
+  canGuestControl(peerId: string): boolean {
+    const seat = this.campaign.roster.find((entry) => entry.peerId === peerId);
+    return !!seat?.connected && !seat.aiControlled && !seat.reclaimPending;
   }
 
   get guestCount(): number {

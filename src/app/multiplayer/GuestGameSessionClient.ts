@@ -1,5 +1,7 @@
 /** Drives guest state and static-geometry bootstrap over a reliable LAN session-frame port. */
 import type { GameSessionFrame, GameSessionParseError, GuestCommandRejectReason, GuestGameplayCommand, GuestJoinRejectReason, GuestSessionIdentity } from '../../shared/types/session';
+import type { SessionLobbyState } from '../../shared/types/worldState';
+import type { CouncilSession } from '../../shared/types/diplomacy';
 import { GAME_SESSION_CHUNK_CHARS, GAME_SESSION_PROTOCOL_VERSION, encodeGameSessionFrame, parseGameSessionFrame } from '../../shared/types/session';
 import type { DeltaPacket } from '../../shared/types/protocol';
 import type { GeometryPacket } from '../../shared/types/world';
@@ -13,6 +15,7 @@ export const MAX_PENDING_GUEST_CLIENT_COMMANDS = 32;
 export type GuestGameSessionEvent =
   | { type: 'welcome'; identity: GuestSessionIdentity }
   | { type: 'join-rejected'; reason: GuestJoinRejectReason }
+  | { type: 'lobby'; state: SessionLobbyState }
   | { type: 'snapshot-progress'; receivedChunks: number; totalChunks: number }
   | { type: 'ready'; snapshotId: string; tick: number }
   | { type: 'delta-progress'; sequence: number; receivedChunks: number; totalChunks: number }
@@ -20,6 +23,7 @@ export type GuestGameSessionEvent =
   | { type: 'geometry-ready'; packet: GeometryPacket }
   | { type: 'command-ack'; sequence: number; tick: number }
   | { type: 'command-rejected'; sequence: number; reason: GuestCommandRejectReason }
+  | { type: 'council'; session: CouncilSession }
   | { type: 'save-result'; saved: boolean; reason: string | null }
   | { type: 'error'; error: GameSessionParseError | 'transport-error' };
 
@@ -34,7 +38,8 @@ interface GeometryTransfer {
 
 /** Small app-side adapter; the caller owns offer/answer setup and decides when the channel is ready. */
 export class GuestGameSessionClient {
-  private readonly expected: { readonly sessionId: string; readonly peerId: string };
+  private readonly expected: { readonly sessionId: string; readonly peerId: string; readonly resumeToken: string };
+  private lobbyState: SessionLobbyState | null = null;
   private readonly boundary: GuestSessionBoundary;
   private readonly unsubscribe: () => void;
   private started = false;
@@ -52,7 +57,7 @@ export class GuestGameSessionClient {
   constructor(
     private readonly port: GameSessionPort,
     clientWorld: ClientWorld,
-    expected: { readonly sessionId: string; readonly peerId: string },
+    expected: { readonly sessionId: string; readonly peerId: string; readonly resumeToken: string },
     private readonly onEvent: (event: GuestGameSessionEvent) => void,
   ) {
     this.expected = Object.freeze({ ...expected });
@@ -70,6 +75,7 @@ export class GuestGameSessionClient {
         sessionId: this.expected.sessionId,
         peerId: this.expected.peerId,
         role: 'guest',
+        resumeToken: this.expected.resumeToken,
       }));
       return true;
     } catch {
@@ -84,6 +90,7 @@ export class GuestGameSessionClient {
     this.disposed = true;
     this.unsubscribe();
     this.geometryTransfer = null;
+    this.lobbyState = null;
     this.pendingGuestCommands.length = 0;
     this.commandInFlight = false;
     this.pendingSaveRequestId = null;
@@ -94,15 +101,39 @@ export class GuestGameSessionClient {
     return this.boundary.ready;
   }
 
+  get matchStarted(): boolean {
+    return this.lobbyState?.matchStarted === true;
+  }
+
+  get currentLobby(): SessionLobbyState | null {
+    return this.lobbyState;
+  }
+
+  get peerId(): string {
+    return this.expected.peerId;
+  }
+
+  selectRealm(realmId: number): boolean {
+    if (this.disposed || !this.boundary.sessionIdentity || this.matchStarted || !Number.isSafeInteger(realmId) || realmId < 0 || realmId > 7) return false;
+    return this.sendControl({ type: 'realm-select', realmId });
+  }
+
+  setReady(ready: boolean): boolean {
+    if (this.disposed || !this.boundary.sessionIdentity || this.matchStarted) return false;
+    return this.sendControl({ type: 'set-ready', ready });
+  }
+
   sendCommand(command: GuestGameplayCommand): boolean {
-    if (this.disposed || !this.boundary.ready || this.pendingGuestCommands.length >= MAX_PENDING_GUEST_CLIENT_COMMANDS) return false;
-    this.pendingGuestCommands.push({ ...command, ids: [...command.ids] });
+    const seat = this.lobbyState?.seats.find((entry) => entry.peerId === this.expected.peerId);
+    if (this.disposed || !this.boundary.ready || !this.matchStarted || seat?.aiControlled || seat?.reclaimPending ||
+        this.pendingGuestCommands.length >= MAX_PENDING_GUEST_CLIENT_COMMANDS) return false;
+    this.pendingGuestCommands.push(structuredClone(command));
     this.flushCommandQueue();
     return true;
   }
 
   requestHostSave(): boolean {
-    if (this.disposed || !this.boundary.ready || this.pendingSaveRequestId !== null) return false;
+    if (this.disposed || !this.boundary.ready || !this.matchStarted || this.pendingSaveRequestId !== null) return false;
     const requestId = this.nextSaveRequestId;
     this.pendingSaveRequestId = requestId;
     this.nextSaveRequestId++;
@@ -118,6 +149,21 @@ export class GuestGameSessionClient {
     } catch {
       this.pendingSaveRequestId = null;
       this.nextSaveRequestId = requestId;
+      this.onEvent({ type: 'error', error: 'transport-error' });
+      return false;
+    }
+  }
+
+  private sendControl(control: { type: 'realm-select'; realmId: number } | { type: 'set-ready'; ready: boolean }): boolean {
+    try {
+      this.port.sendSessionFrame(encodeGameSessionFrame({
+        version: GAME_SESSION_PROTOCOL_VERSION,
+        ...control,
+        sessionId: this.expected.sessionId,
+        peerId: this.expected.peerId,
+      }));
+      return true;
+    } catch {
       this.onEvent({ type: 'error', error: 'transport-error' });
       return false;
     }
@@ -149,6 +195,19 @@ export class GuestGameSessionClient {
 
   private receive(frame: string): void {
     const parsed = parseGameSessionFrame(frame);
+    if (parsed.ok && parsed.value.type === 'welcome' && parsed.value.resumeToken !== this.expected.resumeToken) {
+      this.onEvent({ type: 'error', error: 'identity-mismatch' });
+      return;
+    }
+    if (parsed.ok && parsed.value.type === 'lobby-state') {
+      if (parsed.value.sessionId !== this.expected.sessionId || parsed.value.peerId !== this.expected.peerId) {
+        this.onEvent({ type: 'error', error: 'identity-mismatch' });
+      } else {
+        this.lobbyState = parsed.value.state;
+        this.onEvent({ type: 'lobby', state: parsed.value.state });
+      }
+      return;
+    }
     if (parsed.ok && parsed.value.type === 'join-reject') {
       if (parsed.value.sessionId !== this.expected.sessionId || parsed.value.peerId !== this.expected.peerId) {
         this.onEvent({ type: 'error', error: 'identity-mismatch' });
@@ -163,6 +222,14 @@ export class GuestGameSessionClient {
     }
     if (parsed.ok && parsed.value.type === 'guest-save-result') {
       this.receiveSaveResult(parsed.value);
+      return;
+    }
+    if (parsed.ok && parsed.value.type === 'council-session') {
+      if (parsed.value.sessionId !== this.expected.sessionId || parsed.value.peerId !== this.expected.peerId) {
+        this.onEvent({ type: 'error', error: 'identity-mismatch' });
+      } else {
+        this.onEvent({ type: 'council', session: parsed.value.session });
+      }
       return;
     }
     if (parsed.ok && (parsed.value.type === 'geometry-start' || parsed.value.type === 'geometry-chunk')) {

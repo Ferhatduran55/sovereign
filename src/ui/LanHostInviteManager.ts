@@ -34,6 +34,7 @@ export class LanHostInviteManager {
   private operationId = 0;
   private epoch = 0;
   private disposed = false;
+  private resumeSessionId: string | undefined;
 
   constructor(private readonly factory: LanGameConnectionFactory, private readonly handlers: LanHostInviteHandlers) {}
 
@@ -41,8 +42,17 @@ export class LanHostInviteManager {
     return this.invites.length > 0;
   }
 
-  open(): void {
+  removeLink(link: LanGameSessionLink): boolean {
+    const index = this.invites.findIndex((invite) => invite.link === link);
+    if (index < 0) return false;
+    this.invites.splice(index, 1);
+    this.handlers.changed();
+    return true;
+  }
+
+  open(resumeSessionId?: string): void {
     this.reset();
+    this.resumeSessionId = resumeSessionId;
     this.disposed = false;
     void this.createInvite();
   }
@@ -52,6 +62,7 @@ export class LanHostInviteManager {
     this.epoch++;
     const links = this.invites.splice(0).map((invite) => invite.link);
     this.busy = false;
+    this.resumeSessionId = undefined;
     for (const link of links) link.close();
   }
 
@@ -110,7 +121,7 @@ export class LanHostInviteManager {
     if (this.disposed || this.busy || this.invites.length >= MAX_HOST_GUEST_INVITES) return;
     const operation = ++this.operationId;
     const epoch = this.epoch;
-    const sessionId = this.invites[0]?.link.currentSessionId;
+    const sessionId = this.invites[0]?.link.currentSessionId ?? this.resumeSessionId;
     this.busy = true;
     this.handlers.status('lanGame.status.generatingOffer');
     this.handlers.changed();
@@ -125,6 +136,7 @@ export class LanHostInviteManager {
         return;
       }
       this.invites.push({ link, signal: result.signal, answer: '' });
+      this.resumeSessionId = link.currentSessionId;
       this.handlers.attach(link);
       this.handlers.status('lanGame.status.waitingAnswer');
     } catch (error) {

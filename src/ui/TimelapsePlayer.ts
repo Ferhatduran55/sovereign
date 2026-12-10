@@ -83,9 +83,7 @@ export class TimelapsePlayer {
   private draw(f: number): void {
     const cw = this.api.cw;
     const snaps = cw.snapshots;
-    if (!snaps.length) return;
-    const idx = Math.min(snaps.length - 1, Math.floor(f * snaps.length));
-    const snap = snaps[idx]!;
+    const snap = snaps.length ? snaps[Math.min(snaps.length - 1, Math.floor(f * snaps.length))]! : null;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
     if (!this.img) this.img = ctx.createImageData(N, N);
@@ -98,7 +96,11 @@ export class TimelapsePlayer {
         d[o + 1] = 52;
         d[o + 2] = 80;
       } else {
-        const owner = (snap.owners.charCodeAt(p) || 64) - 65 - 1;
+        // Guests intentionally receive no historical ownership snapshots. Their final frame is
+        // drawn from the already-redacted mirror (current or last-known province ownership only).
+        const owner = snap
+          ? (snap.owners.charCodeAt(p) || 64) - 66
+          : cw.provinces[p]?.owner ?? -1;
         const c = owner >= 0 ? cw.realmColor(owner) : 0x777777;
         const sh = this.shade[k]!;
         d[o] = clamp(((c >> 16) & 255) * 0.85 * sh, 0, 255);
@@ -108,9 +110,10 @@ export class TimelapsePlayer {
       d[o + 3] = 255;
     }
     ctx.putImageData(this.img, 0, 0);
-    this.dateEl.textContent = formatDate(Math.floor(snap.tick / 10), START_YEAR);
+    const frameTick = snap?.tick ?? cw.tick;
+    this.dateEl.textContent = formatDate(Math.floor(frameTick / 10), START_YEAR);
     this.prog.style.width = `${Math.round(f * 100)}%`;
-    const ev = [...cw.events].reverse().find((e) => e.tick <= snap.tick && ['siegeEnd', 'conquest', 'peace', 'war', 'succession'].includes(e.kind));
+    const ev = [...cw.events].reverse().find((e) => e.tick <= frameTick && ['siegeEnd', 'conquest', 'peace', 'war', 'succession'].includes(e.kind));
     this.caption.textContent = ev ? describeEvent(ev, (id) => this.api.geo().provinces[id]?.name ?? '') : '';
     void span;
   }

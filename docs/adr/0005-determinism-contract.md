@@ -24,6 +24,10 @@
 - **Exceptions (justified, on the allowlist):**
   - `engine/bridge/commands.ts` → `savedAt: Date.now()` (save metadata only; does not affect the
     simulation result).
+  - `shared/util/sessionClock.ts` → epoch milliseconds for real-time multiplayer seat reservation.
+    Only `engine/sim/workerEntry.ts` may call this adapter, through `multiplayerWallClock()`, to persist
+    disconnect times and enforce the 60-second reconnect grace across pause/save-resume. It must never
+    feed simulation rules, score, AI, or world generation; the architecture gate enforces the call site.
   - `shared/util/names.ts` → `rollName()` (the UI name dice, outside the sim; the call site is
     `ui/MainMenu.ts`).
 - **Consequences:**

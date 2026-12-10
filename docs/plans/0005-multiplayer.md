@@ -1,6 +1,6 @@
 # Phase 4 proposal — LAN-first WebRTC multiplayer
 
-**Status:** Phase 4.0 remains partial. Phase 4.1 now supports up to five remote guests through separate invites under one shared host session, with independent peer/realm routing, per-peer snapshots/deltas, guest-save handling and disconnect cleanup. Guests receive host-provided rejection reasons when the session is full or no realm is available. A three-process headless Chromium smoke (one host, two guests) verifies localhost secure-origin WebRTC, distinct guest seats, map transfer to both clients and an accepted move from each; this does not establish Chrome/Edge or physical-device support. Geometry remains privacy-projected and compressed after the exact snapshot ACK, and guest commands remain limited to move, stop, stance and order. In-memory coverage passes the multi-peer capacity/routing/rejection probes. This is not a complete playable campaign: lobby/realm selection/reassignment, authoritative per-realm fog/last-known state, full gameplay commands, reconnect/grace and campaign-level shared-save/resume remain open. Do not mark the Phase 4.0 Worker lifecycle gate complete; QR/camera and supported-device checks also remain pending.
+**Status (2026-12-09):** The requested LAN campaign feature set is implemented: a persisted campaign roster/session ID, up to five guests, live realm selection and host reassignment, ready/lock/start, 60-second reconnect grace, AI takeover and host-approved reclaim, host-owned saves/autosave and campaign resume, multiplayer scoring and alliance cooldowns. Save format is v12; session protocol is v3. Resume credentials stay host-side in the campaign save and guest-side in local storage, appear only in the matching join/welcome control frames, and are omitted from lobby/world projections and guest UI identity events. `npm run multiplayerprobe` passes 125 checks; migration, i18n and architecture probes pass; `npm run verify` passes all 25 steps (build 3,168.08 kB / 1,035.70 kB gzip; same-seed hash 810abe65f36ea6d7, alternate-seed hash c8108dc1c1b89b81). The latest three-process headless Chromium smoke passes localhost WebRTC with two distinct guest seats, readiness, host start, map delivery and one accepted move from each guest. The Phase 4.0 supported-browser/physical-LAN/QR and Worker-lifecycle matrix, full campaign-length 2–6 client save/reconnect/victory test, and broader end-to-end coverage of every permitted gameplay operation remain open; do not mark the complete Phase 4 release gate green.
 
 ## Goal
 
@@ -21,9 +21,9 @@ not include a dedicated Node simulation server. One player's browser hosts the m
   victory bonus. Permanent losses against any non-allied hostile realm (AI or human) score equally;
   allied losses do not. The first eligible realm or alliance/coalition to its target wins, with no hard end
   date if nobody reaches it.
-- **Victory targets:** the host chooses a short/standard/long preset at match creation. A preset suggests
-  values, but the host can adjust preparation length and score target separately. Exact values remain to
-  be balanced.
+- **Victory targets:** the host chooses a short/standard/long preset at match creation. Current suggested
+  values are 50/80/120 points (standard is the default); the host can adjust preparation length and score
+  target separately. The preset and permanent-loss weights remain provisional until campaign playtests.
 - **Simultaneous victory:** if multiple candidates cross their target on the same tick, the one with the
   greatest score above its applicable target wins. If tied, compare strategic objectives controlled, then
   battle score; if still tied, declare a draw.
@@ -207,8 +207,9 @@ remains separate and does not replicate game state or start a match.
   This supports keeping match authority in the host browser's Worker rather than adding a Node game
   server. The Worker still owns one authoritative `SimContext`; the session boundary now maintains a
   guest-projected, ACK-gated `DeltaBuilder` per peer and admits up to five guests when realms are
-  available. Separate invites, peer routing and disconnect requests are in place; lobby/realm selection,
-  roster policy and per-realm fog remain open.
+  available. At that early checkpoint, separate invites, peer routing and disconnect requests were in
+  place while lobby/realm selection, roster policy and per-realm fog remained open; the current visibility
+  implementation is recorded under Phase 4.2 below.
 - Vite's dev server binds `0.0.0.0` and accepts proxy hosts, but is HTTP-only as configured. The secure
   origin path for a LAN-hosted app and camera-based QR scanning remains unverified.
 - This sandbox has no installed Chrome/Edge binary. The initial temporary Chromium package launch failed
@@ -230,7 +231,7 @@ and keep the host as sole simulation authority; single-player Worker mode remain
 smoke goes further and exercises two guests, but that does not close the broader Phase 4 or Phase 4.0
 Worker lifecycle gates.
 
-#### Session and first replication slice (in progress)
+#### Session and first replication slice (implemented; campaign/lobby work continued in 4.3)
 
 - `src/shared/types/session.ts` defines versioned game-session frames separately from the LAN diagnostic,
   including bounded snapshot/delta chunks, session/peer/realm checks, payload checksums, a snapshot ACK,
@@ -255,12 +256,15 @@ Worker lifecycle gates.
   Worker dispatcher, the real host boundary and paired session ports. It confirms welcome, snapshot
   assembly/application, ordered ongoing delta application, exact ACK gating and subsequent sequence
   advancement. This is not a real-browser/two-device test and does not prove WebRTC transfer in staging.
-- `GuestStateProjection` is deliberately fail-closed until authoritative fog is implemented: the guest
-  gets its own realm, fully controlled provinces and owned entities, plus public realm identity and
-  current weather kinds. Weather-change deadlines and host-local defeat status are redacted; public match
-  outcomes are rebuilt from their public fields. Enemy private realm values, uncontrolled province
-  details, foreign armies/couriers/corps, battles, sieges, event history, ownership history and unowned
-  dynamic geometry are redacted or omitted. This is a safe protocol seam, not a playable fog-of-war view.
+- `GuestStateProjection` uses authoritative per-realm vision and last-known ownership. The guest receives
+  its private realm state, fully controlled lands and live foreign province details only for currently
+  visible provinces; unseen provinces expose only a neutral or last-known owner. Foreign armies, sieges,
+  battles and event history are filtered by current province visibility, while private foreign realm
+  values, weather-change deadlines and host-local defeat status are redacted. Public match outcomes are
+  rebuilt from public fields. Guest-owned couriers retain position and ETA, but their route geometry,
+  reroute count and hidden-state-derived interception risk are omitted. Fog is transported with
+  snapshots/deltas and rendered from the guest's visibility/exploration arrays; the static geometry's
+  starting ownership map is neutralized.
 - Full snapshots are built from a real `WorldState` through a per-peer `DeltaBuilder`, then structurally
   validated before guest application. `scripts/multiplayerprobe.ts` covers redaction, frame routing,
   worker/client adapters, peer/session/realm identity, chunk ordering/integrity, nested-shape rejection,
@@ -275,86 +279,108 @@ Worker lifecycle gates.
   probe verifies typed-buffer restoration and `GeoCore` lookup reconstruction; a separate-process,
   headless Chromium probe now verifies actual WebRTC snapshot/geometry delivery and guest map readiness.
   Browser memory use, backpressure, physical devices and a supported Chrome/Edge matrix remain untested.
-- Guest input is still deliberately small. `guest-command` envelopes carry a per-peer sequence and only
-  the `move`, `stop`, `stance` and `order` command subset. The Worker queues up to 64 commands and applies
-  them on its next loop boundary, checks the live host-owned realm/army/target state, and returns a
-  sequence-matched ACK or structured rejection. Host-only pause/speed, save/load, sandbox and all other
-  commands are not accepted. The host remains authoritative and the single-player command route is
-  unchanged. The assigned realm is marked human-controlled while seated so its AI does not overwrite
-  guest army orders; economy recalculation applies player-side difficulty modifiers on seat changes,
-  and AI attack grace recognizes every human-controlled realm. Stopping the session returns the seat to
-  AI control and recalculates its economy. Peace/treaty proposals to any human-controlled recipient now
-  stay pending instead of resolving as if the recipient were AI; AI coalition recruitment skips human
-  seats, and direct vassalization rejects human targets. War-call and conquest severity also recognize
-  guest-controlled realms while preserving host behavior. Guests still cannot answer offers or use
-  diplomacy commands in this restricted slice. The world starts with the host as realm 0; full
-  viewer-specific event presentation and victory/defeat semantics remain for the broader 4.2 audit.
-- A guest now reconstructs and displays the map, can select its own armies and issue movement/order
-  commands. The in-game guest view hides the unsupported interactive panels. This is a restricted first
-  rendering/command slice, not a full campaign. Up to five guests are assigned automatically to the next
-  unclaimed realm; player-driven realm selection and host reassignment are not implemented.
+- `guest-command` envelopes now cover the current `Command` gameplay families except host-global/lifecycle
+  operations (`init`, `load`, speed/pause, direct save and sandbox). The Worker queues up to 64 commands,
+  applies them at the next loop boundary and returns a sequence-matched ACK or structured rejection.
+  `guestCommands.ts` verifies that the authenticated seat owns every referenced army/province/offer/siege
+  before dispatching the shared handler with a guest-scoped `playerRealm`; it does not mutate the global
+  host identity. Courier investment/order strings are restricted to valid enums, and War Council requests
+  are checked against a real guest siege/battle and current enemy visibility to avoid hidden-information
+leaks. Safest-route risk grids for remote seats use current or last-known province intel and omit hidden
+armies/battles, with a separate cache from AI/full-information routes. The host remains authoritative and
+the single-player command route is unchanged. The assigned realm is marked human-controlled while seated
+so its AI does not overwrite guest orders; economy
+  recalculation applies player-side difficulty modifiers on seat changes, and AI attack grace recognizes
+  every human-controlled realm. Stopping the session returns the seat to AI control and recalculates its
+  economy. Peace/treaty proposals to human-controlled recipients stay pending instead of resolving as if
+  the recipient were AI; AI coalition recruitment skips human seats, and direct vassalization rejects
+  human targets. War-call and conquest severity also recognize guest-controlled realms while preserving
+  host behavior. End-to-end coverage of every command operation and full viewer-specific event/victory/
+  defeat semantics remain broader Phase 4.2 audit work.
+- A guest reconstructs and displays the map, can select its own armies and issue realm, diplomacy,
+  economy, courier and army commands through host authorization. The in-game HUD and context panel are
+  available; pause and speed controls remain host-only. Guests can choose a live unclaimed realm before
+  roster lock, and the host can reassign a seated guest to another live open realm; assignment clears that
+  guest's ready flag.
 
-#### Multi-peer LAN invite extension (partial, 2026-12-09)
+#### Multi-peer lobby and campaign extension (implemented; release gate partial, 2026-12-09)
 
-- `LanHostInviteManager` creates a separate host offer/DataChannel for each of up to five guests. The
-  first offer creates the session ID; subsequent invites reuse it, and `Game.ts` attaches every host link
-  to one `HostGameSessionClient`/Worker session. Each join receives its own peer ID, realm, snapshot/delta
-  cursor and port. Full links are removed independently and send a peer-scoped disconnect to the Worker.
-- Guest saves remain host-owned and single-flight per peer. The host adapter routes save requests/results
-  through the matching peer port; a host with no remaining realm or guest seat sends a `join-reject` frame
-  carrying `realm-unavailable` or `session-full`, which the guest displays. The worker also releases a
-  disconnected guest realm back to AI; the in-memory/adapter tests do not replace a complete Worker
-  lifecycle gate.
-- `scripts/multiplayerprobe.ts` passes 81 checks, covering a five-invite UI cap, one shared session ID,
-  independent peer routing/removal, peer-scoped save-result routing, both host rejection reasons, and
-  close/reset cleanup. The latest full `npm run verify` passes all 25 steps (results are recorded in
-  `docs/status/current-phase.md`).
-- The optional browser probe passes with three separate Chromium processes (one host and two guests): both
-  guests join the same match on distinct realms, receive map geometry and get a host-accepted move ACK.
-  The browser smoke and tests do not establish physical-device/Chrome/Edge compatibility or campaign
-  play. Lobby/ready state, player-selected realms and host reassignment, roster locking, full command
-  families, per-realm current-vision/last-known fog, reconnect/grace and campaign-level shared-save/resume
-  remain out of this partial slice.
+- `LanHostInviteManager` creates up to five separate offers/DataChannels under one host session. The host
+  adapter pins each port to its peer, routes saves/results per peer, removes failed links independently
+  and sends peer-scoped disconnects to the Worker. The lobby exposes public realm/seat status only.
+- The campaign roster and session ID persist in `WorldState.multiplayer`. New guests are admitted before
+  roster lock; guests can select live open realms and the host can reassign their seats. Readiness gates
+  roster lock/start. A locked campaign accepts reconnect only for the authenticated seated identity;
+  unknown mid-match guests are rejected.
+- Disconnects reserve a seat for 60 real-time seconds while the host Worker runs. After expiry the seat
+  moves to AI; reconnect within grace regains control, while reclaim after AI takeover needs host approval.
+  The host can leave the seat AI-controlled. Loading the host save reopens the same campaign/session,
+  resets transport/readiness state and gives non-AI reservations a fresh grace period. Guests may request
+  host-owned saves; host autosave runs every five real-time minutes.
+- Multiplayer victory accumulates objective control during preparation, waits until preparation ends to
+  check victory, excludes AI from score/winner pools, pools human alliance scores and enforces the
+  configured alliance cooldown. Permanent-loss points go only to human hostile non-allied captors.
+- Resume credentials are guest-held and stored locally, persist host-side in the campaign roster, and
+  travel only in that guest's join/welcome frames. They are absent from lobby state, guest snapshots and
+  deltas, projections, URLs and guest welcome metadata. Save v12 migration preserves valid credentials
+  while resetting transport/readiness/reclaim-pending flags.
+- `npm run multiplayerprobe` passes 125 checks, including roster/realm policy, readiness/start, saved
+  campaign resume, reconnect and AI reclaim, scoring, migration-compatible credential privacy, guest
+  projection, command authorization, saves and per-peer routing. The optional three-process Chromium
+  smoke passes two independent guests through lobby-ready-start, map delivery and host-accepted moves.
+  `npm run verify` passes all 25 steps.
+- The 4.3 full campaign gate is still partial: no campaign-length 2–6-client run has exercised host
+  pause/speed, save/load, guest reconnect and victory together. The browser smoke is localhost Chromium,
+  not installed Chrome/Edge or a physical LAN/QR-camera compatibility matrix. Broad end-to-end coverage
+  for every permitted gameplay command is also still open.
 
 ### 4.2 — Multi-realm authorization and visibility
 
-- Add peer-authenticated command envelopes, per-peer sequence numbers, host tick ordering, acknowledgments
-  and structured rejection reasons.
-- Move command handlers off the global `world.playerRealm`; audit AI, diplomacy, victory and events for
-  single-player assumptions.
-- Add per-peer delta builders and authoritative per-realm visibility filtering for snapshots, deltas and
-  last-known positions.
+- **Implemented:** peer-authenticated command envelopes, per-peer sequence numbers, Worker-loop ordering,
+  ACKs and structured rejection reasons.
+- **Implemented in the multiplayer boundary:** current guest gameplay commands execute through an
+  actor-scoped `playerRealm` view without mutating global host identity. The broader AI, diplomacy,
+  victory and event audit for single-player assumptions remains open.
+- **Implemented:** per-peer delta builders and authoritative per-realm visibility filtering for snapshots,
+  deltas and last-known ownership; save v12 persists current/explored vision, last-seen ticks and campaign state.
 
-**Progress (partial):** the multi-peer Worker session accepts sequenced `move`, `stop`, `stance` and
-`order` commands only after each guest's acknowledged snapshot. Each command is tied to that peer's
-assigned realm, queued to the next Worker loop boundary, validated against the host world and applied
-without changing `world.playerRealm`; seated guest realms are excluded from AI and receive matching
-command ACK/reject frames. The single-player command path is unchanged. Diplomacy/economy/AI assumptions
-have limited nonzero-human-seat coverage, but the full actor-context audit is not complete. A fail-closed
-projection still omits all foreign private state rather than implementing visibility; enemy armies and
-ownership are not yet shown using current vision or last-known state.
+**Progress (partial):** the multi-peer Worker session accepts sequenced guest commands after each
+peer's acknowledged snapshot. The current gameplay `Command` families are accepted except host-global/
+lifecycle, save/load and sandbox operations; commands are queued to the next Worker loop boundary,
+authorized against the host world and dispatched through shared handlers under the assigned realm context
+without changing `world.playerRealm`. Host-only pause/speed controls remain disabled in the guest UI and
+are rejected by the guest-command parser. The single-player route is unchanged. Diplomacy/economy/AI
+assumptions have nonzero-human-seat coverage, but the broader actor-context, event and victory/defeat
+audit is not complete. Save v12 persists current/explored visibility, last-known ownership, last-seen
+ticks and campaign roster data. Guest snapshots/deltas are projected against that state, send visibility
+updates and render fog from the host-provided view; static geometry does not expose live starting ownership.
 
-**Gate (not met):** multiple realms can issue legal commands concurrently; all permitted gameplay command
-families are covered; host-only pause/speed and unauthorized realm actions are rejected end-to-end; the
-AI/diplomacy/victory/event assumptions are audited for multiple human realms; and each peer receives only
-its authoritative current-vision/last-known view. Current session support is up to five guests and four
-army-command types, but there is no per-realm fog model or complete actor-context audit.
+**Gate (not met):** multiple realms must issue legal commands concurrently; negative authorization and
+functional coverage must exercise every permitted command operation; host-only controls and unauthorized
+realm actions must be rejected end-to-end; AI/diplomacy/victory/event assumptions must be audited for
+multiple human realms; and each peer must receive only its authoritative current-vision/last-known view.
+The core command and vision paths are implemented, but broad per-operation e2e coverage, the wider
+single-player-assumption audit and real-Worker lifecycle/disconnect checks remain open.
 
 ### 4.3 — LAN MVP
 
-**Status:** partial. The LAN session now supports separate invites for up to five guests under one shared
-host session, peer-scoped save requests/results and disconnect cleanup; the host autosaves every five
-real-time minutes. The roster plumbing is not a lobby: realm selection/reassignment, ready state, roster
-locking, reconnect/grace timer and campaign-level shared-save/resume are still open.
+**Status:** The requested LAN lobby/campaign feature set is implemented and the in-memory/browser smoke
+checks pass. The release gate remains partial until a full 2–6 client campaign is exercised.
 
-- Provide host start/join flow, player/realm lobby, ready state, host start, invitations and clear
-  connection/error status. The exact signaling/bootstrap UX is a prerequisite for this milestone.
-- Support 2–6 total players through direct host-to-guest WebRTC links; AI fills unclaimed realms.
-- Lock the roster at match start; support reconnect for seated players but no new mid-match joins.
-- Add guest disconnect grace/reconnect and host-owned save/resume.
+- Host/guest invite flow uses per-peer WebRTC links under one shared host session. The lobby lists seat
+  state; guests choose live open realms, the host can reassign, readiness gates roster lock/start, and
+  unknown guests cannot join after match start.
+- Campaign roster/session ID persist in the host save. Seated guests authenticate reconnects; a 60-second
+  reservation precedes AI takeover, and the host can approve reclaim or keep AI control. Host-owned saves,
+  guest save requests and five-minute host autosaves are implemented.
+- Multiplayer scoring/victory, preparation, alliance pooling/cooldown and save migration are implemented
+  as described in the confirmed product scope. Resume credentials are kept out of guest projections and
+  lobby state.
 
-**Gate:** 2–6 clients on one LAN complete a campaign through start, play, pause/speed, save, guest
-reconnect and victory; single-player remains green. A host loss ends the session as documented.
+**Gate (partial):** the 125-check in-memory multiplayer probe, 25-step `npm run verify` and optional
+three-process localhost Chromium smoke pass. They do not yet prove a campaign-length 2–6-client run
+through host pause/speed, save/load, guest reconnect and victory. The exact installed Chrome/Edge and
+physical LAN/QR-camera matrix and the real-Worker lifecycle/disconnect gate are also still open.
 
 ### 4.4 — Internet sessions
 
@@ -379,18 +405,19 @@ host-authority behavior remain correct through direct and relayed connections.
 - Accounts, matchmaking, ranking, moderation or public game discovery.
 - Voice chat or in-game text chat.
 
-## Remaining decisions before LAN MVP implementation
+## Remaining validation and balance before LAN MVP release
 
-The product rules are mostly confirmed. The roster locks at match start; only seated players may
-reconnect. The remaining design and feasibility details are:
+The roster, reconnect policy, score model and defaults are implemented. Remaining work is validation,
+compatibility and tuning rather than missing campaign/lobby plumbing:
 
-1. **Scoring map data:** identify realm capitals and author/map-mark strategic objectives; verify the maps
-   support equal control-time scoring per in-game year.
-2. **Preset balance:** set suggested short/standard/long preparation lengths and base targets; allow the
-   host to adjust them independently, then test against realistic 2–6 player pacing.
-3. **Battle balance:** map permanent unit losses from non-allied hostile realms (AI or human) to points
-   using unit strength/value and add safeguards against farming. Allied losses never score; no separate
-   battle victory bonus.
-4. **Phase 4.0 feasibility:** verify desktop Chrome/Edge WebRTC, secure LAN hosting/origin behavior, QR
-   with copy/paste fallback, and host Worker lifecycle while preserving deterministic and save-resume
-   behavior.
+1. **Full campaign browser test:** run 2–6 clients through host pause/speed, save/load, a seated guest
+   disconnect/reconnect, AI takeover/reclaim and a multiplayer victory; verify the host save resumes the
+   same session and roster.
+2. **Supported browser/device matrix:** verify current desktop Chrome and Edge, secure LAN-origin access,
+   real-Worker suspension/termination and direct LAN connectivity. Test QR/camera exchange plus the
+   copy/paste fallback on a physical device.
+3. **Gameplay e2e breadth:** exercise every permitted guest command and negative authorization across
+   multiple human realms; complete the broader actor-context, event, victory/defeat and AI assumption
+   audit.
+4. **Score balance:** playtest the current 50/80/120 targets, 10-year standard preparation, one-point
+   objective rate and unit-loss weights for realistic 2–6 player pacing; tune safeguards against farming.

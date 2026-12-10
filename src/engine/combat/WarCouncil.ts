@@ -5,6 +5,7 @@ import { clamp } from '../../shared/util/math';
 import { regionIndex } from '../sim/SupplySystem';
 import { atWar, emit, newId, seasonOf } from '../sim/WorldState';
 import type { SimContext } from '../sim/WorldState';
+import { realmCanSeePoint } from '../sim/VisionSystem';
 import { armyRecon, armyTotal } from './ArmyTemplate';
 import { findArmy } from './ArmyManager';
 import { DOCTRINE_BALANCE } from '../content/balance/doctrine';
@@ -108,21 +109,37 @@ export function openCouncil(ctx: SimContext, realmId: number, context: CouncilCo
   const a = findArmy(ctx, armyId);
   const realm = w.realms[realmId];
   if (!a || !realm || a.owner !== realmId) return null;
-  const enemy = w.armies.find((x) => x.id === targetId) ?? w.armies.find((x) => x.owner !== realmId && atWar(w, realmId, x.owner) && Math.hypot(x.x - a.x, x.z - a.z) < 200);
+  // Siege target IDs are province IDs, not army IDs. Never interpret them as an explicit enemy
+  // army selector; doing so can attach unrelated (and potentially hidden) army composition to the
+  // returned council preview.
+  const enemyVisible = (candidate: (typeof w.armies)[number] | undefined): candidate is (typeof w.armies)[number] =>
+    !!candidate && candidate.owner !== realmId && realmCanSeePoint(ctx, realmId, candidate.x, candidate.z);
+  const explicitEnemy = context === 'siege'
+    ? undefined
+    : w.armies.find((candidate) => candidate.id === targetId && enemyVisible(candidate));
+  // Do not reject a council request just because a hidden enemy is nearby: that creates an existence
+  // side channel. Only visible forces may influence the preview; otherwise the guest gets baseline intel.
+  const enemy = explicitEnemy ?? w.armies.find((candidate) => candidate.owner !== realmId &&
+    atWar(w, realmId, candidate.owner) && Math.hypot(candidate.x - a.x, candidate.z - a.z) < 200 && enemyVisible(candidate));
   const g = ctx.geo.provinces[Math.max(0, a.lastProvince)]!;
   const tp = context === 'siege' ? w.provinces[Math.max(0, targetId)] ?? w.provinces[a.lastProvince] : w.provinces[a.lastProvince];
+  const targetGeo = tp ? ctx.geo.provinces[tp.id] : undefined;
+  // Province state is only current intel when its center is visible. A siege/campaign reference can
+  // be valid while the target's center is outside vision, so keep the public name but use baseline
+  // walls, garrison and watchtower values until the province is actually seen.
+  const visibleTarget = tp && targetGeo && realmCanSeePoint(ctx, realmId, targetGeo.x, targetGeo.z) ? tp : undefined;
   const rw = w.weather[regionIndex(a.x, a.z)];
   const season = seasonOf(w);
   const recon = armyRecon(a);
-  const uncertainty = clamp(0.55 - recon * 0.4 - (tp ? tp.buildings.watchtower * 0.05 : 0) + (rw && (rw.kind === 'rain' || rw.kind === 'storm' || rw.kind === 'snow') ? 0.1 : 0), 0.08, 0.7);
+  const uncertainty = clamp(0.55 - recon * 0.4 - (visibleTarget ? visibleTarget.buildings.watchtower * 0.05 : 0) + (rw && (rw.kind === 'rain' || rw.kind === 'storm' || rw.kind === 'snow') ? 0.1 : 0), 0.08, 0.7);
   const intel: Intel = {
     rain: !!rw && (rw.kind === 'rain' || rw.kind === 'storm'),
     winter: season === 'winter',
     spring: season === 'spring',
     forest: g.forest,
     hills: g.biome === 'hills' || g.biome === 'mountain',
-    walls: tp ? tp.buildings.walls : 0,
-    garrisonLow: !!tp && tp.garrison < 150,
+    walls: visibleTarget ? visibleTarget.buildings.walls : 0,
+    garrisonLow: !!visibleTarget && visibleTarget.garrison < 150,
     enemyCav: enemy ? share(enemy, 'cavalry', 'horseArcher') : 0.15,
     enemyRanged: enemy ? share(enemy, 'archer', 'horseArcher') : 0.2,
     supplies: a.supplies,

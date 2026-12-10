@@ -3,6 +3,25 @@ import type { BannerBorder, BannerDesign, BannerPattern, CultureId, ProvinceScal
 
 export type VictoryKind = 'sovereignty' | 'conquest' | 'throne' | 'endless';
 export const VICTORY_KINDS: readonly VictoryKind[] = ['sovereignty', 'conquest', 'throne', 'endless'];
+export type VictoryTargetPreset = 'short' | 'standard' | 'long';
+export const MULTIPLAYER_VICTORY_PRESETS: Readonly<Record<VictoryTargetPreset, number>> = {
+  short: 50,
+  standard: 80,
+  long: 120,
+};
+
+export interface MultiplayerVictoryConfig {
+  targetPreset: VictoryTargetPreset;
+  preparationYears: number;
+  targetScore: number;
+  allianceCooldownYears: number;
+}
+export const DEFAULT_MULTIPLAYER_VICTORY: Readonly<MultiplayerVictoryConfig> = {
+  targetPreset: 'standard',
+  preparationYears: 10,
+  targetScore: MULTIPLAYER_VICTORY_PRESETS.standard,
+  allianceCooldownYears: 1,
+};
 export type Difficulty = 'easy' | 'normal' | 'hard' | 'brutal';
 export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'normal', 'hard', 'brutal'];
 export const WORLD_TYPES: readonly WorldType[] = ['continent', 'pangaea', 'archipelago', 'twin', 'inland_sea', 'highlands'];
@@ -22,6 +41,7 @@ export interface NewGameConfig {
   seed: string;
   rivals: number;
   victory: VictoryKind;
+  multiplayerVictory: MultiplayerVictoryConfig;
   difficulty: Difficulty;
   startingWealth: number;
   startingDevelopment: number;
@@ -80,6 +100,7 @@ export function defaultNewGame(): NewGameConfig {
     seed: String(Math.floor(Math.random() * 900000 + 100000)),
     rivals: 5,
     victory: 'sovereignty',
+    multiplayerVictory: { ...DEFAULT_MULTIPLAYER_VICTORY },
     difficulty: 'normal',
     startingWealth: 500,
     startingDevelopment: 3,

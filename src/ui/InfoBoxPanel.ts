@@ -82,10 +82,6 @@ export class InfoBoxPanel {
   }
 
   refresh(): void {
-    if (this.api.guestView()) {
-      this.root.classList.add('hidden');
-      return;
-    }
     const sel = this.api.sel;
     const cw = this.api.cw;
     let sig = `${sel.kind}|${sel.id}|${sel.province}|${sel.armies.join(',')}|${Math.floor(cw.tick / 5)}|${this.api.routeMode}`;
@@ -272,8 +268,9 @@ export class InfoBoxPanel {
     let best = -1;
     let bd = 1e9;
     const wars = cw.diplomacy?.wars ?? [];
+    const currentlyVisible = cw.visibility ? new Set(cw.visibility.visible) : null;
     for (const p of cw.provinces) {
-      if (p.owner === cw.playerRealm || p.owner < 0) continue;
+      if (p.owner === cw.playerRealm || p.owner < 0 || (currentlyVisible && !currentlyVisible.has(p.id))) continue;
       const atWar = wars.some((w) => (w.attackers.includes(cw.playerRealm) && w.defenders.includes(p.owner)) || (w.defenders.includes(cw.playerRealm) && w.attackers.includes(p.owner)));
       if (!atWar) continue;
       const g = this.api.geo().provinces[p.id]!;
@@ -340,7 +337,13 @@ export class InfoBoxPanel {
     acts.append(
       iconButton('manpower', `${t('act.summon')}`, () => api.send({ type: 'summon', leadId: a.id, ids: [] }), 'btn small', t('act.summonTip')),
       iconButton('alert', `${t('act.detach')}`, () => api.send({ type: 'detach', ids }), 'btn small'),
-      iconButton('march', `${t('act.kurultay')}`, () => api.openCouncil(a.siege >= 0 ? 'siege' : a.battle >= 0 ? 'battle' : 'campaign', a.id, -1), 'btn small'),
+      iconButton('march', `${t('act.kurultay')}`, () => {
+        if (a.siege >= 0) {
+          const siege = cw.sieges.get(a.siege);
+          if (siege) api.openCouncil('siege', a.id, siege.province);
+        } else if (a.battle >= 0) api.openCouncil('battle', a.id, -1);
+        else api.openCouncil('campaign', a.id, -1);
+      }, 'btn small'),
     );
     this.body.append(acts);
     const orders = (['none', 'patrol', 'defend', 'hunt', 'raid', 'besiege', 'escort'] as OrderKind[]).map((o) => ({ value: o, label: tt(`order.${o}`) }));
@@ -348,7 +351,10 @@ export class InfoBoxPanel {
       div('order-row', span('il', t('info.orders')), select(orders, a.order.kind, (v) => {
         let province = a.lastProvince;
         let entity = -1;
-        if (v === 'raid' || v === 'besiege') province = this.nearestEnemyProvince(a);
+        if (v === 'raid' || v === 'besiege') {
+          province = this.nearestEnemyProvince(a);
+          if (province < 0) return;
+        }
         if (v === 'escort' && armies.length > 1) entity = armies[0]!.id;
         const targetIds = v === 'escort' && armies.length > 1 ? ids.slice(1) : ids;
         api.send({ type: 'order', ids: targetIds, kind: v, province, entity });
@@ -431,7 +437,7 @@ export class InfoBoxPanel {
       this.row(t('couriers.etaLabel'), `${c.eta.toFixed(1)} ${t('unit.days')}`),
       this.row(t('couriers.route'), tt(`route.${c.mode}`)),
       this.row(t('couriers.risk'), (() => {
-        const r = span('riskpill', `${Math.round(c.risk * 100)}%`);
+        const r = span('riskpill', c.risk < 0 ? '—' : `${Math.round(c.risk * 100)}%`);
         r.style.background = riskColor(c.risk);
         return r;
       })()),

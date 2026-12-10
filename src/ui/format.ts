@@ -28,6 +28,7 @@ export const SEASON_ICON: Record<Season, string> = { spring: 'ðŸŒ±', summer: 'â˜
  * lives in `ui/design/tokens.ts`, and a second copy of "green" here is exactly how a theme drifts.
  */
 export function riskColor(r: number): string {
+  if (r < 0) return 'var(--ink-dim)';
   return r < 0.08 ? 'var(--moss)' : r < 0.2 ? 'var(--warn)' : 'var(--blood)';
 }
 
