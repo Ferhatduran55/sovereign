@@ -84,14 +84,19 @@ async function expectCallableError(run: () => Promise<unknown>, code: string): P
   }
 }
 
-async function expectRulesDenied(run: () => Promise<unknown>): Promise<boolean> {
+async function expectRulesDenied(run: () => Promise<unknown>, label = 'RTDB operation'): Promise<boolean> {
   try {
-    await run();
+    const result = await run();
+    const snapshotExists = typeof result === 'object' && result !== null && 'exists' in result &&
+      typeof result.exists === 'function' ? result.exists() : undefined;
+    console.warn(`Expected RTDB rules to deny ${label}, but the operation succeeded.`, { snapshotExists });
     return false;
   } catch (error) {
     const message = error instanceof Error ? `${error.name} ${error.message}` : String(error);
     const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
-    return /permission[-_ ]denied/i.test(`${code} ${message}`);
+    const denied = /permission[-_ ]denied/i.test(`${code} ${message}`);
+    if (!denied) console.warn(`Expected RTDB rules to deny ${label}, but got another error.`, { code, message });
+    return denied;
   }
 }
 
@@ -247,7 +252,10 @@ async function main(): Promise<void> {
     check('member-scoped rules let a guest read room metadata and its own membership',
       ownMeta.exists() && ownMember.exists());
     check('member-scoped rules deny a guest access to another guest membership',
-      await expectRulesDenied(() => clientGet(clientRef(guests[0]!.database, `rooms/${created.roomId}/members/${guests[1]!.uid}`))));
+      await expectRulesDenied(
+        () => clientGet(clientRef(guests[0]!.database, `rooms/${created.roomId}/members/${guests[1]!.uid}`)),
+        'a guest reading another guest membership',
+      ));
 
     const offer = JSON.stringify({ version: 1, kind: 'offer', sessionId: SESSION_ID, sdp: 'v=0\r\ns=-\r\nt=0 0\r\n' });
     const answer = JSON.stringify({ version: 1, kind: 'answer', sessionId: SESSION_ID, sdp: 'v=0\r\ns=-\r\nt=0 0\r\n' });
