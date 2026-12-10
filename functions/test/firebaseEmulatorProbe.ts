@@ -59,8 +59,8 @@ function requireRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function readLoopbackEndpoint(envKey: string): { host: string; port: number } {
-  const raw = process.env[envKey];
+function readLoopbackEndpoint(envKey: string, fallback?: string): { host: string; port: number } {
+  const raw = process.env[envKey] || fallback;
   if (!raw) throw new Error(`${envKey} is missing; start the Firebase Emulator Suite first.`);
   const endpoint = new URL(`http://${raw}`);
   const host = endpoint.hostname.replace(/^\[|\]$/g, '').toLowerCase();
@@ -142,7 +142,9 @@ async function clearProbeData(database: ReturnType<typeof getAdminDatabase>): Pr
 async function main(): Promise<void> {
   const databaseEndpoint = readLoopbackEndpoint('FIREBASE_DATABASE_EMULATOR_HOST');
   const authEndpoint = readLoopbackEndpoint('FIREBASE_AUTH_EMULATOR_HOST');
-  const functionsEndpoint = readLoopbackEndpoint('FIREBASE_FUNCTIONS_EMULATOR_HOST');
+  // The CLI exports Auth and Database endpoints to `emulators:exec`, but not the Functions endpoint.
+  // Keep this fallback aligned with firebase.json's Functions Emulator port.
+  const functionsEndpoint = readLoopbackEndpoint('FIREBASE_FUNCTIONS_EMULATOR_HOST', '127.0.0.1:5001');
   if (process.env.GCLOUD_PROJECT && process.env.GCLOUD_PROJECT !== PROJECT_ID) {
     throw new Error(`Expected demo project ${PROJECT_ID}; got ${process.env.GCLOUD_PROJECT}.`);
   }
