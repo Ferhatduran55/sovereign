@@ -12,9 +12,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function parseRoomRecord(value: unknown): RoomRecord | null {
   if (!isRecord(value) || value.schemaVersion !== 1 || !Number.isSafeInteger(value.expiresAt)) return null;
-  if (!isRecord(value.meta) || !isRecord(value.members) || !isRecord(value.inviteHashes)) return null;
+  if (!isRecord(value.meta) || !isRecord(value.members)) return null;
   const meta = value.meta;
   const members = value.members;
+  // RTDB omits empty objects, so an unreserved room may have no inviteHashes node yet.
+  const inviteHashes = value.inviteHashes === null || value.inviteHashes === undefined
+    ? {}
+    : isRecord(value.inviteHashes) ? value.inviteHashes : null;
+  if (!inviteHashes) return null;
   const hostUid = meta.hostUid;
   if (typeof hostUid !== 'string' || !UID_PATTERN.test(hostUid) ||
       typeof meta.sessionId !== 'string' || !SESSION_ID_PATTERN.test(meta.sessionId) ||
@@ -26,7 +31,7 @@ function parseRoomRecord(value: unknown): RoomRecord | null {
   }
   const hostMember = members[hostUid];
   if (!isRecord(hostMember) || hostMember.role !== 'host') return null;
-  for (const [hash, invite] of Object.entries(value.inviteHashes)) {
+  for (const [hash, invite] of Object.entries(inviteHashes)) {
     if (!HASH_PATTERN.test(hash) || !isRecord(invite) || !Number.isSafeInteger(invite.createdAt) || !Number.isSafeInteger(invite.expiresAt) ||
         (invite.consumedBy !== undefined && (typeof invite.consumedBy !== 'string' || !UID_PATTERN.test(invite.consumedBy))) ||
         (invite.consumedAt !== undefined && !Number.isSafeInteger(invite.consumedAt))) return null;
@@ -46,7 +51,7 @@ function parseRoomRecord(value: unknown): RoomRecord | null {
           Object.keys(presence).length !== 2 || presence.connected !== true || !Number.isSafeInteger(presence.updatedAt)) return null;
     }
   }
-  return value as unknown as RoomRecord;
+  return { ...value, inviteHashes } as unknown as RoomRecord;
 }
 
 function parseInviteIndex(value: unknown): InviteIndexRecord | null {

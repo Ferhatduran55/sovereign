@@ -40,6 +40,9 @@ pass the Emulator Suite probe.
   TURN_SHARED_SECRET --project <project-id>`. If TURN is not yet provisioned, use a unique random value
   in Secret Manager and keep `TURN_URLS` empty; replace it with the matching Coturn REST shared secret
   before configuring real TURN URLs. Never commit or put this secret in Vite/Vercel browser variables.
+  For local emulators without Google credentials, a throwaway `TURN_SHARED_SECRET=emulator-only-placeholder`
+  in `functions/.secret.local` suppresses Secret Manager lookup warnings; with `TURN_URLS` empty that
+  value is not used. `.secret.local` is Git-ignored. Never put a production secret in the local override.
 - Authenticate with `npx firebase-tools login`, then deploy the checked-in rules and Node 22 Functions
   from the repository root using `npx firebase-tools deploy --only database,functions --project <project-id>`.
   Functions deployment requires the project to have billing/API prerequisites enabled; set budget alerts.
