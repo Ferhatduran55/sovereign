@@ -1,4 +1,5 @@
 /** Exercises room/invite lifecycle logic with an atomic in-memory RTDB stand-in; no Firebase project required. */
+import { FirebaseRoomStore } from '../functions/src/firebaseRoomStore';
 import {
   INVITE_LIFETIME_MS,
   MAX_GUESTS,
@@ -122,6 +123,76 @@ function expectAuthError(run: () => unknown, code: 'unauthenticated' | 'permissi
   }
 }
 
+function createColdTransactionDatabase(initialValue: unknown): {
+  database: ConstructorParameters<typeof FirebaseRoomStore>[0];
+  readValue: () => unknown;
+} {
+  let storedValue = structuredClone(initialValue);
+  const reference = {
+    transaction: async (update: (current: unknown) => unknown) => {
+      const provisional = update(null);
+      if (provisional === undefined) {
+        return { committed: false, snapshot: { val: () => structuredClone(storedValue) } };
+      }
+      if (provisional === null && storedValue !== null) {
+        const replayed = update(structuredClone(storedValue));
+        if (replayed === undefined) {
+          return { committed: false, snapshot: { val: () => structuredClone(storedValue) } };
+        }
+        storedValue = structuredClone(replayed);
+      } else {
+        storedValue = structuredClone(provisional);
+      }
+      return { committed: true, snapshot: { val: () => structuredClone(storedValue) } };
+    },
+  };
+  return {
+    database: { ref: () => reference } as unknown as ConstructorParameters<typeof FirebaseRoomStore>[0],
+    readValue: () => structuredClone(storedValue),
+  };
+}
+
+async function probeColdTransactionRefresh(): Promise<void> {
+  const roomId = 'R'.repeat(24);
+  const hostUid = 'cold-cache-host';
+  const now = 1_800_000_000_000;
+  const existingRoom = {
+    schemaVersion: 1,
+    expiresAt: now + ROOM_LIFETIME_MS,
+    meta: {
+      hostUid,
+      sessionId: SESSION_ID,
+      state: 'open',
+      createdAt: now,
+      expiresAt: now + ROOM_LIFETIME_MS,
+      maxGuests: MAX_GUESTS,
+    },
+    members: { [hostUid]: { role: 'host', joinedAt: now } },
+    // RTDB omits this empty branch when it stores the room.
+  };
+  const hash = 'a'.repeat(64);
+  const populated = createColdTransactionDatabase(existingRoom);
+  const store = new FirebaseRoomStore(populated.database);
+  let updaterCalls = 0;
+  const result = await store.transactionRoom(roomId, (current) => {
+    updaterCalls++;
+    if (!current) return undefined;
+    return {
+      ...current,
+      inviteHashes: { ...current.inviteHashes, [hash]: { createdAt: now, expiresAt: now + INVITE_LIFETIME_MS } },
+    };
+  });
+  check('cold RTDB transaction refreshes a provisional null before applying an update',
+    result.committed && updaterCalls === 2 && result.value?.inviteHashes[hash]?.createdAt === now &&
+    (populated.readValue() as { inviteHashes?: Record<string, unknown> }).inviteHashes?.[hash] !== undefined);
+
+  const missing = createColdTransactionDatabase(null);
+  const missingResult = await new FirebaseRoomStore(missing.database).transactionRoom(roomId, (current) =>
+    current ? current : undefined);
+  check('cold RTDB transaction reports a confirmed missing node as uncommitted',
+    !missingResult.committed && missingResult.value === null);
+}
+
 async function main(): Promise<void> {
   const anonymousUid = requireAnonymousUid({
     uid: 'anonymous-host-1',
@@ -132,6 +203,8 @@ async function main(): Promise<void> {
     expectAuthError(() => requireAnonymousUid(null), 'unauthenticated') &&
     expectAuthError(() => requireAnonymousUid({ uid: 'account', token: { firebase: { sign_in_provider: 'google.com' } } }), 'permission-denied') &&
     expectAuthError(() => requireAnonymousUid({ uid: 'bad.uid', token: { firebase: { sign_in_provider: 'anonymous' } } }), 'permission-denied'));
+
+  await probeColdTransactionRefresh();
 
   const store = new MemoryRoomStore();
   const clock = { now: 1_800_000_000_000 };

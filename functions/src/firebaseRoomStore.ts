@@ -1,4 +1,4 @@
-import type { Database } from 'firebase-admin/database';
+import type { Database, Reference } from 'firebase-admin/database';
 import type { InviteIndexRecord, RoomRecord, RoomStore, RoomTransactionResult } from './roomService';
 
 const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{24}$/;
@@ -62,6 +62,32 @@ function parseInviteIndex(value: unknown): InviteIndexRecord | null {
   return value as unknown as InviteIndexRecord;
 }
 
+/**
+ * A cold RTDB transaction can call its updater with a local `null` before the server value arrives.
+ * If an update callback uses `undefined` to abort on that provisional read, the server is never asked
+ * for the authoritative value. Send a `null` write instead: a populated server node conflicts with its
+ * hash and causes the SDK to replay the callback with that node. If the server also has no node, report
+ * the no-op as uncommitted so callers can return their normal not-found result.
+ */
+async function transactionWithServerRefresh(
+  reference: Reference,
+  update: (current: unknown) => unknown | null | undefined,
+) {
+  let usedMissingFallback = false;
+  let sawExistingValue = false;
+  const result = await reference.transaction((current: unknown) => {
+    if (current !== null && current !== undefined) sawExistingValue = true;
+    const next = update(current);
+    if ((current === null || current === undefined) && next === undefined) {
+      usedMissingFallback = true;
+      return null;
+    }
+    return next;
+  }, undefined, false);
+  const confirmedMissing = usedMissingFallback && !sawExistingValue && result.snapshot.val() === null;
+  return { committed: result.committed && !confirmedMissing, snapshot: result.snapshot };
+}
+
 /** Admin-only RTDB adapter. Room membership and invite consumption share one transaction root. */
 export class FirebaseRoomStore implements RoomStore {
   constructor(private readonly database: Database) {}
@@ -75,10 +101,10 @@ export class FirebaseRoomStore implements RoomStore {
     roomId: string,
     update: (current: RoomRecord | null) => RoomRecord | null | undefined,
   ): Promise<RoomTransactionResult> {
-    const result = await this.database.ref(`rooms/${roomId}`).transaction((current: unknown) => {
-      const next = update(parseRoomRecord(current));
-      return next === undefined ? undefined : next;
-    }, undefined, false);
+    const result = await transactionWithServerRefresh(
+      this.database.ref(`rooms/${roomId}`),
+      (current: unknown) => update(parseRoomRecord(current)),
+    );
     return { committed: result.committed, value: parseRoomRecord(result.snapshot.val()) };
   }
 
@@ -100,11 +126,11 @@ export class FirebaseRoomStore implements RoomStore {
 
   async markInviteConsumed(hash: string, roomId: string, uid: string, consumedAt: number): Promise<void> {
     if (!HASH_PATTERN.test(hash) || !ROOM_ID_PATTERN.test(roomId)) throw new Error('invalid-invite-index-key');
-    const result = await this.database.ref(`inviteIndex/${hash}`).transaction((current: unknown) => {
+    const result = await transactionWithServerRefresh(this.database.ref(`inviteIndex/${hash}`), (current: unknown) => {
       const index = parseInviteIndex(current);
       if (!index || index.roomId !== roomId || (index.consumedBy !== undefined && index.consumedBy !== uid)) return undefined;
       return { ...index, consumedBy: uid, consumedAt: index.consumedAt ?? consumedAt };
-    }, undefined, false);
+    });
     const index = parseInviteIndex(result.snapshot.val());
     if (!result.committed && !(index?.roomId === roomId && index.consumedBy === uid)) {
       throw new Error('invite-index-consume-failed');
@@ -113,10 +139,10 @@ export class FirebaseRoomStore implements RoomStore {
 
   async removeInviteIndex(hash: string, expectedRoomId: string): Promise<void> {
     if (!HASH_PATTERN.test(hash) || !ROOM_ID_PATTERN.test(expectedRoomId)) return;
-    await this.database.ref(`inviteIndex/${hash}`).transaction((current: unknown) => {
+    await transactionWithServerRefresh(this.database.ref(`inviteIndex/${hash}`), (current: unknown) => {
       const index = parseInviteIndex(current);
       return index?.roomId === expectedRoomId ? null : undefined;
-    }, undefined, false);
+    });
   }
 
   async listExpiredRooms(now: number, limit: number): Promise<Array<{ roomId: string }>> {
