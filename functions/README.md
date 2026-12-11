@@ -20,8 +20,10 @@ production deployment and live-network validation remain separate release gates.
   `npm ci`, `npm --prefix functions ci`, then `npm run firebase-emulator-probe` (run each command separately).
   The last command builds `functions/lib/index.js` before starting the emulators, then runs the probe. Its
   wrapper aligns the Functions Emulator namespace with the `<demo-project>-default-rtdb` instance that loads
-  `database.rules.json`; it uses only the isolated demo project, not the live Firebase project. The probe
-  refuses non-loopback emulator hosts and clears only the demo project's `rooms` and `inviteIndex` roots.
+  `database.rules.json`; it uses only the isolated demo project, not the live Firebase project. Do not run
+  `npx firebase-tools emulators:exec` directly for this probe, as that bypasses the wrapper's namespace
+  override and reproduces the mismatch. The probe refuses non-loopback emulator hosts and clears only the
+  demo project's `rooms` and `inviteIndex` roots.
 - The latest user-run Windows Auth/RTDB/Functions Emulator Suite probe passed: `FIREBASE EMULATOR PROBE:
   PASS (20 checks)`. Earlier runs exposed setup mismatches: RTDB rules do not support `numChildren()` (extra
   presence fields are instead rejected by a `$other` validation rule), Functions dependencies/build output
