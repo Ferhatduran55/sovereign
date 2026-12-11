@@ -384,7 +384,18 @@ export function buildLabelMesh(label: RealmLabel, text: string, color: THREE.Col
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
-  const tex = new THREE.DataTexture(atlas.alpha, atlas.width, atlas.height, THREE.RedFormat, THREE.UnsignedByteType);
+  // MeshBasicMaterial.map reads RGB for colour and the texture alpha for transparency. Passing the
+  // one-channel atlas as RedFormat made every glyph quad opaque and tinted only its red channel,
+  // which appeared as large black/red blocks over the map. Expand coverage into RGBA alpha instead.
+  const rgba = new Uint8Array(atlas.alpha.length * 4);
+  for (let i = 0; i < atlas.alpha.length; i++) {
+    const offset = i * 4;
+    rgba[offset] = 255;
+    rgba[offset + 1] = 255;
+    rgba[offset + 2] = 255;
+    rgba[offset + 3] = atlas.alpha[i]!;
+  }
+  const tex = new THREE.DataTexture(rgba, atlas.width, atlas.height, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.colorSpace = THREE.NoColorSpace;
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;

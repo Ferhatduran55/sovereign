@@ -144,7 +144,7 @@ select option { background: #2a2118; }
 .tier-badge { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-size: 11px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--gold); background: rgba(0,0,0,0.5); padding: 2px 12px; border-radius: 10px; pointer-events: none !important; }
 
 /* ---------- info box */
-.infobox { position: absolute; left: 10px; bottom: 10px; width: 370px; max-height: 58vh; overflow: auto; padding: 10px 12px; }
+.ui-root > .infobox { position: absolute; left: 10px; bottom: 10px; width: 370px; max-height: 58vh; overflow: auto; padding: 10px 12px; }
 .ihead { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; } .ititle { flex: 1; } .iname { font-family: Georgia, serif; font-size: 17px; color: var(--gold); } .courier-title { display: flex; align-items: center; gap: 7px; } .isub { font-size: 12px; color: var(--ink-dim); }
 .irow { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; padding: 2px 0; } .il { color: var(--ink-dim); } .iv { font-weight: 600; } .ibar { display: flex; align-items: center; gap: 6px; flex: 1; max-width: 190px; font-size: 11px; }
 .warn-line { background: rgba(224,99,79,0.18); border: 1px solid var(--bad); border-radius: 5px; padding: 3px 8px; font-size: 12px; margin: 4px 0; } .warn-line.gold { background: rgba(217,184,74,0.15); border-color: var(--gold); }
@@ -153,7 +153,7 @@ select option { background: #2a2118; }
 .recruit-row { display: flex; gap: 4px; flex-wrap: wrap; } .comp { margin: 4px 0; } .order-row { display: flex; align-items: center; gap: 6px; margin: 5px 0; font-size: 12px; } .order-row select { flex: 1; }
 .multi-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 3px 6px; background: rgba(0,0,0,0.25); border-radius: 4px; margin-bottom: 3px; cursor: pointer; }
 .lanes { display: flex; gap: 6px; } .lane { flex: 1; font-size: 10px; color: var(--ink-dim); }
-.citybox { position: absolute; left: 400px; bottom: 10px; width: 340px; padding: 10px 12px; max-height: 55vh; overflow: auto; } .city-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.ui-root > .citybox { position: absolute; left: 400px; bottom: 10px; width: 340px; padding: 10px 12px; max-height: 55vh; overflow: auto; } .city-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .pins { position: absolute; inset: 0; pointer-events: none !important; } .pins .pin { position: absolute; left: 0; top: 0; pointer-events: auto; background: rgba(24,19,14,0.9); border: 2px solid var(--gold); border-radius: 18px; padding: 4px 10px; font-size: 13px; box-shadow: 0 0 12px rgba(217,184,74,0.5); animation: pulse 2s infinite; } .pins .pin:hover { background: rgba(110,80,30,0.95); }
 @keyframes pulse { 50% { box-shadow: 0 0 20px rgba(217,184,74,0.9); } }
 

@@ -420,9 +420,11 @@ export function glyphAtlas(): GlyphAtlas {
   return cached;
 }
 
-/** glyph for a character; unknown characters fall back to `?` */
+/** Glyph for a printable ASCII character; unsupported characters use the visible `?` fallback. */
 export function glyph(ch: string): Glyph {
-  const code = ch.toLocaleUpperCase().charCodeAt(0);
+  const code = ch.toLocaleUpperCase().codePointAt(0) ?? 0;
   const { glyphs } = glyphAtlas();
-  return glyphs[Math.min(glyphs.length - 1, Math.max(0, code - 0x20))]!;
+  const index = code - 0x20;
+  const fallbackIndex = '?'.charCodeAt(0) - 0x20;
+  return glyphs[index >= 0 && index < glyphs.length ? index : fallbackIndex]!;
 }

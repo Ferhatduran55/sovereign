@@ -68,16 +68,21 @@ npm run determinism        # same seed twice, different seed once (default 5 yea
 | R6 | Save/world version constants had drifted (`WORLD_VERSION` 7 vs migration version 8) | **Closed (2026-12-09)** — engine version now derives from `CURRENT_SAVE_VERSION`; `migrateprobe` asserts the constants and new-world version agree | Keep the migration probe in `verify` |
 | R7 | Balance constants still inside system files (12 locations) | **Closed (Phase 1)** | — |
 
-## Staging preview QA observations (2026-12-09)
+## Staging / Production UI QA observations (2026-12-09)
 
-The user reported the following visual issues while reviewing the Vercel staging build. They have not yet
-been reproduced or fixed; browser, device, and viewport details were not provided.
+The user reported these visual regressions from Vercel screenshots. The current screenshots confirm both;
+viewport details are 1568×938 desktop, while browser/device specifics are not recorded.
 
-- **UI-QA-01 — Civilization names:** civilization name labels render as purple/black box-like characters
-  and are unreadable. Reproduce and investigate the text/glyph rendering so all names are legible.
-- **UI-QA-02 — Info panel position:** the info box for city, battle, region, and related details appears in
-  the upper-left; the expected position is the lower-left. Reproduce and correct its placement without
-  obscuring content.
+- **UI-QA-01 — Realm names render as box-like characters:** root cause was a one-channel `RedFormat` glyph
+  atlas used as a diffuse color map, which discarded the atlas coverage as alpha and painted opaque tinted
+  quads. Fixed locally by using an RGBA diffuse texture with atlas coverage in alpha; unsupported glyphs
+  now use the documented `?` fallback. `maplabelprobe` passes 5 checks. Await Production deployment and
+  screenshot confirmation.
+- **UI-QA-02 — Context info panel belongs bottom-left:** the generic design rule `.panel { position: relative }`
+  overrode the less-specific `.infobox`/`.citybox` absolute-position rule, leaving context cards in normal
+  top-left flow. Anchors now use `.ui-root > .infobox` and `.ui-root > .citybox` selectors so they remain
+  absolute at the bottom-left / adjacent city action position. `uipositionprobe` passes 4 checks. Await
+  Production deployment and screenshot confirmation.
 
 ## Phase 1 outputs
 
