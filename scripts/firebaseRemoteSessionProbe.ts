@@ -311,12 +311,17 @@ async function main(): Promise<void> {
   await host.leave();
   check('host leave stops signaling and closes the invite-only room', host.current.role === null && backend.roomMemberCount(ROOM_ID) === 0);
 
+  let invalidGuestConnects = 0;
   const invalidGuest = new FirebaseRemoteGameSession(factory.factory, handlers([]), {
-    connectClient: async () => { throw new Error('must-not-connect'); },
+    connectClient: async () => { invalidGuestConnects++; throw new Error('must-not-connect'); },
   });
+  await invalidGuest.joinByInvite('');
+  check('empty invite input fails locally without creating room membership or connecting',
+    invalidGuest.current.phase === 'failed' && invalidGuest.current.error === 'invalid-invite' &&
+    invalidGuest.current.roomId === null && !invalidGuest.isActive && invalidGuestConnects === 0);
   await invalidGuest.joinByInvite('not-a-valid-code');
   check('malformed invite data fails before Firebase Auth or network access',
-    invalidGuest.current.phase === 'failed' && invalidGuest.current.error === 'invalid-invite');
+    invalidGuest.current.phase === 'failed' && invalidGuest.current.error === 'invalid-invite' && invalidGuestConnects === 0);
   invalidGuest.dispose();
   guest.dispose();
   host.dispose();

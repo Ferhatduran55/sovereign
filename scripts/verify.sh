@@ -51,6 +51,7 @@ run "UI DOM and icon probe" run_ts scripts/uidomprobe.ts
 run "multiplayer protocol probe" run_ts scripts/multiplayerprobe.ts
 run "Firebase config/ICE probe" run_ts scripts/firebaseprobe.ts
 run "Firebase remote room/signaling probe" run_ts scripts/firebaseRemoteSessionProbe.ts
+run "Firebase remote join panel probe" run_ts scripts/firebaseRemotePanelProbe.ts
 run "Firebase Functions build" npm --prefix functions run build
 run "Firebase Emulator probe typecheck" npm run firebase-emulator-probe-typecheck
 run "Firebase Functions lifecycle probe" run_ts scripts/firebasefunctionprobe.ts

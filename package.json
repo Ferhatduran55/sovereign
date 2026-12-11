@@ -37,6 +37,7 @@
     "multiplayerbrowserprobe": "tsx scripts/multiplayerbrowserprobe.ts",
     "firebaseprobe": "tsx scripts/firebaseprobe.ts",
     "firebase-remote-probe": "tsx scripts/firebaseRemoteSessionProbe.ts",
+    "firebase-panel-probe": "tsx scripts/firebaseRemotePanelProbe.ts",
     "functionsprobe": "tsx scripts/firebasefunctionprobe.ts",
     "firebase-emulator-probe-typecheck": "tsc -p functions/tsconfig.emulator.json --noEmit",
     "firebase-emulator-probe": "npm --prefix functions run build && node scripts/runFirebaseEmulatorProbe.mjs",

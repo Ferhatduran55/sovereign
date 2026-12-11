@@ -4,7 +4,7 @@
 > agent reads this first, then moves to `AGENTS.md` and the relevant skill file.
 
 **Last updated:** 2026-12-09
-**Active phase:** Phase 4.4, Firebase-backed invite-only remote multiplayer, is implemented locally; its release gate remains open. Phase 4's LAN campaign foundation remains host-authoritative, supports up to five guests, and preserves the single-player Worker path. Firebase now coordinates anonymous identity, room/invite lifecycle, presence, and WebRTC signaling; gameplay stays on peer-to-peer DataChannels. Public matchmaking and host migration remain out of scope. The architecture decision, phase plan and Firebase development skill are recorded in ADR-0007, plan 0006, and `.agents/skills/firebase-multiplayer/skill.json`. The integrated code includes member-scoped RTDB rules, Functions, host/guest room orchestration, one-use invite codes/URLs with QR display, reconnect/resume, retry/leave, and LAN fallback. `npm run verify` passes all 30 stages, including the 7-check mocked remote room/signaling probe; client config, Functions lifecycle, and 127-check multiplayer probes pass. The Auth/RTDB/Functions Emulator probe strictly typechecks but could not run because Java is unavailable, and a Firebase project has now been provided with public values in ignored `.env.local`, but its Functions/rules are not deployed and there is no emulator-green evidence or physical cross-network/STUN/TURN validation. Preserve open Phase 4.0/4.3 browser, physical-LAN/camera, Worker-lifecycle, full-campaign and gameplay-e2e gates; keep Phase 4.4 incomplete until Emulator, deployment and real cross-network evidence exist.
+**Active phase:** Phase 4.4, Firebase-backed invite-only remote multiplayer, is implemented and its backend is deployed; the live-client release gate remains open. Phase 4's LAN campaign foundation remains host-authoritative, supports up to five guests, and preserves the single-player Worker path. Firebase coordinates anonymous identity, room/invite lifecycle, presence, and WebRTC signaling; gameplay stays on peer-to-peer DataChannels. Public matchmaking and host migration remain out of scope. The architecture decision, phase plan and Firebase development skill are recorded in ADR-0007, plan 0006, and `.agents/skills/firebase-multiplayer/skill.json`. The implementation includes member-scoped RTDB rules, Functions, host/guest room orchestration, one-use invite codes/URLs with QR display, reconnect/resume, retry/leave, and LAN fallback. The Windows Auth/RTDB/Functions Emulator probe passed 20 checks, and Firebase RTDB rules plus nine Functions are deployed to `sovereign-c4016` in `europe-west1`. The guest panel's empty/invalid-invite Leave-state regression is fixed and covered by the panel/session probes; the final `npm run verify` passes all 31 stages, including the full balance/determinism stages. The Vercel Production deployment containing this fix is being prepared/verified separately. Live anonymous sign-in, room creation/join, gameplay and physical cross-network behavior remain unverified; current ICE config is STUN-only (`TURN_URLS` empty), so TURN relay/fallback is not ready to claim. Preserve open Phase 4.0/4.3 browser, physical-LAN/camera, Worker-lifecycle, full-campaign and gameplay-e2e gates; do not mark Phase 4.4 complete until production client and real network evidence exist.
 **Branch:** `arena/8e6c4bae-sovereign`
 **Save format:** v12 — `WORLD_VERSION` references the shared `CURRENT_SAVE_VERSION`; migration coverage includes v11 campaign roster credentials and connection-state reset.
 **Documentation language:** every instruction and documentation file is English, including code comments
@@ -22,7 +22,7 @@ content, not documentation.
 | 1 | Data & balance extraction (registry, `data/`, `content/balance/`) | ✅ **Complete** | hash `7e6ce0bb…` unchanged |
 | 2 | Directory/layer refactor (shared, render, worker bridge, shim removal) | ✅ **2.1–2.9 complete** | `verify`, determinism, architecture, migration and battle-resume probes PASS · [benchmark 0021](../benchmarks/0021-phase2-worker-bridge.md) |
 | 3 | 5 gameplay moves + P1 | ✅ **3.1–3.9 complete**; follow-ups 0018–0020 delivered | `verify` + benchmarks 0003–0009 |
-| 4 | LAN-first WebRTC multiplayer; Firebase invite-only remote sessions | 🧪 **4.0 partial; 4.1 replication implemented; 4.2 broad functional e2e audit open; 4.3 campaign gate partial; 4.4 implementation integrated, Emulator/live-network gates open** | Full local `npm run verify` passes 30 stages; remote Firebase room/signaling probe passes 7 checks. Member-scoped RTDB rules and an Auth/RTDB/Functions Emulator probe are implemented and typechecked, but Java is absent, so emulator execution is pending. Firebase public config is set locally; Functions/rules are not deployed and emulator/live-network/STUN/TURN evidence is pending. Keep supported-browser, physical LAN/camera, Worker lifecycle, campaign, gameplay-e2e, and network gates open · [Phase 4 plan](../plans/0005-multiplayer.md) · [Firebase plan](../plans/0006-firebase-remote-multiplayer.md) |
+| 4 | LAN-first WebRTC multiplayer; Firebase invite-only remote sessions | 🧪 **4.0 partial; 4.1 replication implemented; 4.2 broad functional e2e audit open; 4.3 campaign gate partial; 4.4 backend deployed and UI regression fixed, live-client/network gates open** | Full `npm run verify` passes 31 stages; the Firebase session probe passes 8 checks and the panel regression probe passes 7. Windows Auth/RTDB/Functions Emulator probe passes 20 checks; Firebase RTDB rules and nine Functions are deployed to `sovereign-c4016` in `europe-west1`. The current UI fix still needs a Vercel Production deployment confirmation and live testing; anonymous sign-in, room creation/join, gameplay, separate-network behavior, and TURN relay are not yet proven. Keep supported-browser, physical LAN/camera, Worker lifecycle, campaign, gameplay-e2e, and network gates open · [Phase 4 plan](../plans/0005-multiplayer.md) · [Firebase plan](../plans/0006-firebase-remote-multiplayer.md) |
 
 ## Phase 0 outputs
 
@@ -198,15 +198,18 @@ matchmaking and host migration remain out of scope. LAN copy/paste stays availab
 This branch starts from the merged LAN campaign base. The phase plan is [0006](../plans/0006-firebase-remote-multiplayer.md),
 the accepted architectural decision is [ADR-0007](../adr/0007-firebase-control-plane.md), and the
 implementation contract is [firebase-multiplayer skill](../../.agents/skills/firebase-multiplayer/skill.json).
-The implementation now includes anonymous Auth, public client config and ICE handling, trusted room/invite
+The implementation includes anonymous Auth, public client config and ICE handling, trusted room/invite
 Functions, member-scoped RTDB rules, client presence/signaling, authoritative host/guest peer orchestration,
 one-use invite codes and URLs with QR display, lobby/retry/resume/leave UI, and preserved manual LAN and
-single-player paths. The mocked remote room/signaling probe passes 7 checks; the Functions probe passes 18;
-`npm run verify` passes all 30 stages. The Auth/RTDB/Functions Emulator probe is typechecked but could not
-run because Java is unavailable. The Firebase project and public config have been supplied and placed in
-ignored local `.env.local`; the Functions/rules are not deployed, so there is no emulator-green evidence,
-online join, or physical cross-network/STUN/TURN result. Keep Phase 4.4 open until emulator rules tests
-and real network validation pass; see plan 0006 for exact remaining gates.
+single-player paths. The guest form now disables Join for blank/whitespace input, permits cancel during
+connection setup, and shows Leave only for an established room or an in-progress setup; a failed invite
+with no room no longer offers a misleading Leave action. The Firebase session probe passes 8 checks and the
+panel regression probe passes 7; the Windows Auth/RTDB/Functions Emulator probe passes 20 checks. Firebase
+RTDB rules and nine Functions are deployed to Production in `sovereign-c4016` (`europe-west1`). The Vercel
+Production web deployment containing this fix still needs explicit READY/PROMOTED confirmation. Live
+anonymous sign-in, room creation/join, gameplay, and physical cross-network/STUN/TURN behavior remain
+unverified; `TURN_URLS` is empty, so no TURN relay is configured. Keep Phase 4.4 open until the Production
+client is confirmed and the real browser/network gates pass; see plan 0006 for the exact remaining gates.
 
 ## Decision log (summary)
 

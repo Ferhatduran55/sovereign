@@ -1,18 +1,6 @@
 # Phase 4.4 — Firebase-backed invite-only remote multiplayer
 
-**Status (2026-12-09):** Implementation is integrated and locally verified; the release gate remains open.
-Firebase is the authenticated room, invite, presence and WebRTC signaling control plane; the host browser
-remains authoritative and game traffic stays on peer-to-peer WebRTC DataChannels. The client, trusted
-Functions, member-scoped RTDB rules, host/guest session orchestration, invite-code/URL and QR UI, reconnect,
-leave/retry, and LAN fallback are implemented. `npm run verify` passes all 30 stages, including the
-7-check mocked remote room/signaling probe. An Auth/RTDB/Functions Emulator probe is checked in and
-strictly typechecks; the latest user-run Windows Emulator Suite probe passes all 20 checks. The Firebase
-project and public web config are in ignored `.env.local` and Vercel. RTDB rules plus nine Node.js 22
-Functions are deployed to `sovereign-c4016`, with Functions in `europe-west1` (Belgium); `TURN_URLS` remains
-empty (STUN-only); Artifact Registry cleanup is configured for one day. Vercel has the six public Firebase client
-variables in Production, and reports the build from `arena/8e6c4bae-sovereign` at `92274ba` READY/PROMOTED.
-The Vercel project's configured production branch remains `master`, so a later master deployment could replace
-this manual promotion. Live client and cross-network/STUN/TURN validation remain open.
+**Status (2026-12-09):** Implementation and Firebase backend deployment are verified; the live-client release gate remains open. Firebase is the authenticated room, invite, presence and WebRTC signaling control plane; the host browser remains authoritative and game traffic stays on peer-to-peer WebRTC DataChannels. The client, trusted Functions, member-scoped RTDB rules, host/guest session orchestration, invite-code/URL and QR UI, reconnect, leave/retry, and LAN fallback are implemented. The guest form regression is fixed: blank/whitespace Join is disabled, in-progress setup can still be canceled, and a failed invite without a room no longer offers Leave. The session and panel probes pass 8 and 7 checks respectively; the final full `npm run verify` passes all 31 stages. The latest user-run Windows Auth/RTDB/Functions Emulator Suite probe passes all 20 checks. RTDB rules plus nine Node.js 22 Functions are deployed to `sovereign-c4016`, with Functions in `europe-west1` (Belgium); `TURN_URLS` remains empty (STUN-only); Artifact Registry cleanup is configured for one day. Vercel has the six public Firebase client variables in Production. Its earlier manual promotion at `92274ba` predates the current guest-panel fix; a new Production deployment must be confirmed before live validation. The Vercel project's configured production branch remains `master`, so a later master deployment could replace a manual promotion. Live anonymous sign-in, room creation/join, gameplay and cross-network/STUN/TURN validation remain open.
 
 ## Goal
 
@@ -69,9 +57,9 @@ Host browser / Worker  <==== WebRTC DataChannels ====>  Guest browsers
 | 4.4.2 | ✅ | Node 22 Cloud Functions for anonymous room/invite APIs, one-use SHA-256-indexed codes, room-root transactional redemption/capacity, host lifecycle, and bounded scheduled cleanup; in-memory `functionsprobe` passes. The Windows RTDB Emulator probe passes 20 checks; all nine Functions are deployed to `europe-west1`. |
 | 4.4.3 | ✅ | Default-deny `database.rules.json` with member-scoped room, presence, offer/answer rules and expiry indexes passes the Windows Emulator Suite probe (20 checks) and is deployed to the Production RTDB. |
 | 4.4.4 | ✅ | App-layer Firebase client/session adapter authenticates guests, creates one peer link per guest, resumes rooms, and routes SDP signaling/presence; gameplay remains on WebRTC and LAN/manual setup is preserved. |
-| 4.4.5 | ✅ | Remote host/join UI supports one-use invite codes/URLs, QR display, lobby status, guest retry, room resume, explicit leave, and clean teardown. |
-| 4.4.6 | 🧪 | Mocked remote signaling and full local verification pass; the Emulator probe passes 20 checks. Firebase RTDB rules/Functions are deployed, and Vercel Production reports READY/PROMOTED from `arena/8e6c4bae-sovereign` at `92274ba`. Live anonymous sign-in, room creation/join, HTTPS/WSS, separate-network, STUN, and TURN tests remain. |
-| 4.4.7 | ⬜ | Release review: Firebase budgets/alerts and quotas, abuse limits, privacy/retention review, and Phase 4.4 gate evidence. |
+| 4.4.5 | ✅ | Remote host/join UI supports one-use invite codes/URLs, QR display, lobby status, guest retry, room resume, explicit leave, and clean teardown. Blank/whitespace Join is disabled; setup can be canceled; a failed invite with no room does not show Leave. Panel regression probe passes 7 checks. |
+| 4.4.6 | 🧪 | Firebase RTDB rules/Functions are deployed, the Windows Emulator probe passes 20 checks, and the UI/session probes pass 7/8 checks. The Vercel Production deployment at `92274ba` predates the current UI fix and must be replaced/confirmed. Live anonymous sign-in, room creation/join, HTTPS/WSS, gameplay, separate-network, STUN, and TURN tests remain. |
+| 4.4.7 | ⬜ | Release review: confirm Vercel Production build of the fix; exercise live host/guest flows and separate networks; review Firebase budgets/alerts and quotas, abuse limits, privacy/retention, and Phase 4.4 gate evidence. |
 
 ## Data/API outline
 

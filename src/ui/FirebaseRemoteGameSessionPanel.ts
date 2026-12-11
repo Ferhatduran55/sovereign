@@ -202,7 +202,11 @@ export class FirebaseRemoteGameSessionPanel {
     }
 
     const actions = div('row');
-    if (role && (this.snapshot.roomId || this.snapshot.phase === 'failed' || this.snapshot.phase === 'connecting' || this.snapshot.phase === 'creating-room' || this.snapshot.phase === 'joining-room')) {
+    // A failed invite can set phase=failed before any membership exists. Show "leave" only for
+    // an established room, while preserving it as an explicit cancel during room setup.
+    const setupInProgress = this.snapshot.phase === 'connecting' || this.snapshot.phase === 'creating-room' ||
+      this.snapshot.phase === 'joining-room';
+    if (role && (this.snapshot.roomId || setupInProgress)) {
       actions.append(button(t('remote.leave'), () => {
         this.gameStatusKey = null;
         this.gameStatusText = null;
@@ -287,8 +291,14 @@ export class FirebaseRemoteGameSessionPanel {
       code.autocomplete = 'off';
       code.spellcheck = false;
       code.setAttribute('aria-label', t('remote.inviteInput'));
-      code.addEventListener('input', () => { this.inviteInput = code.value; });
+      const joining = this.snapshot.phase === 'connecting' || this.snapshot.phase === 'joining-room';
       const join = button(t('remote.join'), () => void this.session.joinByInvite(this.inviteInput), 'btn primary');
+      code.disabled = joining;
+      join.disabled = joining || this.inviteInput.trim().length === 0;
+      code.addEventListener('input', () => {
+        this.inviteInput = code.value;
+        join.disabled = joining || this.inviteInput.trim().length === 0;
+      });
       const row = div('row', join);
       if (this.session.canResumeLastRoom) {
         row.append(button(t('remote.resume'), () => void this.session.resumeLastRoom(), 'btn'));
