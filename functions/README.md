@@ -3,8 +3,9 @@
 This package contains the trusted, short-lived room and invite control plane for Phase 4.4. It does not
 run the game simulation or persist game state. The host browser remains authoritative; game frames stay
 on WebRTC DataChannels. Default-deny RTDB rules with member-scoped room, presence, and signaling
-permissions plus expiry indexes are checked in. The Windows Emulator Suite probe has passed 20 checks;
-production deployment and live-network validation remain separate release gates.
+permissions plus expiry indexes are checked in. The Firebase Production deploy completed for RTDB rules and
+nine Functions in `europe-west1`; the Windows Emulator Suite probe passes 20 checks. Live client and network
+validation remain separate release gates.
 
 ## Runtime and local verification
 
@@ -77,9 +78,10 @@ server-only lookup/mirror and never stores the raw code. Cleanup queries sort on
 `expiresAt`; `database.rules.json` currently declares `.indexOn` for `rooms.expiresAt` and
 `inviteIndex.expiresAt`. Rules default to deny, expose only member-scoped room/presence/signaling paths,
 and deny client access to `inviteHashes`, `inviteIndex`, and arbitrary game-state paths. The Windows
-Emulator Suite probe passes 20 checks; production deployment and live-network validation remain separate.
+Emulator Suite probe passes 20 checks, and these rules have been deployed to the Production RTDB. Live client
+and network validation remain separate.
 
 The in-memory probe is not proof of RTDB transaction behavior. The opt-in Auth/RTDB/Functions Emulator
 Suite probe covers the Admin adapter, callables, and member-scoped rules; it passed 20 checks in the
-latest Windows run. It has not run in this sandbox because Java is unavailable. Emulator success does not
-establish deployment or physical cross-network/STUN/TURN behavior; those remain separate gates.
+latest Windows run. It has not run in this sandbox because Java is unavailable. Firebase Production deployment
+is confirmed separately; live client flows and physical cross-network/STUN/TURN behavior remain unverified.

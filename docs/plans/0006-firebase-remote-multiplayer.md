@@ -7,9 +7,12 @@ Functions, member-scoped RTDB rules, host/guest session orchestration, invite-co
 leave/retry, and LAN fallback are implemented. `npm run verify` passes all 30 stages, including the
 7-check mocked remote room/signaling probe. An Auth/RTDB/Functions Emulator probe is checked in and
 strictly typechecks; the latest user-run Windows Emulator Suite probe passes all 20 checks. The Firebase
-project and public web config have now been provided; values are in ignored `.env.local` and project-wide
-Vercel Preview variables (Production is untouched). The browser and Functions region are aligned to
-`europe-west1` (Belgium). Functions/rules are not deployed, and there is no cross-network/STUN/TURN validation.
+project and public web config are in ignored `.env.local` and Vercel. RTDB rules plus nine Node.js 22
+Functions are deployed to `sovereign-c4016`, with Functions in `europe-west1` (Belgium); `TURN_URLS` remains
+empty (STUN-only); Artifact Registry cleanup is configured for one day. Vercel has the six public Firebase client
+variables in Production, and reports the build from `arena/8e6c4bae-sovereign` at `92274ba` READY/PROMOTED.
+The Vercel project's configured production branch remains `master`, so a later master deployment could replace
+this manual promotion. Live client and cross-network/STUN/TURN validation remain open.
 
 ## Goal
 
@@ -62,12 +65,12 @@ Host browser / Worker  <==== WebRTC DataChannels ====>  Guest browsers
 | Step | Status | Deliverable / exit criterion |
 |---|---|---|
 | 4.4.0 | ✅ | Architecture decision, threat boundaries, scope, and development skill recorded. |
-| 4.4.1 | ✅ | Public web config parser, emulator-aware Auth/RTDB/Functions bootstrap, anonymous Auth helper, and bounded host/guest ICE injection; mock config probes pass. The provided project config is set locally but has not been validated against live Firebase services. |
-| 4.4.2 | ✅ | Node 22 Cloud Functions for anonymous room/invite APIs, one-use SHA-256-indexed codes, room-root transactional redemption/capacity, host lifecycle, and bounded scheduled cleanup; in-memory `functionsprobe` passes. The Windows RTDB Emulator integration probe passes all 20 checks. |
-| 4.4.3 | ✅ | Default-deny `database.rules.json` with member-scoped room, presence, offer/answer rules and expiry indexes passes the Windows Emulator Suite probe (20 checks). |
+| 4.4.1 | ✅ | Public web config parser, emulator-aware Auth/RTDB/Functions bootstrap, anonymous Auth helper, and bounded host/guest ICE injection; mock config probes pass. The six public Firebase client values are set in Vercel Production; live anonymous sign-in still needs a smoke test. |
+| 4.4.2 | ✅ | Node 22 Cloud Functions for anonymous room/invite APIs, one-use SHA-256-indexed codes, room-root transactional redemption/capacity, host lifecycle, and bounded scheduled cleanup; in-memory `functionsprobe` passes. The Windows RTDB Emulator probe passes 20 checks; all nine Functions are deployed to `europe-west1`. |
+| 4.4.3 | ✅ | Default-deny `database.rules.json` with member-scoped room, presence, offer/answer rules and expiry indexes passes the Windows Emulator Suite probe (20 checks) and is deployed to the Production RTDB. |
 | 4.4.4 | ✅ | App-layer Firebase client/session adapter authenticates guests, creates one peer link per guest, resumes rooms, and routes SDP signaling/presence; gameplay remains on WebRTC and LAN/manual setup is preserved. |
 | 4.4.5 | ✅ | Remote host/join UI supports one-use invite codes/URLs, QR display, lobby status, guest retry, room resume, explicit leave, and clean teardown. |
-| 4.4.6 | 🧪 | Mocked remote signaling and full local verification pass; the Auth/RTDB/Functions Emulator probe passes 20 checks on Windows. HTTPS/WSS, separate physical networks, STUN, and TURN relay fallback still need live validation. |
+| 4.4.6 | 🧪 | Mocked remote signaling and full local verification pass; the Emulator probe passes 20 checks. Firebase RTDB rules/Functions are deployed, and Vercel Production reports READY/PROMOTED from `arena/8e6c4bae-sovereign` at `92274ba`. Live anonymous sign-in, room creation/join, HTTPS/WSS, separate-network, STUN, and TURN tests remain. |
 | 4.4.7 | ⬜ | Release review: Firebase budgets/alerts and quotas, abuse limits, privacy/retention review, and Phase 4.4 gate evidence. |
 
 ## Data/API outline
@@ -90,7 +93,7 @@ and consumption mirror; the raw code is never stored. `database.rules.json` defa
 `.indexOn` for `rooms.expiresAt` and `inviteIndex.expiresAt`, with explicit scoped rules for open-room
 metadata, host member listing, each member's own record, owner/host presence access, host-written offers,
 and guest-written answers. Invite hashes and the top-level index remain client-denied; no world/game-state
-path is exposed. The Emulator Suite probe passes 20 checks; production deployment and live-network validation remain separate gates.
+path is exposed. The rules are deployed and the Emulator Suite probe passes 20 checks; live-client and network validation remain open.
 
 The host's campaign Worker remains the source of truth for seat-to-realm assignment, readiness, roster
 lock, and game state. Firebase membership is only permission to negotiate a peer connection.
