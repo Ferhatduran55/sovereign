@@ -18,11 +18,14 @@ pass the Emulator Suite probe.
   queries, member-scoped room/presence/signaling rules, and denied outsider/unauthenticated access.
   From the repository root, install dependencies once and launch the probe with:
   `npm ci`, `npm --prefix functions ci`, then `npm run firebase-emulator-probe` (run each command separately).
-  The last command builds `functions/lib/index.js` before starting the emulators, then runs the probe. It
+  The last command builds `functions/lib/index.js` before starting the emulators, then runs the probe. Its
+  wrapper aligns the Functions Emulator namespace with the `<demo-project>-default-rtdb` instance that loads
+  `database.rules.json`; it uses only the isolated demo project, not the live Firebase project. The probe
   refuses non-loopback emulator hosts and clears only the demo project's `rooms` and `inviteIndex` roots.
-- The first user-machine attempt exposed two setup issues now addressed in the checked-in branch: RTDB rules
-  do not support `numChildren()` (extra presence fields are instead rejected by a `$other` validation rule),
-  and Functions dependencies/build output must exist before the Functions Emulator starts. The full probe
+- The Windows emulator runs exposed setup mismatches: RTDB rules do not support `numChildren()` (extra
+  presence fields are instead rejected by a `$other` validation rule), Functions dependencies/build output
+  must exist before startup, and the Functions Emulator's demo-project namespace must match the default RTDB
+  instance receiving `database.rules.json`. The probe wrapper now aligns those namespaces. The full probe
   still needs a successful rerun. This sandbox has no Java runtime, so it cannot provide emulator-green evidence.
 - The `@firebase/database-types` override keeps the current Admin SDK dependency tree on the Node 22
   compatible `@firebase/util` release. Revisit/remove it when the Admin SDK dependency constraints move.

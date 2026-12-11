@@ -1,6 +1,6 @@
 /**
  * Exercises callable auth, the Admin RTDB adapter, and member-scoped rules against the official suite.
- * Run: npm --prefix functions run build && npx firebase-tools emulators:exec --only auth,database,functions --project demo-sovereign-functions "npm run functionsemulatorprobe"
+ * Run from the repository root with `npm run firebase-emulator-probe`; its wrapper aligns the emulator DB namespace.
  */
 import { deleteApp as deleteClientApp, initializeApp as initializeClientApp } from 'firebase/app';
 import { connectAuthEmulator, createUserWithEmailAndPassword, inMemoryPersistence, initializeAuth, signInAnonymously } from 'firebase/auth';
