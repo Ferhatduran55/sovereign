@@ -31,6 +31,14 @@ export interface SelectionKindRef {
 
 export const NO_SELECTION: Selection = { kind: 'none', armies: [], province: -1, id: -1 };
 
+/** Prefer the rendered courier's interpolated position; the simulation point is only a fallback. */
+export function courierFocusPoint(
+  courier: { readonly x: number; readonly z: number },
+  rendered?: { readonly x: number; readonly z: number } | null,
+): { x: number; z: number } {
+  return rendered ? { x: rendered.x, z: rendered.z } : { x: courier.x, z: courier.z };
+}
+
 /**
  * Resolve a (possibly additive) army click.
  *

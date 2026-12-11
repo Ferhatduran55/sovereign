@@ -1726,6 +1726,7 @@ check('guest rejects checksum-valid snapshots with incomplete nested runtime obj
 
 async function probeSessionFrameTransport(): Promise<void> {
   let channel: FakeDataChannel | null = null;
+  let observedIceServers: RTCIceServer[] | undefined;
 
   class FakeDataChannel {
     label = '';
@@ -1747,7 +1748,10 @@ async function probeSessionFrameTransport(): Promise<void> {
     iceGatheringState: RTCIceGatheringState = 'complete';
     localDescription: RTCSessionDescription | null = null;
 
-    constructor(_configuration?: RTCConfiguration) { super(); }
+    constructor(configuration?: RTCConfiguration) {
+      super();
+      observedIceServers = configuration?.iceServers;
+    }
     createDataChannel(label: string): RTCDataChannel {
       channel = new FakeDataChannel();
       channel.label = label;
@@ -1755,6 +1759,10 @@ async function probeSessionFrameTransport(): Promise<void> {
     }
     async createOffer(): Promise<RTCSessionDescriptionInit> {
       return { type: 'offer', sdp: 'v=0\\r\\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\\r\\n' };
+    }
+    async setRemoteDescription(_description: RTCSessionDescriptionInit): Promise<void> {}
+    async createAnswer(): Promise<RTCSessionDescriptionInit> {
+      return { type: 'answer', sdp: 'v=0\\r\\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\\r\\n' };
     }
     async setLocalDescription(description: RTCSessionDescriptionInit): Promise<void> {
       this.localDescription = description as RTCSessionDescription;
@@ -1767,9 +1775,18 @@ async function probeSessionFrameTransport(): Promise<void> {
 
   Object.defineProperty(globalThis, 'isSecureContext', { value: true, configurable: true });
   Object.defineProperty(globalThis, 'RTCPeerConnection', { value: FakePeerConnection, configurable: true });
-  const setup = await LanDataChannel.createHost(() => undefined);
+  const iceServers = [
+    { urls: 'stun:stun.example.test:3478' },
+    { urls: 'turns:relay.example.test:443?transport=tcp', username: 'expiry:probe', credential: 'short-lived-credential' },
+  ];
+  const setup = await LanDataChannel.createHost(() => undefined, undefined, iceServers);
   const signal = parseLanSignal(setup.signal, 'offer');
   if (!signal.ok || !channel) throw new Error('fake LAN host did not initialize');
+  const observedIceUrls = (observedIceServers ?? []).map((server) => Array.isArray(server.urls) ? server.urls[0] : server.urls);
+  check('LAN WebRTC accepts bounded per-session STUN/TURN settings without changing its SDP protocol',
+    observedIceUrls.length === 2 && observedIceUrls[0] === 'stun:stun.example.test:3478' &&
+    observedIceUrls[1] === 'turns:relay.example.test:443?transport=tcp' &&
+    observedIceServers?.[1]?.username === 'expiry:probe' && observedIceServers?.[1]?.credential === 'short-lived-credential');
 
   const received: string[] = [];
   const unsubscribe = setup.link.subscribeSessionFrames((frame) => received.push(frame));
@@ -1798,10 +1815,29 @@ async function probeSessionFrameTransport(): Promise<void> {
   }
   unsubscribe();
   setup.link.close();
+  const hostIceServers = observedIceServers;
+  const guestSetup = await LanDataChannel.createGuest(setup.signal, () => undefined, iceServers);
+  const guestSignal = parseLanSignal(guestSetup.signal, 'answer');
+  const guestIceServers = observedIceServers;
+  guestSetup.link.close();
+  let invalidIceRejected = false;
+  try {
+    await LanDataChannel.createHost(() => undefined, undefined, [{ urls: 'https://not-an-ice-server.example.test' }]);
+  } catch (error) {
+    invalidIceRejected = error instanceof Error && error.message === 'invalid-ice-config';
+  }
   const sentLanAck = channel.sent.some((frame) => {
     const parsed = parseLanFrame(frame);
     return parsed.ok && parsed.value.type === 'hello-ack';
   });
+  const hostIceUrls = (hostIceServers ?? []).map((server) => Array.isArray(server.urls) ? server.urls[0] : server.urls);
+  const guestIceUrls = (guestIceServers ?? []).map((server) => Array.isArray(server.urls) ? server.urls[0] : server.urls);
+  check('host and guest RTC connections receive the same bounded per-session STUN/TURN settings',
+    hostIceUrls.length === 2 && guestIceUrls.length === 2 &&
+    hostIceUrls[0] === 'stun:stun.example.test:3478' && guestIceUrls[0] === hostIceUrls[0] &&
+    hostIceUrls[1] === 'turns:relay.example.test:443?transport=tcp' && guestIceUrls[1] === hostIceUrls[1] &&
+    hostIceServers?.[1]?.username === 'expiry:probe' && guestIceServers?.[1]?.credential === 'short-lived-credential' &&
+    guestSignal.ok && invalidIceRejected);
   check('LAN DataChannel carries bounded game-session frames alongside its diagnostic handshake',
     setup.link.currentState === 'closed' && received.length === 1 && received[0] === join &&
     channel.sent.includes(encodedWelcome) && sentLanAck && wrongSessionRejected);

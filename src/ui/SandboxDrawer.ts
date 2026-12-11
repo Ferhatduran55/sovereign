@@ -14,7 +14,7 @@ export class SandboxDrawer {
   private st = { unit: 'infantry' as UnitType, count: 400, realm: 0, weather: 'rain' as WeatherKind, region: -1, a: 0, b: 1, prosperity: 80, loyalty: 80, owner: 0 };
 
   constructor(parent: HTMLElement, private api: GameApi) {
-    this.root = div('sandbox panel hidden');
+    this.root = div('sandbox panel mobile-parchment hidden');
     parent.append(this.root);
     onLanguageChange(() => this.render());
   }

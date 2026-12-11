@@ -190,7 +190,7 @@ export class WaterAndWeather {
       // the sea mesh sits exactly on the surface; the apron keeps its constant open-ocean depth
       uCoastTex: { value: null },
     });
-    this.seaMat = new THREE.ShaderMaterial({ vertexShader: SEA_VERT, fragmentShader: SEA_FRAG, transparent: true, depthWrite: false, uniforms: { ...shared(), uConstDepth: { value: 0 } } });
+    this.seaMat = new THREE.ShaderMaterial({ vertexShader: SEA_VERT, fragmentShader: SEA_FRAG, transparent: true, depthWrite: false, side: THREE.FrontSide, uniforms: { ...shared(), uConstDepth: { value: 0 } } });
     this.apronMat = new THREE.ShaderMaterial({ vertexShader: SEA_VERT, fragmentShader: SEA_FRAG, transparent: false, uniforms: { ...shared(), uConstDepth: { value: 16 } } });
     this.riverMat = new THREE.ShaderMaterial({
       vertexShader: RIVER_VERT, fragmentShader: RIVER_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,

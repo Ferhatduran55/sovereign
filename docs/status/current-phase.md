@@ -4,8 +4,8 @@
 > agent reads this first, then moves to `AGENTS.md` and the relevant skill file.
 
 **Last updated:** 2026-12-09
-**Active phase:** The requested Phase 4 LAN campaign features are implemented and verified: campaign-backed lobby/session state supports up to five guest seats, guest realm choice, host reassignment, readiness, roster lock/start, reconnect grace, AI takeover/reclaim, host-owned saves and session resume. Multiplayer scoring covers objective control, permanent hostile losses, human coalition pooling and alliance cooldowns. Save format v12 and game-session protocol v3 carry campaign and visibility state. Guest snapshots/deltas, lobby frames and public welcome metadata keep host roster credentials out of projections; the guest UI event identity is credential-free, while only the corresponding join/welcome control frames carry that guest's resume secret. `npm run multiplayerprobe` passes 125 checks; migration, i18n and architecture probes pass. `npm run verify` passes all 25 steps (build 3,168.08 kB / 1,035.70 kB gzip; deterministic hashes 810abe65f36ea6d7 for repeated seed and c8108dc1c1b89b81 for the alternate seed). The latest three-process headless Chromium smoke passes with one host and two guests: both join distinct seats, ready, receive the map, and get a host-accepted move (sequence 1 each). The full campaign-length save/reconnect/victory gate and installed Chrome/Edge, physical LAN and QR/camera matrix are not demonstrated; keep Phase 4.0 and the 4.3 release gate partial.
-**Branch:** `arena/05cc9a88-sovereign`
+**Active phase:** Phase 4.4, Firebase-backed invite-only remote multiplayer, is implemented and its backend is deployed; the live-client release gate remains open. Phase 4's LAN campaign foundation remains host-authoritative, supports up to five guests, and preserves the single-player Worker path. Firebase coordinates anonymous identity, room/invite lifecycle, presence, and WebRTC signaling; gameplay stays on peer-to-peer DataChannels. Public matchmaking and host migration remain out of scope. The architecture decision, phase plan and Firebase development skill are recorded in ADR-0007, plan 0006, and `.agents/skills/firebase-multiplayer/skill.json`. The implementation includes member-scoped RTDB rules, Functions, host/guest room orchestration, one-use invite codes/URLs with QR display, reconnect/resume, retry/leave, and LAN fallback. The Windows Auth/RTDB/Functions Emulator probe passed 20 checks, and Firebase RTDB rules plus nine Functions are deployed to `sovereign-c4016` in `europe-west1`. The guest panel's empty/invalid-invite Leave-state regression is fixed and covered by the panel/session probes; the latest `npm run verify` passes all 35 stages, including the full balance/determinism stages. The remote invite-panel fix was deployed as `dpl_8ofW73UbMU4EoyR87uxjU797UURU` (commit `689679b`). The later UI-QA-01/02 corrections (alpha-masked realm labels and lower-left contextual inspector) are now deployed to Vercel Production and confirmed READY/PROMOTED as `dpl_DshbFtDrTkqFg6npji2v25qCqPTp` from commit `b0139a5`, at `https://sovereign-mu-puce.vercel.app`. The latest full `npm run verify` passes all 35 stages; the mobile interaction probe passes 26 checks, UI-position and map-label probes pass 11 and 14 checks, the Chronicle event-filter probe passes, and i18n resolves all 348 data-composed labels. The latest realm-label correction fixes inverted glyph UVs, adds a 3× antialiased atlas, and caps long labels to 80% of the realm spine; code probes pass, but a fresh in-browser/phone screenshot is still needed because this sandbox has no compatible Chromium runtime. Live anonymous sign-in, room creation/join, gameplay and physical cross-network behavior remain unverified; current ICE config is STUN-only (`TURN_URLS` empty), so TURN relay/fallback is not ready to claim. Preserve open Phase 4.0/4.3 browser, physical-LAN/camera, Worker-lifecycle, full-campaign and gameplay-e2e gates; do not mark Phase 4.4 complete until production client and real network evidence exist.
+**Branch:** `arena/8e6c4bae-sovereign`
 **Save format:** v12 — `WORLD_VERSION` references the shared `CURRENT_SAVE_VERSION`; migration coverage includes v11 campaign roster credentials and connection-state reset.
 **Documentation language:** every instruction and documentation file is English, including code comments
 and the skill contracts. The only Turkish text in the tree is the `tr` locale
@@ -22,7 +22,7 @@ content, not documentation.
 | 1 | Data & balance extraction (registry, `data/`, `content/balance/`) | ✅ **Complete** | hash `7e6ce0bb…` unchanged |
 | 2 | Directory/layer refactor (shared, render, worker bridge, shim removal) | ✅ **2.1–2.9 complete** | `verify`, determinism, architecture, migration and battle-resume probes PASS · [benchmark 0021](../benchmarks/0021-phase2-worker-bridge.md) |
 | 3 | 5 gameplay moves + P1 | ✅ **3.1–3.9 complete**; follow-ups 0018–0020 delivered | `verify` + benchmarks 0003–0009 |
-| 4 | LAN-first WebRTC multiplayer, online-ready architecture | 🧪 **4.0 partial; 4.1 replication complete; 4.2 authorization/visibility implemented with broader e2e audit open; 4.3 LAN feature set implemented, campaign-length gate partial; 4.4 not started** | Save v12/protocol v3; lobby, seat selection/reassignment, ready/start, reconnect/AI reclaim, scoring and resume paths; 125 in-memory checks, 25-step verify and three-process/two-guest Chromium smoke pass. Supported-device/QR, real-Worker lifecycle and full campaign-length save/reconnect/victory checks remain open · [plan](../plans/0005-multiplayer.md) |
+| 4 | LAN-first WebRTC multiplayer; Firebase invite-only remote sessions | 🧪 **4.0 partial; 4.1 replication implemented; 4.2 broad functional e2e audit open; 4.3 campaign gate partial; 4.4 backend and fixed client deployed, live-client/network gates open** | Full `npm run verify` passes all 35 stages; the mobile interaction probe passes 26 checks, Firebase session and remote-panel probes pass 8 and 7 checks, UI-position and map-label probes pass 11 and 14 checks, the Chronicle event-filter probe passes, and i18n resolves all 348 data-composed labels. Windows Auth/RTDB/Functions Emulator probe passes 20 checks; Firebase RTDB rules and nine Functions are deployed to `sovereign-c4016` in `europe-west1`. The remote invite-panel fix is Vercel Production READY/PROMOTED (`dpl_8ofW73UbMU4EoyR87uxjU797UURU`, commit `689679b`); the separate UI-QA-01/02 corrections are also Production READY/PROMOTED (`dpl_DshbFtDrTkqFg6npji2v25qCqPTp`, commit `b0139a5`), with in-browser visual confirmation pending. Live testing is still required for anonymous sign-in, room creation/join, gameplay, separate-network behavior, and TURN relay. Keep supported-browser, physical LAN/camera, Worker lifecycle, campaign, gameplay-e2e, and network gates open · [Phase 4 plan](../plans/0005-multiplayer.md) · [Firebase plan](../plans/0006-firebase-remote-multiplayer.md) |
 
 ## Phase 0 outputs
 
@@ -68,16 +68,30 @@ npm run determinism        # same seed twice, different seed once (default 5 yea
 | R6 | Save/world version constants had drifted (`WORLD_VERSION` 7 vs migration version 8) | **Closed (2026-12-09)** — engine version now derives from `CURRENT_SAVE_VERSION`; `migrateprobe` asserts the constants and new-world version agree | Keep the migration probe in `verify` |
 | R7 | Balance constants still inside system files (12 locations) | **Closed (Phase 1)** | — |
 
-## Staging preview QA observations (2026-12-09)
+## Staging / Production UI QA observations (2026-12-09)
 
-The user reported the following visual issues while reviewing the Vercel staging build. They have not yet
-been reproduced or fixed; browser, device, and viewport details were not provided.
+The user-reported screenshots confirm both visual regressions at 1568×938 desktop; browser/device details
+are not recorded. The source corrections are deployed to Vercel Production as `dpl_DshbFtDrTkqFg6npji2v25qCqPTp`
+(READY/PROMOTED, commit `b0139a5`). Code-level probes pass, but this sandbox lacks a compatible Chromium
+runtime, so the deployed behavior still needs browser screenshot confirmation.
 
-- **UI-QA-01 — Civilization names:** civilization name labels render as purple/black box-like characters
-  and are unreadable. Reproduce and investigate the text/glyph rendering so all names are legible.
-- **UI-QA-02 — Info panel position:** the info box for city, battle, region, and related details appears in
-  the upper-left; the expected position is the lower-left. Reproduce and correct its placement without
-  obscuring content.
+- **UI-QA-01 — Realm names render as box-like characters:** root cause was a one-channel `RedFormat` glyph
+  atlas used as a diffuse color map, which discarded the atlas coverage as alpha and painted opaque tinted
+  quads. The fix uses an RGBA diffuse texture with atlas coverage in alpha; unsupported glyphs now use the
+  documented `?` fallback. The follow-up label correction maps the atlas baseline/cap in the right direction,
+  uses a 3× antialiased atlas, and keeps long names within 80% of the spine. `maplabelprobe` passes 14 checks;
+  production screenshot confirmation is pending.
+- **UI-QA-02 — Context info panel belongs bottom-left:** the generic design rule `.panel { position: relative }`
+  overrode the less-specific `.infobox`/`.citybox` absolute-position rule, leaving context cards in normal
+  top-left flow. Anchors now use `.ui-root > .infobox` and `.ui-root > .citybox` selectors so they remain
+  absolute at the bottom-left / adjacent city action position. The permanent realm/dynasty HUD was not
+  changed. `uipositionprobe` passes 11 checks. Production is updated; visual confirmation is pending.
+
+## Mobile compatibility update (2026-12-09)
+
+- Touch users tap to interact/select; one-finger drags on the map are reserved for army marquee selection and never move the camera. Two fingers pan, pinch-zoom, and rotate; an on-screen toolbar provides army orders, zoom, capital focus, and pause/resume.
+- Small/coarse-pointer layouts compact the HUD, reposition contextual panels above the toolbar, constrain dialogs to the dynamic viewport, enlarge touch targets, and respect display cutouts/safe areas. Desktop controls remain available.
+- English and Turkish gesture hints describe the tap/drag and two-finger contract. `mobileprobe` passes 26 interaction/layout checks and `maplabelprobe` passes 14 checks, including upright atlas UVs, antialiased glyph coverage, left-to-right orientation, and a clear spine margin. The latest far-zoom label change still needs fresh in-browser screenshot confirmation. No physical-device screenshot or touch QA was possible in this sandbox; verify portrait and landscape on a real phone/tablet before considering mobile visual QA complete.
 
 ## Phase 1 outputs
 
@@ -110,10 +124,11 @@ Phase 2.7 remains complete: `workerEntry.ts` owns worker plumbing,
 
 ### Product scope and current implementation
 
-Phase 4 remains a LAN-first, host-authoritative WebRTC star: the host browser owns the simulation Worker,
-clock, saves and match authority; up to five guests control separate realms. Single-player Worker play is
-unchanged. Guests do not receive authoritative hidden state, and host migration or an online signaling
-service is not part of this LAN milestone.
+Phase 4 remains LAN-first and host-authoritative: the host browser owns the simulation Worker, clock,
+saves and match authority; up to five guests control separate realms. Single-player Worker play is
+unchanged. Guests do not receive authoritative hidden state; host migration remains out of scope. LAN
+copy/paste does not depend on a relay. Optional Internet signaling is the new Phase 4.4 work and will not
+replace the LAN path or carry game state.
 
 Campaign settings default to a 10-year preparation period, an 80-point standard target and a one-year
 alliance cooldown. Short/standard/long presets currently suggest 50/80/120 points; the host may adjust
@@ -172,24 +187,44 @@ metadata exposed to guest UI events contains no credential. Save format v12 migr
 credentials, resets connected/ready/reclaim-pending transport state, and retains the saved AI-control and
 roster-lock state.
 
-`scripts/multiplayerprobe.ts` passes 125 checks, including six-seat capacity, guest/host realm selection,
+`scripts/multiplayerprobe.ts` passes 127 checks, including six-seat capacity, guest/host realm selection,
 readiness, roster lock, stored-campaign resume, wrong-credential rejection, reconnect grace, AI takeover
 and reclaim approval/denial, human-only scoring, objective fractions, preparation gating, alliance pooling
 and cooldown, permanent-loss awards, redacted credentials, guest projections, command authorization,
 ACK sequencing, saves and transport privacy. `scripts/migrateprobe.ts` verifies v3→v12 and the v11→v12
 campaign-roster migration. `npm run i18nprobe` and `npm run arch` pass.
 
-The full `npm run verify` passes all 25 steps. It built `dist/index.html` at 3,168.08 kB (1,035.70 kB
-gzip); determinism produced `810abe65f36ea6d7` for both repeated runs and `c8108dc1c1b89b81` for the
-alternate seed. The optional three-process Chromium smoke passes as described under 4.0. These checks
+At the Phase 4.3 baseline, `npm run verify` passed all 28 then-current steps. That baseline emitted
+`dist/index.html` at 3,170.64 kB (1,036.64 kB gzip); determinism produced `810abe65f36ea6d7` for both
+repeated runs and `c8108dc1c1b89b81` for the alternate seed. The current 35-stage result is recorded in
+Phase 4.4 above. The optional three-process Chromium smoke passes as described under 4.0. These checks
 verify core lobby, replication, commands, scoring, migration and browser movement; they do not prove a
 campaign-length 2–6-client run through pause/speed, save/load, guest reconnect and victory. Keep the 4.3
 campaign release gate partial until that longer scenario is exercised.
 
-### 4.4 — Internet sessions (not started)
+### 4.4 — Firebase invite-only remote multiplayer (in progress)
 
-There is no online rendezvous, STUN/TURN configuration or internet NAT/reconnect validation. Do not
-represent the LAN implementation as internet-ready or as a completed Phase 4 release.
+The chosen control plane is Firebase Auth (anonymous), Realtime Database (ephemeral room/presence/SDP),
+and trusted Cloud Functions (room/invite lifecycle, access checks, expiry, optional TURN credentials).
+The host browser remains authoritative; the Firebase data plane must never carry game state. Public
+matchmaking and host migration remain out of scope. LAN copy/paste stays available when Firebase is absent.
+
+This branch starts from the merged LAN campaign base. The phase plan is [0006](../plans/0006-firebase-remote-multiplayer.md),
+the accepted architectural decision is [ADR-0007](../adr/0007-firebase-control-plane.md), and the
+implementation contract is [firebase-multiplayer skill](../../.agents/skills/firebase-multiplayer/skill.json).
+The implementation includes anonymous Auth, public client config and ICE handling, trusted room/invite
+Functions, member-scoped RTDB rules, client presence/signaling, authoritative host/guest peer orchestration,
+one-use invite codes and URLs with QR display, lobby/retry/resume/leave UI, and preserved manual LAN and
+single-player paths. The guest form now disables Join for blank/whitespace input, permits cancel during
+connection setup, and shows Leave only for an established room or an in-progress setup; a failed invite
+with no room no longer offers a misleading Leave action. The Firebase session probe passes 8 checks and the
+panel regression probe passes 7; the Windows Auth/RTDB/Functions Emulator probe passes 20 checks. Firebase
+RTDB rules and nine Functions are deployed to Production in `sovereign-c4016` (`europe-west1`). The fixed
+web client is Vercel Production READY/PROMOTED as `dpl_8ofW73UbMU4EoyR87uxjU797UURU` from commit
+`689679b`, alias `https://sovereign-mu-puce.vercel.app`. Live anonymous sign-in, room creation/join,
+gameplay, and physical cross-network/STUN/TURN behavior remain unverified; `TURN_URLS` is empty, so no
+TURN relay is configured. Keep Phase 4.4 open until the real browser/network gates pass; see plan 0006 for
+the exact remaining gates.
 
 ## Decision log (summary)
 
@@ -199,6 +234,7 @@ represent the LAN implementation as internet-ready or as a completed Phase 4 rel
 - **D** (shims): kept through Phase 1, deleted in Phase 2.9
 - **E** (determinism): a **failing** gate → ADR-0005
 - **F** (`types/`): removed entirely in Phase 2.9
+- **G** (remote signaling): Firebase is an invite/presence/SDP control plane; host-authoritative WebRTC remains the game plane → ADR-0007
 
 
 ## Phase 2 progress (complete)

@@ -6,10 +6,18 @@ export const MAX_LAN_FRAME_CHARS = 2_048;
 
 export type LanSignalKind = 'offer' | 'answer';
 export type LanRole = 'host' | 'guest';
+
+/** Serializable ICE configuration sent by trusted signaling; TURN credentials must be short-lived. */
+export interface IceServerConfig {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
 export type LanLinkState = 'negotiating' | 'waiting' | 'connected' | 'failed' | 'closed';
 export type LanLinkErrorCode =
   | 'insecure-origin'
   | 'unsupported-browser'
+  | 'invalid-ice-config'
   | 'invalid-offer'
   | 'invalid-answer'
   | 'wrong-session'
@@ -33,8 +41,8 @@ export interface LanTestLink {
 }
 
 export interface LanConnectionFactory {
-  createHost(onEvent: (event: LanLinkEvent) => void): Promise<{ link: LanTestLink; signal: string }>;
-  createGuest(offerText: string, onEvent: (event: LanLinkEvent) => void): Promise<{ link: LanTestLink; signal: string }>;
+  createHost(onEvent: (event: LanLinkEvent) => void, iceServers?: readonly IceServerConfig[]): Promise<{ link: LanTestLink; signal: string }>;
+  createGuest(offerText: string, onEvent: (event: LanLinkEvent) => void, iceServers?: readonly IceServerConfig[]): Promise<{ link: LanTestLink; signal: string }>;
 }
 
 /** App-side runtime contract; the test factory intentionally remains transport-only. */
@@ -43,8 +51,8 @@ export interface LanGameSessionLink extends LanTestLink, GameSessionPort {
 }
 
 export interface LanGameConnectionFactory {
-  createHost(onEvent: (event: LanLinkEvent) => void, sessionId?: string): Promise<{ link: LanGameSessionLink; signal: string }>;
-  createGuest(offerText: string, onEvent: (event: LanLinkEvent) => void): Promise<{ link: LanGameSessionLink; signal: string }>;
+  createHost(onEvent: (event: LanLinkEvent) => void, sessionId?: string, iceServers?: readonly IceServerConfig[]): Promise<{ link: LanGameSessionLink; signal: string }>;
+  createGuest(offerText: string, onEvent: (event: LanLinkEvent) => void, iceServers?: readonly IceServerConfig[]): Promise<{ link: LanGameSessionLink; signal: string }>;
 }
 
 export interface LanSignal {

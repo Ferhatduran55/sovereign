@@ -16,7 +16,7 @@ import type { GeoCore } from '../engine/map/WorldGenerator';
 import { ClientWorld } from '../engine/bridge/ClientWorld';
 import { projectGeometryForGuest } from '../engine/bridge/GuestStateProjection';
 import { createUiStore } from '../ui/state/uiState';
-import { NO_SELECTION, ownArmyIds, pruneSelection, resolveArmySelection, resolveEntitySelection, resolveProvinceSelection } from './input/selection';
+import { courierFocusPoint, NO_SELECTION, ownArmyIds, pruneSelection, resolveArmySelection, resolveEntitySelection, resolveProvinceSelection } from './input/selection';
 import type { SelectionWorld } from './input/selection';
 import { resolveHotkey } from './hotkeys';
 import type { HotkeyResult } from './hotkeys';
@@ -28,11 +28,14 @@ import { LanDataChannel } from './multiplayer/LanDataChannel';
 import { HostGameSessionClient } from './multiplayer/HostGameSessionClient';
 import type { HostGameSessionEvent } from './multiplayer/HostGameSessionClient';
 import { GuestGameSessionClient } from './multiplayer/GuestGameSessionClient';
+import { FirebaseRemoteGameSession } from './multiplayer/firebase/FirebaseRemoteGameSession';
 import { guestResumeIdentity } from './multiplayer/GuestIdentityStore';
 import type { GuestGameSessionEvent } from './multiplayer/GuestGameSessionClient';
 import { LanGameSessionPanel } from '../ui/LanGameSessionPanel';
 import type { LanGameRole } from '../ui/LanGameSessionPanel';
 import type { LanGameSessionLink, LanLinkState } from '../shared/types/multiplayer';
+import type { SessionLobbyState } from '../shared/types/worldState';
+import { FirebaseRemoteGameSessionPanel } from '../ui/FirebaseRemoteGameSessionPanel';
 import { ArmyFormationModal } from '../ui/ArmyFormationModal';
 import { DiplomacyGovernanceModal } from '../ui/DiplomacyGovernanceModal';
 import { div, button, span } from '../ui/dom';
@@ -43,6 +46,7 @@ import { InfoBoxPanel } from '../ui/InfoBoxPanel';
 import { MainMenu } from '../ui/MainMenu';
 import { LanConnectionTestPanel } from '../ui/LanConnectionTestPanel';
 import { MapCounters } from '../ui/MapCounters';
+import { MobileControls } from '../ui/MobileControls';
 import { PauseMenu, SaveLoadPanel, SettingsPanel } from '../ui/PauseAndSettings';
 import { isWebglFailure, renderFatalScreen } from '../ui/FatalScreen';
 import { SandboxDrawer } from '../ui/SandboxDrawer';
@@ -52,6 +56,20 @@ import { WarCouncilModal } from '../ui/WarCouncilModal';
 type State = 'menu' | 'loading' | 'playing';
 
 const MULTIPLAYER_AUTOSAVE_INTERVAL_MS = 5 * 60 * 1000;
+const MOBILE_ZOOM_FACTOR = 0.82;
+
+function consumeRemoteInviteFromLocation(): string | null {
+  try {
+    const url = new URL(window.location.href);
+    const invite = url.searchParams.get('join');
+    if (invite === null) return null;
+    url.searchParams.delete('join');
+    window.history.replaceState(window.history.state, '', url.toString());
+    return invite;
+  } catch {
+    return null;
+  }
+}
 
 function guestGameplayCommand(command: Command): GuestGameplayCommand | null {
   switch (command.type) {
@@ -122,10 +140,11 @@ class Game {
   private menu!: MainMenu;
   private lanTest: LanConnectionTestPanel | null = null;
   private lanGame: LanGameSessionPanel | null = null;
+  private remoteGame: FirebaseRemoteGameSessionPanel | null = null;
   private hostSessionClient: HostGameSessionClient | null = null;
   private guestSessionClient: GuestGameSessionClient | null = null;
   private guestView = false;
-  private pendingHostSession = false;
+  private pendingHostTransport: 'lan' | 'remote' | null = null;
   private hostResumeSessionId: string | null = null;
   private settingsPanel!: SettingsPanel;
   private saveLoad!: SaveLoadPanel;
@@ -133,6 +152,8 @@ class Game {
   private hud!: HudOverlay;
   private info!: InfoBoxPanel;
   private counters!: MapCounters;
+  private mobileControls!: MobileControls;
+  private mobileOrderTargeting = false;
   private formation!: ArmyFormationModal;
   private council!: WarCouncilModal;
   private diplo!: DiplomacyGovernanceModal;
@@ -208,9 +229,46 @@ class Game {
       createGuest: (offer, onEvent) => LanDataChannel.createGuest(offer, onEvent),
     });
     this.lanGame = new LanGameSessionPanel(this.ui, {
-      createHost: (onEvent, sessionId) => LanDataChannel.createHost(onEvent, sessionId),
-      createGuest: (offer, onEvent) => LanDataChannel.createGuest(offer, onEvent),
+      createHost: (onEvent, sessionId, iceServers) => LanDataChannel.createHost(onEvent, sessionId, iceServers),
+      createGuest: (offer, onEvent, iceServers) => LanDataChannel.createGuest(offer, onEvent, iceServers),
     }, {
+      attach: (role, link, identity) => this.attachLanSession(role, link, identity),
+      openRemoteHost: () => {
+        if (this.hostSessionClient) {
+          this.lanGame?.close();
+          this.remoteGame?.openHost(this.hostSessionClient.sessionId);
+        } else {
+          this.lanGame?.clearSession();
+          this.lanGame?.close();
+          this.remoteGame?.openHost(this.hostResumeSessionId ?? undefined);
+        }
+      },
+      guestIdentity: (sessionId) => guestResumeIdentity(sessionId),
+      linkState: (role, link, state) => this.handleLanLinkState(role, link, state),
+      requestSave: () => this.guestSessionClient?.requestHostSave() ?? false,
+      startMatch: () => {
+        if (!this.worker || !this.hostSessionClient) return false;
+        this.worker.postMessage({ type: 'sessionAdmin', action: 'start-match' });
+        return true;
+      },
+      assignRealm: (peerId, realmId) => {
+        if (!this.worker || !this.hostSessionClient) return false;
+        this.worker.postMessage({ type: 'sessionAdmin', action: 'assign-realm', peerId, realmId });
+        return true;
+      },
+      approveReclaim: (peerId, approve) => {
+        if (!this.worker || !this.hostSessionClient) return false;
+        this.worker.postMessage({ type: 'sessionAdmin', action: 'approve-reclaim', peerId, approve });
+        return true;
+      },
+      selectRealm: (realmId) => this.guestSessionClient?.selectRealm(realmId) ?? false,
+      setReady: (ready) => this.guestSessionClient?.setReady(ready) ?? false,
+      detach: () => this.detachLanSession(),
+    });
+    this.remoteGame = new FirebaseRemoteGameSessionPanel(this.ui, (handlers) => new FirebaseRemoteGameSession({
+      createHost: (onEvent, sessionId, iceServers) => LanDataChannel.createHost(onEvent, sessionId, iceServers),
+      createGuest: (offer, onEvent, iceServers) => LanDataChannel.createGuest(offer, onEvent, iceServers),
+    }, handlers), {
       attach: (role, link, identity) => this.attachLanSession(role, link, identity),
       guestIdentity: (sessionId) => guestResumeIdentity(sessionId),
       linkState: (role, link, state) => this.handleLanLinkState(role, link, state),
@@ -242,8 +300,11 @@ class Game {
       openLoad: () => this.saveLoad.open('load'),
       openLanSession: () => {
         this.pause.hide();
-        if (this.worker && this.state === 'playing' && !this.hostSessionClient && !this.guestSessionClient) this.lanGame?.openHost(this.hostResumeSessionId ?? undefined);
-        else this.lanGame?.openCurrent();
+        if (this.remoteGame?.isActive) this.remoteGame.openCurrent();
+        else if (this.worker && this.state === 'playing' && !this.guestSessionClient) {
+          if (this.lanGame?.isHost) this.lanGame.openCurrent();
+          else this.lanGame?.openHost(this.hostSessionClient?.sessionId ?? this.hostResumeSessionId ?? undefined);
+        } else this.lanGame?.openCurrent();
       },
       openSandbox: () => this.sandbox.toggle(true),
       openSettings: () => this.settingsPanel.open(),
@@ -253,10 +314,12 @@ class Game {
     this.menu = new MainMenu(this.ui, {
       newGame: (cfg) => this.newGame(cfg),
       hostGame: (cfg) => this.startHostGame(cfg),
+      hostRemoteGame: (cfg) => this.startRemoteHostGame(cfg),
       openLoad: () => this.saveLoad.open('load'),
       openSettings: () => this.settingsPanel.open(),
       openLanTest: () => this.lanTest?.open(),
       openLanGame: () => this.lanGame?.openGuest(),
+      openRemoteGame: () => this.remoteGame?.openGuest(),
       continueGame: () => void this.continueGame(),
       hasContinue: async () => (await this.saves.list()).length > 0,
     });
@@ -264,6 +327,19 @@ class Game {
     this.info = new InfoBoxPanel(this.ui, this.api);
     this.counters = new MapCounters(this.ui, this.api);
     this.counters.hidden = true;
+    this.mobileControls = new MobileControls(this.ui, {
+      openNotifications: () => this.hud.openDrawer('log'),
+      openDiplomacy: () => this.openModal('diplomacy'),
+      openCity: () => this.showCapitalProvince(),
+      openManagement: () => this.openModal('edicts'),
+      openTrade: () => this.hud.openDrawer('couriers'),
+      openAction: () => this.openMobileAction(),
+      toggleOrderMode: () => this.toggleMobileOrderMode(),
+      zoomIn: () => this.scene.controller.zoomBy(MOBILE_ZOOM_FACTOR),
+      zoomOut: () => this.scene.controller.zoomBy(1 / MOBILE_ZOOM_FACTOR),
+      showDetails: () => this.showMobileDetails(),
+      showMap: () => this.showMobileMap(),
+    });
     this.formation = new ArmyFormationModal(this.ui, this.api);
     this.council = new WarCouncilModal(this.ui, this.api);
     this.diplo = new DiplomacyGovernanceModal(this.ui, this.api);
@@ -285,6 +361,12 @@ class Game {
       console.error('[render]', e);
     };
     this.counters.onClickPick = (e) => this.handleClick(e);
+    this.counters.onMobileOrderTarget = (e) => {
+      if (!this.mobileOrderTargeting) return false;
+      this.handleOrder(e);
+      this.setMobileOrderTargeting(false);
+      return true;
+    };
     this.bindInput();
     this.applySettings(this.settings);
     document.title = t('app.title');
@@ -294,6 +376,8 @@ class Game {
         void this.saveNamed('Autosave', 'autosave-slot', true);
       }
     }, 150000);
+    const remoteInvite = consumeRemoteInviteFromLocation();
+    if (remoteInvite) this.remoteGame?.openGuest(remoteInvite);
     this.hostAutosaveTimer = window.setInterval(() => {
       if (this.state === 'playing' && !this.guestView && this.hostSessionClient && !this.cw.victory) {
         void this.persistHostAutosave();
@@ -323,6 +407,10 @@ class Game {
     this.lanTest = null;
     this.lanGame?.dispose();
     this.lanGame = null;
+    this.remoteGame?.dispose();
+    this.remoteGame = null;
+    this.mobileControls?.dispose();
+    this.detachLanSession();
     this.worker?.terminate();
     this.worker = null;
     if (this.scene) this.scene.dispose();
@@ -343,6 +431,8 @@ class Game {
     document.title = t('app.title');
     this.applyUiScale();
     this.scene.applySettings(s);
+    const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    this.scene.controller.edgePan = s.edgePan && !coarsePointer;
     this.sound.setVolumes({ master: s.master, ambient: s.ambient, sfx: s.sfx, mute: s.mute });
   }
 
@@ -425,9 +515,11 @@ class Game {
         this.scene.syncWorld(this.cw);
         if (m.packet.full) {
           this.beginPlay();
-          if (this.pendingHostSession) {
-            this.pendingHostSession = false;
-            this.lanGame?.openHost();
+          if (this.pendingHostTransport) {
+            const transport = this.pendingHostTransport;
+            this.pendingHostTransport = null;
+            if (transport === 'remote') this.remoteGame?.openHost(this.hostResumeSessionId ?? undefined);
+            else this.lanGame?.openHost(this.hostResumeSessionId ?? undefined);
           }
         } else this.hud.pushEvents(events);
         this.pruneSelection();
@@ -479,6 +571,8 @@ class Game {
     this.menu.hide();
     this.menu.setLoading(null);
     this.hud.show();
+    this.mobileControls.show();
+    this.mobileControls.setNotificationCount(this.hud.unreadNotificationCount());
     this.info.show();
     this.counters.hidden = false;
     this.pause.hide();
@@ -500,6 +594,8 @@ class Game {
     this.menu.hide();
     this.menu.setLoading(null);
     this.hud.show();
+    this.mobileControls.show();
+    this.mobileControls.setNotificationCount(this.hud.unreadNotificationCount());
     this.info.show();
     this.counters.hidden = false;
     this.scene.menuMode = false;
@@ -524,19 +620,27 @@ class Game {
   }
 
   private newGame(cfg: NewGameConfig): void {
-    this.startNewGame(cfg, false);
+    this.startNewGame(cfg, null);
   }
 
   private startHostGame(cfg: NewGameConfig): void {
-    this.startNewGame(cfg, true);
+    this.startNewGame(cfg, 'lan');
   }
 
-  private startNewGame(cfg: NewGameConfig, hostSession: boolean): void {
+  private startRemoteHostGame(cfg: NewGameConfig): void {
+    this.startNewGame(cfg, 'remote');
+  }
+
+  private startNewGame(cfg: NewGameConfig, hostTransport: 'lan' | 'remote' | null): void {
     this.guestView = false;
+    this.setMobileOrderTargeting(false);
+    this.mobileControls.hide();
     this.hostResumeSessionId = null;
+    this.remoteGame?.clearSession();
     this.lanGame?.clearSession();
+    this.detachLanSession();
     this.lanGame?.close();
-    this.pendingHostSession = hostSession;
+    this.pendingHostTransport = hostTransport;
     this.sound.init();
     this.state = 'loading';
     this.extras = null;
@@ -547,9 +651,11 @@ class Game {
   private loadSave(save: SaveGame): void {
     this.guestView = false;
     this.hostResumeSessionId = save.world.multiplayer?.sessionId ?? null;
+    this.remoteGame?.clearSession();
     this.lanGame?.clearSession();
+    this.detachLanSession();
     this.lanGame?.close();
-    this.pendingHostSession = false;
+    this.pendingHostTransport = null;
     this.sound.init();
     this.state = 'loading';
     this.extras = save.client;
@@ -570,9 +676,13 @@ class Game {
 
   private exitToMenu(): void {
     this.guestView = false;
-    this.pendingHostSession = false;
+    this.setMobileOrderTargeting(false);
+    this.mobileControls.hide();
+    this.pendingHostTransport = null;
     this.hostResumeSessionId = null;
+    this.remoteGame?.clearSession();
     this.lanGame?.clearSession();
+    this.detachLanSession();
     this.lanGame?.close();
     this.worker?.terminate();
     this.worker = null;
@@ -596,17 +706,18 @@ class Game {
   /* --------------------------------------------------------- LAN session */
   private attachLanSession(role: LanGameRole, link: LanGameSessionLink, identity: GuestResumeCredential | null): void {
     if (role === 'guest') this.detachLanSession();
+    if (role === 'guest' && identity) this.remoteGame?.setGuestIdentity(identity);
     const sessionId = link.currentSessionId;
     if (role === 'host') {
       this.hostResumeSessionId = sessionId;
       if (!this.worker || !this.cw.ready || !this.geo || this.state !== 'playing') {
-        this.lanGame?.setStatus('lanGame.status.hostUnavailable', 'error');
+        this.setMultiplayerStatus('lanGame.status.hostUnavailable', 'error');
         link.close();
         return;
       }
       if (this.hostSessionClient) {
         if (this.hostSessionClient.sessionId !== sessionId || !this.hostSessionClient.addPeerPort(link)) {
-          this.lanGame?.setStatus('lanGame.status.bridgeError', 'error');
+          this.setMultiplayerStatus('lanGame.status.bridgeError', 'error');
           link.close();
         }
         return;
@@ -623,20 +734,35 @@ class Game {
       return;
     }
     if (this.worker || this.state !== 'menu') {
-      this.lanGame?.setStatus('lanGame.status.guestUnavailable', 'error');
+      this.setMultiplayerStatus('lanGame.status.guestUnavailable', 'error');
       link.close();
       return;
     }
     if (!identity) {
-      this.lanGame?.setStatus('lanGame.status.guestIdentityError', 'error');
+      this.setMultiplayerStatus('lanGame.status.guestIdentityError', 'error');
       return;
     }
     this.guestSessionClient = new GuestGameSessionClient(link, this.cw, { sessionId, ...identity }, (event) => this.handleGuestSessionEvent(event));
   }
 
+  private setMultiplayerStatus(key: import('../shared/i18n').PlainKey, kind: 'info' | 'good' | 'error' = 'info'): void {
+    this.lanGame?.setStatus(key, kind);
+    this.remoteGame?.setStatus(key, kind);
+  }
+
+  private setMultiplayerStatusText(text: string, kind: 'info' | 'good' | 'error' = 'info'): void {
+    this.lanGame?.setStatusText(text, kind);
+    this.remoteGame?.setStatusText(text, kind);
+  }
+
+  private setMultiplayerLobby(state: SessionLobbyState): void {
+    this.lanGame?.setLobbyState(state);
+    this.remoteGame?.setLobbyState(state);
+  }
+
   private handleLanLinkState(role: LanGameRole, link: LanGameSessionLink, state: LanLinkState): void {
     if (state === 'connected') {
-      this.lanGame?.setStatus('lanGame.status.connected', 'good');
+      this.setMultiplayerStatus('lanGame.status.connected', 'good');
       if (role === 'guest') this.guestSessionClient?.start();
       return;
     }
@@ -648,7 +774,7 @@ class Game {
 
   private handleHostSessionEvent(event: HostGameSessionEvent): void {
     if (event.type === 'bridge-error') {
-      this.lanGame?.setStatus('lanGame.status.bridgeError', 'error');
+      this.setMultiplayerStatus('lanGame.status.bridgeError', 'error');
       return;
     }
     if (event.type === 'save-request') {
@@ -656,12 +782,12 @@ class Game {
       return;
     }
     const status = event.status;
-    if (status.state === 'ready') this.lanGame?.setStatus('lanGame.status.hostReady', 'good');
-    else if (status.state === 'lobby') this.lanGame?.setLobbyState(status.lobby);
-    else if (status.state === 'snapshot-sent') this.lanGame?.setStatus('lanGame.status.snapshotSent', 'info');
-    else if (status.state === 'guest-ready') this.lanGame?.setStatus('lanGame.status.guestReady', 'good');
-    else if (status.state === 'stopped') this.lanGame?.setStatus('lanGame.status.disconnected');
-    else if (status.state === 'rejected') this.lanGame?.setStatusText(t('lanGame.status.workerRejected', { reason: status.reason }), 'error');
+    if (status.state === 'ready') this.setMultiplayerStatus('lanGame.status.hostReady', 'good');
+    else if (status.state === 'lobby') this.setMultiplayerLobby(status.lobby);
+    else if (status.state === 'snapshot-sent') this.setMultiplayerStatus('lanGame.status.snapshotSent', 'info');
+    else if (status.state === 'guest-ready') this.setMultiplayerStatus('lanGame.status.guestReady', 'good');
+    else if (status.state === 'stopped') this.setMultiplayerStatus('lanGame.status.disconnected');
+    else if (status.state === 'rejected') this.setMultiplayerStatusText(t('lanGame.status.workerRejected', { reason: status.reason }), 'error');
   }
 
   private async fulfillGuestSaveRequest(peerId: string, requestId: number): Promise<void> {
@@ -674,17 +800,17 @@ class Game {
       const key = event.reason === 'session-full' ? 'lanGame.status.sessionFull'
         : event.reason === 'roster-locked' ? 'lanGame.status.rosterLocked'
           : event.reason === 'authentication-failed' ? 'lanGame.status.authenticationFailed' : 'lanGame.status.realmUnavailable';
-      this.lanGame?.setStatus(key, 'error');
+      this.setMultiplayerStatus(key, 'error');
     } else if (event.type === 'lobby') {
-      this.lanGame?.setLobbyState(event.state);
+      this.setMultiplayerLobby(event.state);
       const ownSeat = event.state.seats.find((seat) => seat.peerId === this.guestSessionClient?.peerId);
-      if (ownSeat?.reclaimPending) this.lanGame?.setStatus('lanGame.status.reclaimPending', 'info');
+      if (ownSeat?.reclaimPending) this.setMultiplayerStatus('lanGame.status.reclaimPending', 'info');
     } else if (event.type === 'welcome') {
-      this.lanGame?.setStatusText(t('lanGame.status.welcome', { realm: event.identity.realmId + 1 }), 'good');
+      this.setMultiplayerStatusText(t('lanGame.status.welcome', { realm: event.identity.realmId + 1 }), 'good');
     } else if (event.type === 'snapshot-progress') {
-      this.lanGame?.setStatusText(t('lanGame.status.snapshotProgress', { received: event.receivedChunks, total: event.totalChunks }));
+      this.setMultiplayerStatusText(t('lanGame.status.snapshotProgress', { received: event.receivedChunks, total: event.totalChunks }));
     } else if (event.type === 'ready') {
-      this.lanGame?.setStatusText(t('lanGame.status.snapshotReady', { realm: this.cw.playerRealm + 1, tick: event.tick }), 'good');
+      this.setMultiplayerStatusText(t('lanGame.status.snapshotReady', { realm: this.cw.playerRealm + 1, tick: event.tick }), 'good');
       this.notify();
     } else if (event.type === 'geometry-ready') {
       this.geo = fromPacket(event.packet);
@@ -693,7 +819,7 @@ class Game {
       this.scene.syncWorld(this.cw);
       this.beginGuestView();
       this.showMatchOutcomeIfNeeded();
-      this.lanGame?.setStatus('lanGame.status.geometryReady', 'good');
+      this.setMultiplayerStatus('lanGame.status.geometryReady', 'good');
     } else if (event.type === 'delta-applied') {
       this.scene.syncDynamicGeometry(event.packet.dynamicRoads, event.packet.dynamicBridges, event.packet.settlementChanges);
       this.scene.syncWorld(this.cw);
@@ -702,15 +828,15 @@ class Game {
       this.notify();
       this.showMatchOutcomeIfNeeded();
     } else if (event.type === 'command-ack') {
-      this.lanGame?.setStatus('lanGame.status.commandAccepted', 'good');
+      this.setMultiplayerStatus('lanGame.status.commandAccepted', 'good');
     } else if (event.type === 'command-rejected') {
-      this.lanGame?.setStatus('lanGame.status.commandRejected', 'error');
+      this.setMultiplayerStatus('lanGame.status.commandRejected', 'error');
     } else if (event.type === 'council') {
       this.council.show(event.session);
     } else if (event.type === 'save-result') {
-      this.lanGame?.setStatus(event.saved ? 'lanGame.status.saveCompleted' : 'lanGame.status.saveFailed', event.saved ? 'good' : 'error');
+      this.setMultiplayerStatus(event.saved ? 'lanGame.status.saveCompleted' : 'lanGame.status.saveFailed', event.saved ? 'good' : 'error');
     } else if (event.type === 'error') {
-      this.lanGame?.setStatusText(t('lanGame.status.guestError', { reason: event.error }), 'error');
+      this.setMultiplayerStatusText(t('lanGame.status.guestError', { reason: event.error }), 'error');
     }
   }
 
@@ -817,17 +943,116 @@ class Game {
   }
   private selectEntity(kind: 'siege' | 'battle' | 'courier', id: number): void {
     this.applySelection(resolveEntitySelection(kind, id));
+    if (kind === 'courier') {
+      const courier = this.cw.couriers.get(id);
+      if (courier) {
+        const live = courierFocusPoint(courier, this.scene.courierRenderPos(id));
+        this.scene.controller.moveTo(live.x, live.z, 170);
+      }
+    }
     this.sfx('click');
   }
   private clearSelection(): void {
     this.applySelection(NO_SELECTION);
   }
+
+  private setMobileOrderTargeting(active: boolean): void {
+    this.mobileOrderTargeting = active;
+    this.mobileControls?.setOrderMode(active);
+    this.host.classList.toggle('mobile-order-mode', active);
+  }
+
+  private toggleMobileOrderMode(): void {
+    if (this.mobileOrderTargeting) {
+      this.setMobileOrderTargeting(false);
+      return;
+    }
+    if (ownArmyIds(this.selectionWorld(), this.sel).length === 0) {
+      this.hud.toast(t('hud.selectArmyFirst'), 'warn');
+      return;
+    }
+    this.setMobileOrderTargeting(true);
+    this.hud.toast(t('mobile.moveHint'), 'info');
+  }
+
+  private focusCapital(): void {
+    const capital = this.cw.player ? this.geo?.provinces[this.cw.player.capital] : undefined;
+    if (capital) this.scene.controller.moveTo(capital.x, capital.z, 300);
+  }
+
+  private showCapitalProvince(): void {
+    const capital = this.cw.player ? this.geo?.provinces[this.cw.player.capital] : undefined;
+    if (!capital) return;
+    this.selectProvince(capital.id);
+    this.focusCapital();
+  }
+
+  private showMobileDetails(): void {
+    if (this.sel.kind === 'province') {
+      const province = this.geo?.provinces[this.sel.province];
+      if (province) {
+        this.scene.controller.moveTo(province.x, province.z, 145);
+        this.info.show();
+        return;
+      }
+    }
+    if (this.sel.kind === 'armies') {
+      const army = this.cw.armies.get(this.sel.armies[0] ?? -1);
+      if (army) {
+        this.scene.controller.moveTo(army.x, army.z, 145);
+        this.info.show();
+        return;
+      }
+    }
+    if (this.sel.kind === 'siege') {
+      const siege = this.cw.sieges.get(this.sel.id);
+      const province = siege ? this.geo?.provinces[siege.province] : undefined;
+      if (province) {
+        this.scene.controller.moveTo(province.x, province.z, 145);
+        this.info.show();
+        return;
+      }
+    }
+    if (this.sel.kind === 'battle') {
+      const battle = this.cw.battles.get(this.sel.id);
+      if (battle) {
+        this.scene.controller.moveTo(battle.x, battle.z, 145);
+        this.info.show();
+        return;
+      }
+    }
+    if (this.sel.kind === 'courier') {
+      const courier = this.cw.couriers.get(this.sel.id);
+      if (courier) {
+        const point = courierFocusPoint(courier, this.scene.courierRenderPos(this.sel.id));
+        this.scene.controller.moveTo(point.x, point.z, 145);
+        this.info.show();
+        return;
+      }
+    }
+    this.showCapitalProvince();
+  }
+
+  private showMobileMap(): void {
+    this.hud.showMinimap();
+    const capital = this.cw.player ? this.geo?.provinces[this.cw.player.capital] : undefined;
+    const target = capital ?? { x: WORLD_SIZE / 2, z: WORLD_SIZE / 2 };
+    this.scene.controller.moveTo(target.x, target.z, 900);
+  }
+
+  private openMobileAction(): void {
+    const own = ownArmyIds(this.selectionWorld(), this.sel);
+    if (own.length) this.openModal('formation', own[0]);
+    else this.toggleMobileOrderMode();
+  }
+
   private pruneSelection(): void {
     this.applySelection(pruneSelection(this.selectionWorld(), this.sel));
   }
 
   /* ------------------------------------------------------------ modals */
   private openModal(m: ModalName, arg?: number): void {
+    this.setMobileOrderTargeting(false);
     switch (m) {
       case 'formation': this.formation.open(arg ?? this.sel.armies[0] ?? -1); break;
       case 'diplomacy': this.diplo.open('diplomacy'); break;
@@ -852,6 +1077,7 @@ class Game {
 
   private openPause(): void {
     if (this.guestView) return;
+    this.setMobileOrderTargeting(false);
     this.wasPaused = this.cw.paused;
     if (!this.cw.paused) this.send({ type: 'setPaused', paused: true });
     this.pause.show();
@@ -878,7 +1104,7 @@ class Game {
       if (this.state === 'playing' && !(e.target as HTMLElement).closest('.panel, .modal, .disambig')) this.handleOrder(e);
     });
     on<PointerEvent>(canvas, 'pointermove', (e) => {
-      if (this.state !== 'playing') return;
+      if (this.state !== 'playing' || e.pointerType === 'touch') return;
       const now = performance.now();
       if (now - this.lastHover < 90) return;
       this.lastHover = now;
@@ -887,7 +1113,6 @@ class Game {
       this.scene.controller.blocked = false;
     });
     on<KeyboardEvent>(window, 'keydown', (e) => this.onKey(e));
-    this.scene.controller.edgePan = this.settings.edgePan;
     const blockEdge = (e: Event): void => {
       this.scene.controller.blocked = !!(e.target as HTMLElement).closest?.('.panel, .modal, .counter, .stack, .badge, .plate, .pin');
     };
@@ -955,6 +1180,11 @@ class Game {
   private handleClick(e: PointerEvent): void {
     if (this.state !== 'playing') return;
     this.disambig.classList.add('hidden');
+    if (this.mobileOrderTargeting) {
+      this.handleOrder(e);
+      this.setMobileOrderTargeting(false);
+      return;
+    }
     const hits = this.scene.pick(e.clientX, e.clientY);
     const now = performance.now();
     const same = Math.hypot(e.clientX - this.lastClick.x, e.clientY - this.lastClick.y) < 6 && now - this.lastClick.t < 1400;
@@ -1059,6 +1289,7 @@ class Game {
     if (this.acc > 0.25) {
       this.acc = 0;
       this.hud.update();
+      this.mobileControls.setNotificationCount(this.hud.unreadNotificationCount());
       this.sandbox.sync();
     }
   }

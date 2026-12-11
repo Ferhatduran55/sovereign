@@ -4,11 +4,14 @@ import { armyTotal, dominantUnit } from '../engine/combat/ArmyTemplate';
 import { getTerrainHeight } from '../engine/map/TerrainHeightfield';
 import { fmtNum } from '../shared/util/math';
 import type { Army } from '../shared/types/entities';
-import { t } from '../shared/i18n';
+import { t, tt } from '../shared/i18n';
 import { bar, div, el, hex, span } from './dom';
 import { labelled, glyph, glyphButton } from './design/chrome';
 import type { GameApi } from './GameApi';
-import { PAYLOAD_ICON, STANCE_ICON, TITLE_ICON, UNIT_ICON, armyName, riskColor } from './format';
+import { icon } from './design/icons';
+import type { IconName } from './design/icons';
+import { ARMY_STANCE_MARK, ARMY_UNIT_MARK, COMMANDER_TITLE_MARK, playerArmyIdsInStack } from './armyMarkers';
+import { PAYLOAD_ICON, armyName, riskColor } from './format';
 
 interface Pos {
   a: Army;
@@ -21,9 +24,11 @@ export class MapCounters {
   private pool = new Map<string, HTMLElement>();
   private used = new Set<string>();
   private marquee = div('marquee hidden');
-  private drag: { x: number; y: number; active: boolean; shift: boolean } | null = null;
+  private drag: { x: number; y: number; active: boolean; shift: boolean; pointerId: number; pointerType: string } | null = null;
+  private touchPointers = new Set<number>();
   private lockedStacks = new Set<number>();
   onClickPick: ((e: PointerEvent) => void) | null = null;
+  onMobileOrderTarget: ((e: PointerEvent) => boolean) | null = null;
   hidden = false;
 
   constructor(parent: HTMLElement, private api: GameApi) {
@@ -31,29 +36,59 @@ export class MapCounters {
     this.root.append(this.marquee);
     parent.append(this.root);
     const canvas = api.scene.renderer.domElement;
+    let suppressedClickTarget: Element | null = null;
+    const counterTarget = (target: EventTarget | null): Element | null => target instanceof Element ? target.closest('.counter, .stack, .badge, .plate') : null;
+    this.root.addEventListener('pointerup', (e) => {
+      const target = counterTarget(e.target);
+      if (!target || !this.onMobileOrderTarget?.(e as PointerEvent)) return;
+      suppressedClickTarget = target;
+      e.preventDefault();
+      window.setTimeout(() => {
+        if (suppressedClickTarget === target) suppressedClickTarget = null;
+      }, 0);
+    });
+    this.root.addEventListener('click', (e) => {
+      if (suppressedClickTarget !== counterTarget(e.target)) return;
+      suppressedClickTarget = null;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      this.drag = { x: e.clientX, y: e.clientY, active: false, shift: e.shiftKey };
+      if (e.pointerType === 'touch') {
+        this.touchPointers.add(e.pointerId);
+        if (this.touchPointers.size > 1) {
+          this.drag = null;
+          this.marquee.classList.add('hidden');
+          return;
+        }
+      }
+      this.drag = { x: e.clientX, y: e.clientY, active: false, shift: e.shiftKey, pointerId: e.pointerId, pointerType: e.pointerType };
     });
     window.addEventListener('pointermove', (e) => {
-      if (!this.drag) return;
-      const dx = e.clientX - this.drag.x;
-      const dy = e.clientY - this.drag.y;
-      if (!this.drag.active && Math.hypot(dx, dy) > 7) this.drag.active = true;
-      if (this.drag.active) {
-        const r = this.root.getBoundingClientRect();
-        this.marquee.classList.remove('hidden');
-        this.marquee.style.left = `${Math.min(this.drag.x, e.clientX) - r.left}px`;
-        this.marquee.style.top = `${Math.min(this.drag.y, e.clientY) - r.top}px`;
-        this.marquee.style.width = `${Math.abs(dx)}px`;
-        this.marquee.style.height = `${Math.abs(dy)}px`;
-      }
+      const d = this.drag;
+      if (!d || e.pointerId !== d.pointerId) return;
+      const dx = e.clientX - d.x;
+      const dy = e.clientY - d.y;
+      if (!d.active && Math.hypot(dx, dy) > 7) d.active = true;
+      if (!d.active) return;
+      const r = this.root.getBoundingClientRect();
+      this.marquee.classList.remove('hidden');
+      this.marquee.style.left = `${Math.min(d.x, e.clientX) - r.left}px`;
+      this.marquee.style.top = `${Math.min(d.y, e.clientY) - r.top}px`;
+      this.marquee.style.width = `${Math.abs(dx)}px`;
+      this.marquee.style.height = `${Math.abs(dy)}px`;
     });
     window.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch') this.touchPointers.delete(e.pointerId);
       const d = this.drag;
+      if (!d || e.pointerId !== d.pointerId) {
+        if (this.touchPointers.size === 0) this.marquee.classList.add('hidden');
+        return;
+      }
       this.drag = null;
       this.marquee.classList.add('hidden');
-      if (!d || e.button !== 0) return;
+      if (d.pointerType !== 'touch' && e.button !== 0) return;
       if (!d.active) {
         if (e.target === canvas) this.onClickPick?.(e);
         return;
@@ -67,6 +102,11 @@ export class MapCounters {
       for (const p of this.screenArmies()) if (p.a.owner === this.api.cw.playerRealm && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) ids.push(p.a.id);
       if (ids.length) this.api.selectArmies(ids, d.shift);
       else if (!d.shift) this.api.clearSelection();
+    });
+    window.addEventListener('pointercancel', (e) => {
+      this.touchPointers.delete(e.pointerId);
+      if (this.drag?.pointerId === e.pointerId) this.drag = null;
+      this.marquee.classList.add('hidden');
     });
   }
 
@@ -90,28 +130,35 @@ export class MapCounters {
       this.root.append(e);
     }
     this.used.add(key);
-    e.style.display = '';
+    if (e.style.display !== '') e.style.display = '';
     return e;
   }
 
   private place(e: HTMLElement, x: number, y: number): void {
-    e.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    if (e.style.transform !== transform) e.style.transform = transform;
   }
 
   private armyPlate(a: Army, compact: boolean): HTMLElement {
     const cw = this.api.cw;
     const realm = a.owner >= 0 ? cw.realms.get(a.owner) : undefined;
     const color = a.isRebel || !realm ? 0x444444 : realm.color;
-    const sig = `${a.id}|${armyTotal(a)}|${Math.round(a.organization * 20)}|${Math.round(a.morale * 20)}|${a.stance}|${this.api.sel.armies.includes(a.id)}|${a.locked}|${compact}|${a.name}|${realm?.banner?.pattern ?? ''}|${realm?.banner?.emblem ?? 0}`;
+    const unitType = dominantUnit(a);
+    const sig = `${a.id}|${armyTotal(a)}|${Math.round(a.organization * 20)}|${Math.round(a.morale * 20)}|${a.stance}|${unitType}|${this.api.sel.armies.includes(a.id)}|${a.locked}|${compact}|${a.name}|${realm?.banner?.pattern ?? ''}|${realm?.banner?.emblem ?? 0}`;
     const key = `army${a.id}`;
     const e = this.slot(key, () => {
       const d = div('counter');
+      let touchTap = false;
+      d.addEventListener('pointerdown', (ev) => { touchTap = ev.pointerType === 'touch'; });
+      d.addEventListener('pointercancel', () => { touchTap = false; });
       d.addEventListener('click', (ev) => {
         ev.stopPropagation();
         const id = Number(d.dataset.id);
         const ar = this.api.cw.armies.get(id);
         if (!ar) return;
-        if (ar.owner === this.api.cw.playerRealm || ev.shiftKey) this.api.selectArmies([id], ev.shiftKey);
+        const additiveTouch = touchTap && ar.owner === this.api.cw.playerRealm && this.api.sel.kind === 'armies';
+        touchTap = false;
+        if (ar.owner === this.api.cw.playerRealm || ev.shiftKey) this.api.selectArmies([id], ev.shiftKey || additiveTouch);
         else this.api.selectArmies([id]);
       });
       d.addEventListener('dblclick', (ev) => {
@@ -129,7 +176,7 @@ export class MapCounters {
       });
       return d;
     });
-    e.dataset.id = String(a.id);
+    if (e.dataset.id !== String(a.id)) e.dataset.id = String(a.id);
     if (e.dataset.sig !== sig) {
       e.dataset.sig = sig;
       e.className = `counter ${compact ? 'compact' : ''} ${this.api.sel.armies.includes(a.id) ? 'sel' : ''} ${a.owner === cw.playerRealm ? 'mine' : this.api.scene.isFriendlyRealm(a.owner) ? 'ally' : 'foe'} ${a.stance === 'rout' ? 'rout' : ''}`;
@@ -137,10 +184,20 @@ export class MapCounters {
       const crest = el('img', 'crest');
       crest.draggable = false;
       crest.src = crestDataUrl(a.isRebel || !realm ? color : realm.banner ?? color, a.isRebel ? 3 : realm?.emblem ?? 0, 40);
+      const unitMark = icon(ARMY_UNIT_MARK[unitType], { size: compact ? 13 : 14, label: tt(`unit.${unitType}`) });
+      unitMark.classList.add('unit-mark');
+      const marks = div('cicons', unitMark);
+      if (!compact) {
+        marks.append(
+          icon(COMMANDER_TITLE_MARK[a.commander.title] ?? 'army', { size: 10, label: a.commander.title }),
+          icon(ARMY_STANCE_MARK[a.stance], { size: 10, label: a.stance }),
+        );
+        if (a.locked) marks.append(glyph('lock', 10));
+      }
       e.replaceChildren(
         crest,
         div('cbody', div('cmen', fmtNum(armyTotal(a))), compact ? null : div('cname', armyName(a)), div('cbars', bar(a.organization, 'org'), bar(a.morale, 'mor'))),
-        div('cicons', span('', TITLE_ICON[a.commander.title] ?? ''), span('', UNIT_ICON[dominantUnit(a)]), span('', STANCE_ICON[a.stance]), a.locked ? glyph('lock', 11) : null),
+        marks,
       );
     }
     return e;
@@ -148,10 +205,10 @@ export class MapCounters {
 
   update(): void {
     if (this.hidden) {
-      this.root.style.display = 'none';
+      if (this.root.style.display !== 'none') this.root.style.display = 'none';
       return;
     }
-    this.root.style.display = '';
+    if (this.root.style.display !== '') this.root.style.display = '';
     const cw = this.api.cw;
     const sc = this.api.scene;
     const dist = sc.controller.dist;
@@ -176,7 +233,7 @@ export class MapCounters {
         if (c.length === 1) {
           const e = this.armyPlate(c[0]!.a, compact);
           this.place(e, c[0]!.x, c[0]!.y);
-          e.style.zIndex = '2';
+          if (e.style.zIndex !== '2') e.style.zIndex = '2';
           continue;
         }
         let cx = 0;
@@ -189,32 +246,36 @@ export class MapCounters {
         cx /= c.length;
         cy /= c.length;
         const key = `stack${si++}`;
-        const stackId = c.reduce((m, p) => Math.min(m, p.a.id), 1e9);
-        const allLocked = c.every((p) => p.a.locked) || this.lockedStacks.has(stackId);
-        const sig = `${c.map((p) => p.a.id).join(',')}|${allLocked}`;
-        const head = this.slot(key, () => div('stack'));
-        if (head.dataset.sig !== sig) {
-          head.dataset.sig = sig;
-          head.replaceChildren(
-            div('stack-head', labelled('merge', `${c.length}`),
-              glyphButton(allLocked ? 'unlock' : 'lock', t('counters.lock'), () => {
-                const ids = c.map((p) => p.a.id);
-                if (allLocked) this.lockedStacks.delete(stackId);
-                else this.lockedStacks.add(stackId);
-                this.api.send({ type: 'lock', ids, locked: !allLocked });
-              }, 'lockbtn'),
-              glyphButton('select', t('counters.selectAll'), () => this.api.selectArmies(c.filter((p) => p.a.owner === cw.playerRealm).map((p) => p.a.id)), 'lockbtn'),
-            ),
-          );
+        const friendlyIds = playerArmyIdsInStack(c.map((p) => p.a), cw.playerRealm);
+        // Rival-only stacks are map information, not command targets: never show lock/select controls
+        // above them. Mixed stacks expose actions only for the player's own armies.
+        if (friendlyIds.length > 0) {
+          const stackId = friendlyIds.reduce((m, id) => Math.min(m, id), 1e9);
+          const allLocked = friendlyIds.every((id) => cw.armies.get(id)?.locked) || this.lockedStacks.has(stackId);
+          const sig = `${c.map((p) => p.a.id).join(',')}|${friendlyIds.join(',')}|${allLocked}`;
+          const head = this.slot(key, () => div('stack'));
+          if (head.dataset.sig !== sig) {
+            head.dataset.sig = sig;
+            head.replaceChildren(
+              div('stack-head', labelled('merge', `${c.length}`),
+                glyphButton(allLocked ? 'unlock' : 'lock', t('counters.lock'), () => {
+                  if (allLocked) this.lockedStacks.delete(stackId);
+                  else this.lockedStacks.add(stackId);
+                  this.api.send({ type: 'lock', ids: friendlyIds, locked: !allLocked });
+                }, 'lockbtn'),
+                glyphButton('select', t('counters.selectAll'), () => this.api.selectArmies(friendlyIds), 'lockbtn'),
+              ),
+            );
+          }
+          this.place(head, cx, cy - (c.length - 1) * 16);
+          if (head.style.zIndex !== '3') head.style.zIndex = '3';
         }
-        this.place(head, cx, cy - (c.length - 1) * 16);
-        head.style.zIndex = '3';
         // docked list: rendered as children plates positioned below the head
         let row = 0;
         for (const p of c) {
           const e = this.armyPlate(p.a, true);
           this.place(e, cx, cy - (c.length - 1) * 16 + 24 + row * 34 + 34);
-          e.style.zIndex = '3';
+          if (e.style.zIndex !== '3') e.style.zIndex = '3';
           row++;
         }
       }
@@ -235,9 +296,13 @@ export class MapCounters {
           });
           return d;
         });
-        e.dataset.id = String(c.id);
-        e.replaceChildren(glyph(c.type === 'caravan' ? 'caravan' : PAYLOAD_ICON[c.payload], 12), span('eta', `${c.eta.toFixed(0)}d`), span('riskdot'));
-        (e.querySelector('.riskdot') as HTMLElement).style.background = riskColor(c.risk);
+        if (e.dataset.id !== String(c.id)) e.dataset.id = String(c.id);
+        const sig = `${c.type}|${c.payload}|${Math.round(c.eta)}|${Math.round(c.risk * 100)}`;
+        if (e.dataset.sig !== sig) {
+          e.dataset.sig = sig;
+          e.replaceChildren(glyph(c.type === 'caravan' ? 'caravan' : PAYLOAD_ICON[c.payload], 12), span('eta', `${c.eta.toFixed(0)}d`), span('riskdot'));
+          (e.querySelector('.riskdot') as HTMLElement).style.background = riskColor(c.risk);
+        }
         this.place(e, s.x, s.y);
       }
     }
@@ -252,10 +317,14 @@ export class MapCounters {
         });
         return d;
       });
-      e.dataset.id = String(b.id);
+      if (e.dataset.id !== String(b.id)) e.dataset.id = String(b.id);
       const tot = Math.max(1, b.attacker.strength + b.defender.strength);
       const a = b.attacker.strength / tot;
-      e.replaceChildren(glyph('sword', 12), div('b3', Object.assign(div('seg atk'), { style: `width:${Math.round(a * 100)}%` }), Object.assign(div('seg mom'), { style: `width:6%;left:${Math.round(((b.momentum + 1) / 2) * 90)}%` }), Object.assign(div('seg def'), { style: `width:${Math.round((1 - a) * 100)}%` })));
+      const sig = `${Math.round(a * 100)}|${Math.round(((b.momentum + 1) / 2) * 90)}`;
+      if (e.dataset.sig !== sig) {
+        e.dataset.sig = sig;
+        e.replaceChildren(glyph('sword', 12), div('b3', Object.assign(div('seg atk'), { style: `width:${Math.round(a * 100)}%` }), Object.assign(div('seg mom'), { style: `width:6%;left:${Math.round(((b.momentum + 1) / 2) * 90)}%` }), Object.assign(div('seg def'), { style: `width:${Math.round((1 - a) * 100)}%` })));
+      }
       this.place(e, s.x, s.y);
     }
     for (const sg of cw.sieges.values()) {
@@ -270,8 +339,12 @@ export class MapCounters {
         });
         return d;
       });
-      e.dataset.id = String(sg.id);
-      e.replaceChildren(glyph('siege', 12), bar(sg.progress / 100, 'siege'), span('pc', `${Math.round(sg.progress)}%`));
+      if (e.dataset.id !== String(sg.id)) e.dataset.id = String(sg.id);
+      const sig = String(Math.round(sg.progress));
+      if (e.dataset.sig !== sig) {
+        e.dataset.sig = sig;
+        e.replaceChildren(glyph('siege', 12), bar(sg.progress / 100, 'siege'), span('pc', `${sig}%`));
+      }
       this.place(e, s.x, s.y);
     }
     if (dist < 700) {
@@ -292,14 +365,15 @@ export class MapCounters {
           });
           return d;
         });
-        e.dataset.id = String(g.id);
-        const sig = `${g.name}|${p.owner}|${p.controller}|${p.siegeId}|${realm?.banner?.pattern ?? ''}|${realm?.banner?.emblem ?? 0}`;
+        if (e.dataset.id !== String(g.id)) e.dataset.id = String(g.id);
+        const sig = `${g.name}|${g.settlement}|${p.owner}|${p.controller}|${p.siegeId}|${realm?.banner?.pattern ?? ''}|${realm?.banner?.emblem ?? 0}`;
         if (e.dataset.sig !== sig) {
           e.dataset.sig = sig;
           const img = el('img', 'crest');
           img.draggable = false;
           img.src = crestDataUrl(realm?.banner ?? realm?.color ?? 0x777777, realm?.emblem ?? 0, 32);
-          e.replaceChildren(img, span('pname', g.name));
+          const settlementMark: IconName = g.settlement === 'city' ? 'city' : g.settlement === 'castle' ? 'fort' : 'farm';
+          e.replaceChildren(img, icon(settlementMark, { size: 13, label: tt(`settlement.${g.settlement}`) }), span('pname', g.name));
           e.classList.toggle('city', g.settlement === 'city');
         }
         this.place(e, s.x, s.y);
@@ -309,6 +383,8 @@ export class MapCounters {
   }
 
   private finish(): void {
-    for (const [k, e] of this.pool) if (!this.used.has(k)) e.style.display = 'none';
+    for (const [k, e] of this.pool) {
+      if (!this.used.has(k) && e.style.display !== 'none') e.style.display = 'none';
+    }
   }
 }

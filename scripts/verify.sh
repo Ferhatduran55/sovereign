@@ -48,7 +48,17 @@ run "build (vite single-file)" build
 # 3. layer boundaries --------------------------------------------------------
 run "architecture boundaries" bash scripts/architecture-check.sh
 run "UI DOM and icon probe" run_ts scripts/uidomprobe.ts
+run "UI panel placement probe" run_ts scripts/uipositionprobe.ts
+run "Mobile interaction probe" run_ts scripts/mobileprobe.ts
+run "Chronicle event-filter probe" run_ts scripts/chronicleprobe.ts
+run "map realm label probe" run_ts scripts/maplabelprobe.ts
 run "multiplayer protocol probe" run_ts scripts/multiplayerprobe.ts
+run "Firebase config/ICE probe" run_ts scripts/firebaseprobe.ts
+run "Firebase remote room/signaling probe" run_ts scripts/firebaseRemoteSessionProbe.ts
+run "Firebase remote join panel probe" run_ts scripts/firebaseRemotePanelProbe.ts
+run "Firebase Functions build" npm --prefix functions run build
+run "Firebase Emulator probe typecheck" npm run firebase-emulator-probe-typecheck
+run "Firebase Functions lifecycle probe" run_ts scripts/firebasefunctionprobe.ts
 
 # 4. application boot ---------------------------------------------------------
 # Covers the path the gate never touched: constructing the renderer and mounting the shell in a DOM,

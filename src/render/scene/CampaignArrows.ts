@@ -21,9 +21,39 @@ export interface RingEntry {
   progress: number;
 }
 
+interface PooledRing {
+  key: string;
+  signature: string;
+  line: THREE.LineLoop;
+  arc: THREE.Line;
+  mat: THREE.LineBasicMaterial;
+  arcMat: THREE.LineBasicMaterial;
+}
+
 const MAX_PTS = 96;
+const ROUTE_SNAP = 4;
+const RING_SNAP = 2;
+
+/** Stable route fingerprint; sub-grid movement jitter is ignored until it becomes visibly meaningful. */
+function routeSignature(points: readonly Vec2[], width: number, camDist: number): string {
+  let hash = 2166136261;
+  const mix = (value: number): void => {
+    hash ^= value | 0;
+    hash = Math.imul(hash, 16777619);
+  };
+  mix(points.length);
+  for (const p of points) {
+    mix(Math.round(p.x / ROUTE_SNAP));
+    mix(Math.round(p.z / ROUTE_SNAP));
+  }
+  mix(Math.round(width * 4));
+  mix(Math.round(clamp(camDist * 0.011 + 1.1, 1.4, 8) * width * 2));
+  return `${points.length}:${hash >>> 0}`;
+}
 
 class Arrow {
+  key = '';
+  signature = '';
   readonly mesh: THREE.Mesh;
   readonly geo: THREE.BufferGeometry;
   readonly mat: THREE.ShaderMaterial;
@@ -69,52 +99,73 @@ class Arrow {
 export class CampaignArrows {
   readonly group = new THREE.Group();
   private pool: Arrow[] = [];
-  private used = 0;
-  private ringPool: { line: THREE.LineLoop; arc: THREE.Line; mat: THREE.LineBasicMaterial; arcMat: THREE.LineBasicMaterial }[] = [];
-  private ringsUsed = 0;
+  private keyed = new Map<string, Arrow>();
+  private active = new Set<string>();
+  private ringPool: PooledRing[] = [];
+  private ringByKey = new Map<string, PooledRing>();
+  private activeRings = new Set<string>();
 
-  private getArrow(): Arrow {
-    if (this.used >= this.pool.length) {
-      const a = new Arrow();
-      this.pool.push(a);
-      this.group.add(a.mesh);
+  private getArrow(key: string): Arrow {
+    let a = this.keyed.get(key);
+    if (!a) {
+      a = this.pool.find((candidate) => candidate.key === '');
+      if (!a) {
+        a = new Arrow();
+        this.pool.push(a);
+        this.group.add(a.mesh);
+      }
+      a.key = key;
+      this.keyed.set(key, a);
     }
-    const a = this.pool[this.used++]!;
     a.mesh.visible = true;
+    this.active.add(key);
     return a;
   }
 
-  private getRing(): { line: THREE.LineLoop; arc: THREE.Line; mat: THREE.LineBasicMaterial; arcMat: THREE.LineBasicMaterial } {
-    if (this.ringsUsed >= this.ringPool.length) {
-      const N = 48;
-      const mk = (closed: boolean): { obj: THREE.LineLoop | THREE.Line; mat: THREE.LineBasicMaterial } => {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((N + 1) * 3), 3));
-        const mat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false });
-        const obj = closed ? new THREE.LineLoop(g, mat) : new THREE.Line(g, mat);
-        obj.frustumCulled = false;
-        obj.renderOrder = 5;
-        return { obj, mat };
-      };
-      const a = mk(true);
-      const b = mk(false);
-      this.group.add(a.obj, b.obj);
-      this.ringPool.push({ line: a.obj as THREE.LineLoop, arc: b.obj as THREE.Line, mat: a.mat, arcMat: b.mat });
+  private getRing(key: string): PooledRing {
+    let ring = this.ringByKey.get(key);
+    if (!ring) {
+      ring = this.ringPool.find((candidate) => candidate.key === '');
+      if (!ring) {
+        const N = 48;
+        const mk = (closed: boolean): { obj: THREE.LineLoop | THREE.Line; mat: THREE.LineBasicMaterial } => {
+          const geometry = new THREE.BufferGeometry();
+          geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array((N + 1) * 3), 3));
+          const material = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false });
+          const obj = closed ? new THREE.LineLoop(geometry, material) : new THREE.Line(geometry, material);
+          obj.frustumCulled = false;
+          obj.renderOrder = 5;
+          return { obj, mat: material };
+        };
+        const outer = mk(true);
+        const arc = mk(false);
+        this.group.add(outer.obj, arc.obj);
+        ring = { key: '', signature: '', line: outer.obj as THREE.LineLoop, arc: arc.obj as THREE.Line, mat: outer.mat, arcMat: arc.mat };
+        this.ringPool.push(ring);
+      }
+      ring.key = key;
+      this.ringByKey.set(key, ring);
     }
-    const r = this.ringPool[this.ringsUsed++]!;
-    r.line.visible = true;
-    r.arc.visible = true;
-    return r;
+    ring.line.visible = true;
+    ring.arc.visible = true;
+    this.activeRings.add(key);
+    return ring;
   }
 
   begin(): void {
-    this.used = 0;
-    this.ringsUsed = 0;
+    this.active.clear();
+    this.activeRings.clear();
   }
 
   addArrow(e: ArrowEntry, time: number, camDist: number): void {
     if (e.points.length < 2) return;
-    const a = this.getArrow();
+    const a = this.getArrow(e.key);
+    const signature = routeSignature(e.points, e.width, camDist);
+    if (a.signature === signature) {
+      this.applyArrowStyle(a, e, time, camDist);
+      return;
+    }
+    a.signature = signature;
     // resample to <= MAX_PTS
     let total = 0;
     for (let i = 0; i + 1 < e.points.length; i++) total += Math.hypot(e.points[i + 1]!.x - e.points[i]!.x, e.points[i + 1]!.z - e.points[i]!.z);
@@ -161,34 +212,48 @@ export class CampaignArrows {
     pos.needsUpdate = true;
     uv.needsUpdate = true;
     a.geo.setDrawRange(0, (n - 1) * 6);
+    this.applyArrowStyle(a, e, time, camDist);
+  }
+
+  private applyArrowStyle(a: Arrow, e: ArrowEntry, time: number, camDist: number): void {
     const u = a.mat.uniforms;
     (u.uColor!.value as THREE.Color).setHex(e.color);
     u.uTime!.value = time;
     u.uBright!.value = e.selected ? 1 : 0.35;
     u.uDash!.value = e.dashed ? 1 : 0;
+    const base = clamp(camDist * 0.011 + 1.1, 1.4, 8) * e.width;
     u.uPeriod!.value = Math.max(4, base * 2.4);
   }
 
   addRing(e: RingEntry, time: number): void {
-    const r = this.getRing();
+    const r = this.getRing(e.key);
+    const progress = Math.round(clamp(e.progress, 0, 100));
+    const signature = `${Math.round(e.x / RING_SNAP)}|${Math.round(e.z / RING_SNAP)}|${Math.round(e.radius * 2)}|${e.color}|${progress}`;
+    // The pulse is a material-only animation. Terrain-draped vertices are rewritten only when the
+    // ring moves visibly or its siege progress changes, not once per rendered frame.
+    const pulse = 0.82 + Math.sin(time * 3) * 0.08;
+    r.mat.opacity = pulse;
+    r.arcMat.opacity = pulse;
+    if (r.signature === signature) return;
+    r.signature = signature;
+
     const N = 48;
-    const pulse = 1 + Math.sin(time * 3) * 0.03;
     const p1 = r.line.geometry.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < N; i++) {
-      const a = (i / N) * Math.PI * 2;
-      const x = e.x + Math.cos(a) * e.radius * pulse;
-      const z = e.z + Math.sin(a) * e.radius * pulse;
+      const angle = (i / N) * Math.PI * 2;
+      const x = e.x + Math.cos(angle) * e.radius;
+      const z = e.z + Math.sin(angle) * e.radius;
       p1.setXYZ(i, x, getTerrainHeight(x, z) + 1.2, z);
     }
     p1.needsUpdate = true;
     r.line.geometry.setDrawRange(0, N);
     r.mat.color.setHex(e.color);
-    const arcN = Math.max(2, Math.round((clamp(e.progress, 0, 100) / 100) * N));
+    const arcN = Math.max(2, Math.round((progress / 100) * N));
     const p2 = r.arc.geometry.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < arcN; i++) {
-      const a = -Math.PI / 2 + (i / N) * Math.PI * 2;
-      const x = e.x + Math.cos(a) * e.radius * 0.8;
-      const z = e.z + Math.sin(a) * e.radius * 0.8;
+      const angle = -Math.PI / 2 + (i / N) * Math.PI * 2;
+      const x = e.x + Math.cos(angle) * e.radius * 0.8;
+      const z = e.z + Math.sin(angle) * e.radius * 0.8;
       p2.setXYZ(i, x, getTerrainHeight(x, z) + 1.3, z);
     }
     p2.needsUpdate = true;
@@ -197,10 +262,20 @@ export class CampaignArrows {
   }
 
   end(): void {
-    for (let i = this.used; i < this.pool.length; i++) this.pool[i]!.mesh.visible = false;
-    for (let i = this.ringsUsed; i < this.ringPool.length; i++) {
-      this.ringPool[i]!.line.visible = false;
-      this.ringPool[i]!.arc.visible = false;
+    for (const [key, arrow] of this.keyed) {
+      if (this.active.has(key)) continue;
+      arrow.mesh.visible = false;
+      arrow.key = '';
+      arrow.signature = '';
+      this.keyed.delete(key);
+    }
+    for (const ring of this.ringPool) {
+      if (this.activeRings.has(ring.key)) continue;
+      ring.line.visible = false;
+      ring.arc.visible = false;
+      ring.signature = '';
+      this.ringByKey.delete(ring.key);
+      ring.key = '';
     }
   }
 }

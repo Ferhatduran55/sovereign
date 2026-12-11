@@ -7,7 +7,7 @@
  *
  * Run: npx tsx scripts/selectionprobe.ts
  */
-import { NO_SELECTION, ownArmyIds, pruneSelection, resolveArmySelection, resolveEntitySelection, resolveProvinceSelection } from '../src/app/input/selection';
+import { courierFocusPoint, NO_SELECTION, ownArmyIds, pruneSelection, resolveArmySelection, resolveEntitySelection, resolveProvinceSelection } from '../src/app/input/selection';
 import type { SelectionWorld } from '../src/app/input/selection';
 
 const ME = 0;
@@ -57,6 +57,10 @@ check('destroyed army is pruned', eq(pruneSelection(world([{ id: 1, owner: ME }]
 check('all armies destroyed clears', eq(pruneSelection(world([]), sel1), NO_SELECTION));
 check('destroyed battle clears', eq(pruneSelection(w, { kind: 'battle', armies: [], province: -1, id: 9 }), NO_SELECTION));
 check('living courier is kept', eq(pruneSelection(world([], { couriers: [9] }), { kind: 'courier', armies: [], province: -1, id: 9 }).kind, 'courier'));
+check('courier focus prefers its interpolated live map position over its origin',
+  eq(courierFocusPoint({ x: 10, z: 20 }, { x: 75, z: 95 }), { x: 75, z: 95 }));
+check('courier focus falls back to its current simulation position only when no render point exists',
+  eq(courierFocusPoint({ x: 30, z: 40 }, null), { x: 30, z: 40 }));
 check('province selection is never pruned', eq(pruneSelection(w, { kind: 'province', armies: [], province: 3, id: -1 }).province, 3));
 
 // --- order targets --------------------------------------------------------------------------

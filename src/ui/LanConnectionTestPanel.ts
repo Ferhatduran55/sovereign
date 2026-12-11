@@ -17,6 +17,7 @@ const STATE_TEXT: Record<LanLinkState, PlainKey> = {
 const ERROR_TEXT: Record<LanLinkErrorCode, PlainKey> = {
   'insecure-origin': 'lanTest.error.secureOrigin',
   'unsupported-browser': 'lanTest.error.unsupported',
+  'invalid-ice-config': 'lanTest.error.invalidIceConfig',
   'invalid-offer': 'lanTest.error.invalidOffer',
   'invalid-answer': 'lanTest.error.invalidAnswer',
   'wrong-session': 'lanTest.error.wrongSession',

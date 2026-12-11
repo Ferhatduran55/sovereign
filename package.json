@@ -32,14 +32,26 @@
     "design:audit": "tsx scripts/design/audit.ts",
     "design": "npm run design:gallery && npm run design:plates && npm run design:audit",
     "uidomprobe": "tsx scripts/uidomprobe.ts",
+    "uipositionprobe": "tsx scripts/uipositionprobe.ts",
+    "mobileprobe": "tsx scripts/mobileprobe.ts",
+    "maplabelprobe": "tsx scripts/maplabelprobe.ts",
     "i18nprobe": "tsx scripts/i18nprobe.ts",
     "multiplayerprobe": "tsx scripts/multiplayerprobe.ts",
-    "multiplayerbrowserprobe": "tsx scripts/multiplayerbrowserprobe.ts"
+    "multiplayerbrowserprobe": "tsx scripts/multiplayerbrowserprobe.ts",
+    "firebaseprobe": "tsx scripts/firebaseprobe.ts",
+    "firebase-remote-probe": "tsx scripts/firebaseRemoteSessionProbe.ts",
+    "firebase-panel-probe": "tsx scripts/firebaseRemotePanelProbe.ts",
+    "functionsprobe": "tsx scripts/firebasefunctionprobe.ts",
+    "firebase-emulator-probe-typecheck": "tsc -p functions/tsconfig.emulator.json --noEmit",
+    "firebase-emulator-probe": "npm --prefix functions run build && node scripts/runFirebaseEmulatorProbe.mjs",
+    "functionsemulatorprobe": "tsx functions/test/firebaseEmulatorProbe.ts"
   },
   "dependencies": {
     "@fontsource/cinzel": "^5.3.1",
     "@fontsource/eb-garamond": "^5.3.1",
     "d3-delaunay": "^6.0.6",
+    "firebase": "^12.19.0",
+    "qrcode-generator": "^2.0.4",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "three": "^0.187.0"
@@ -60,5 +72,8 @@
     "typescript": "5.9.3",
     "vite": "7.3.7",
     "vite-plugin-singlefile": "2.3.0"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.13.6"
   }
 }

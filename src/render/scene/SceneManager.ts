@@ -24,7 +24,7 @@ import type { ZoomTier } from '../camera/RTSCameraController';
 import { FogGrid, createTerrainMaterial, makeDataTexture } from './TerrainShader';
 import { isEntityCurrentlyVisible, updateBattleSiegeVisibility, updateFogGrid } from './FogUpdater';
 import type { MapMode, TerrainTextures } from './TerrainShader';
-import { buildDataTexture, buildHullGeometry, buildLabelMesh, buildRiverGeometry, buildRoadGeometry, buildTerrainGeometry, createHullMaterial, createRoadMaterial, scatterTrees } from './TerrainMeshBuilder';
+import { buildDataTexture, buildHullGeometry, buildLabelMesh, buildRiverGeometry, buildRoadGeometry, buildTerrainGeometry, createHullMaterial, createRoadMaterial, realmLabelOpacity, scatterTrees } from './TerrainMeshBuilder';
 import { buildWaterGeometry, buildWaterline } from './Coastline';
 import type { LabelMeshResult } from './TerrainMeshBuilder';
 import { attempt } from '../../shared/util/resilience';
@@ -655,7 +655,7 @@ export class SceneManager {
     for (const lab of this.labelData) {
       const name = this.menuMode ? '' : cw.realms.get(lab.realm)?.name ?? '';
       if (!name) continue;
-      const res = buildLabelMesh(lab, name, new THREE.Color(this.realmColor(cw, lab.realm)), this.geo.hf);
+      const res = buildLabelMesh(lab, name, new THREE.Color(this.realmColor(cw, lab.realm)), this.geo.hf, this.controller.goal.yaw);
       if (res) {
         this.scene.add(res.mesh);
         this.labels.push(res);
@@ -1139,9 +1139,10 @@ export class SceneManager {
     this.hullMat.uniforms.uOpacity!.value = hullShow * 0.95;
     this.hullMat.uniforms.uWidth!.value = clamp(dist * 0.0075, 3, 13);
     if (this.hullMesh) this.hullMesh.visible = hullShow > 0.01;
-    const labelShow = smoothstep(560, 860, dist);
+    const labelShow = realmLabelOpacity(dist);
     for (const l of this.labels) {
-      l.material.opacity = labelShow * 0.95;
+      l.material.opacity = labelShow;
+      l.outlineMaterial.opacity = labelShow * 0.95;
       l.mesh.visible = labelShow > 0.01;
     }
     const sunColorVec = new THREE.Vector3(sr, sg, sb);

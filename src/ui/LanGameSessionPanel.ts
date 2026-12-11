@@ -19,6 +19,7 @@ export type LanGameStatusKind = 'info' | 'good' | 'error';
 
 export interface LanGameSessionHandlers {
   attach(role: LanGameRole, link: LanGameSessionLink, identity: GuestResumeCredential | null): void;
+  openRemoteHost(): void;
   guestIdentity(sessionId: string): GuestResumeCredential;
   linkState(role: LanGameRole, link: LanGameSessionLink, state: LanLinkState): void;
   requestSave(): boolean;
@@ -41,6 +42,7 @@ const STATE_TEXT: Record<LanLinkState, PlainKey> = {
 const ERROR_TEXT: Record<LanLinkErrorCode, PlainKey> = {
   'insecure-origin': 'lanTest.error.secureOrigin',
   'unsupported-browser': 'lanTest.error.unsupported',
+  'invalid-ice-config': 'lanTest.error.invalidIceConfig',
   'invalid-offer': 'lanTest.error.invalidOffer',
   'invalid-answer': 'lanTest.error.invalidAnswer',
   'wrong-session': 'lanTest.error.wrongSession',
@@ -95,6 +97,10 @@ export class LanGameSessionPanel {
       changed: () => { if (!this.root.classList.contains('hidden')) this.render(); },
       failed: (error) => this.showFailure(error),
     });
+  }
+
+  get isHost(): boolean {
+    return this.role === 'host';
   }
 
   /** Start a host's offer flow once its authoritative Worker world is ready. */
@@ -203,7 +209,8 @@ export class LanGameSessionPanel {
   }
 
   private renderHost(): void {
-    this.body.append(div('hint', t('lanGame.hostInstruction')), this.hostInvites.render());
+    this.body.append(div('hint', t('lanGame.hostInstruction')), this.hostInvites.render(),
+      button(t('lanGame.openRemoteHost'), () => this.handlers.openRemoteHost(), 'btn primary'));
     if (this.lobbyState) this.renderHostLobby(this.lobbyState);
   }
 

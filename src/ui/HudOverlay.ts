@@ -1,7 +1,7 @@
 /** EU4/AoH3-style HUD: dynasty & treasury bar, time/speed/map-mode cluster, minimap, alerts, ledger, courier tracker and event log drawers. */
 import { COURIER_PAYLOADS, ORDER_KINDS, UNIT_TYPES } from '../shared/types/entities';
 import type { CourierPayload, CourierTask, OrderKind, RouteMode, UnitType } from '../shared/types/entities';
-import type { EventLogEntry } from '../shared/types/events';
+import type { EventKind, EventLogEntry } from '../shared/types/events';
 import { SEASONS, START_YEAR, WEATHER_GRID, WORLD_SIZE } from '../shared/types/world';
 import { BUILDING_IDS as BUILDINGS } from '../data/buildings';
 import type { BuildingId, Realm, Season } from '../shared/types/world';
@@ -12,6 +12,7 @@ import { buildingCost } from '../engine/sim/EconomySystem';
 import { MAP_MODES } from '../render/scene/TerrainShader';
 import type { MapMode } from '../render/scene/TerrainShader';
 import { fmtNum, clamp } from '../shared/util/math';
+import { taxCityForProvince } from '../shared/util/tax';
 import { bar, button, clear, div, el, field, hex, interactionGuard, select, span } from './dom';
 import { statValue, iconButton, glyphNode, closeButton, glyphButton, glyph } from './design/chrome';
 import { CANVAS } from './design/tokens';
@@ -24,25 +25,50 @@ import type { ClientWorld } from '../engine/bridge/ClientWorld';
 import { PAYLOAD_ICON, SEASON_ICON, STANCE_ICON, TITLE_ICON, armyName, describeEvent, riskColor } from './format';
 
 type Drawer = 'ledger' | 'couriers' | 'log' | null;
+type LogCategory = 'all' | 'military' | 'diplomacy' | 'economy' | 'couriers' | 'settlements' | 'court' | 'other';
+type LogKindFilter = EventKind | 'all';
+
+const LOG_EVENT_KINDS: readonly EventKind[] = [
+  'war', 'peace', 'siegeStart', 'siegeEnd', 'siegeLift', 'battle', 'rout', 'overrun', 'conquest', 'rebel',
+  'courier', 'courierLost', 'caravanLost', 'invest', 'edict', 'treaty', 'succession', 'death', 'coalition',
+  'victory', 'defeat', 'court', 'tax', 'taxSent', 'offer', 'recruit', 'unreachable', 'council', 'report',
+  'season', 'revolt', 'divan', 'migration', 'build',
+];
+const LOG_CATEGORY_KINDS: Record<Exclude<LogCategory, 'all'>, readonly EventKind[]> = {
+  military: ['war', 'battle', 'siegeStart', 'siegeEnd', 'siegeLift', 'rout', 'overrun', 'rebel', 'revolt', 'conquest', 'victory', 'defeat'],
+  diplomacy: ['war', 'peace', 'treaty', 'coalition', 'offer'],
+  economy: ['tax', 'taxSent', 'invest', 'edict', 'recruit'],
+  couriers: ['courier', 'courierLost', 'caravanLost', 'report'],
+  settlements: ['conquest', 'rebel', 'revolt', 'migration', 'build'],
+  court: ['succession', 'death', 'court', 'divan', 'season'],
+  other: ['unreachable', 'council'],
+};
+
+function logKindLabel(kind: EventKind): string {
+  return tt(`log.kind.${kind}`);
+}
 
 export class HudOverlay {
   readonly root: HTMLElement;
-  private topLeft = div('hud-topleft panel');
+  private topLeft = div('hud-topleft panel mobile-parchment');
   private topRight = div('hud-topright');
-  private clusterBox = div('hud-cluster panel');
-  private drawerBox = div('drawer panel hidden');
+  private clusterBox = div('hud-cluster panel mobile-parchment');
+  private drawerBox = div('drawer panel mobile-parchment hidden');
   private toasts = div('toasts');
   private tierBox = div('tier-badge');
   private mini = el('canvas', 'minimap');
-  private miniWrap = div('minimap-wrap panel');
+  private miniWrap = div('minimap-wrap panel mobile-parchment');
   private busy: () => boolean = () => false;
   private drawer: Drawer = null;
   private mode: MapMode = 'terrain';
+  private lastClusterSpeed = -1;
   private miniBase: ImageData | null = null;
   private miniShade: Float32Array | null = null;
   private miniOwnersVersion = -1;
   private lastMini = 0;
   private logRead = 0;
+  private logCategory: LogCategory = 'all';
+  private logKind: LogKindFilter = 'all';
   private sendForm = { kind: 'gold' as CourierPayload, from: -1, to: -1, gold: 100, armyId: -1, order: 'defend' as OrderKind, invest: '' as BuildingId | '', mode: 'fastest' as RouteMode };
   private bundleForm = { to: -1, mode: 'fastest' as RouteMode, taskKind: 'recruit' as 'recruit' | 'raiseArmy' | 'collectTax' | 'holdCourt' | 'governor' | 'invest', unit: 'spear' as UnitType, count: 100, building: 'market' as BuildingId };
   private bundleTasks: CourierTask[] = [];
@@ -102,10 +128,9 @@ export class HudOverlay {
     const season: Season = SEASONS[Math.floor(doy / 90)]!;
     set(this.nodes.date?.querySelector('.d'), formatDate(st.day, START_YEAR));
     set(this.nodes.date?.querySelector('.season'), SEASON_ICON[season]);
-    const pauseBtn = this.nodes.speed?.firstElementChild as HTMLButtonElement | null;
+    const pauseBtn = this.nodes.speed?.querySelector<HTMLButtonElement>('.desktop-pause');
     if (pauseBtn) {
-      // swap the glyph element only when the state flipped (a 4 Hz text write on a node that already
-      // holds an SVG would wipe the icon)
+      // Swap the desktop pause/play glyph only when the state changes.
       const want = st.paused ? 'play' : 'pause';
       if (pauseBtn.dataset.glyph !== want) {
         pauseBtn.dataset.glyph = want;
@@ -114,6 +139,32 @@ export class HudOverlay {
       }
       pauseBtn.classList.toggle('active', st.paused);
     }
+    const play = this.clusterBox.querySelector<HTMLButtonElement>('.transport-play');
+    const pause = this.clusterBox.querySelector<HTMLButtonElement>('.transport-pause');
+    const fast = this.clusterBox.querySelector<HTMLButtonElement>('.transport-fast');
+    if (play) {
+      play.classList.toggle('active', !st.paused);
+      play.setAttribute('aria-pressed', String(!st.paused));
+      play.disabled = this.api.guestView();
+    }
+    if (pause) {
+      pause.classList.toggle('active', st.paused);
+      pause.setAttribute('aria-pressed', String(st.paused));
+      pause.disabled = this.api.guestView();
+    }
+    if (fast) fast.disabled = this.api.guestView() || st.speed >= 5;
+    if (st.speed !== this.lastClusterSpeed) {
+      this.clusterBox.classList.toggle('speed-expanded', st.speed > 3);
+      this.lastClusterSpeed = st.speed;
+    }
+    this.clusterBox.querySelectorAll<HTMLButtonElement>('.speed .sbtn[data-speed]').forEach((b) => {
+      const selected = Number(b.dataset.speed) === st.speed;
+      b.classList.toggle('active', selected && !st.paused);
+      b.classList.toggle('cur', selected);
+      b.setAttribute('aria-pressed', String(selected));
+    });
+    const speedMore = this.clusterBox.querySelector<HTMLButtonElement>('.speed-more');
+    speedMore?.setAttribute('aria-expanded', String(this.clusterBox.classList.contains('speed-expanded')));
     if (this.nodes.modes) [...this.nodes.modes.children].forEach((b, i) => b.classList.toggle('active', MAP_MODES[i] === st.mapMode));
   }
 
@@ -127,6 +178,16 @@ export class HudOverlay {
 
   setTier(tier: string): void {
     this.tierBox.textContent = tt(`tier.${tier}`);
+  }
+
+  unreadNotificationCount(): number {
+    const cw = this.api.cw;
+    return cw.events.filter((e) => e.id > this.logRead && (e.realm === cw.playerRealm || e.other === cw.playerRealm) &&
+      (e.kind === 'courier' || e.kind === 'report' || e.kind === 'battle' || e.kind === 'siegeEnd')).length;
+  }
+
+  showMinimap(): void {
+    this.miniWrap.classList.remove('hidden');
   }
 
   toast(text: string, sev: string = 'info'): void {
@@ -209,19 +270,38 @@ export class HudOverlay {
     const stat = (glyphName: IconName, val: string, sub: string, tip: string, low = false): HTMLElement =>
       statValue({ glyph: glyphName, label: tip, value: val, sub, low });
     const net = realm.income;
-    const head = div('dynasty', portrait, crest, div('names', div('kname', realm.name), div('rname', `${t('court.house', { name: realm.dynasty })} · ${realm.ruler.name} (${realm.ruler.age})`)));
+    const names = div('names',
+      div('kname', realm.name),
+      div('rname', span('dynasty-name', t('court.house', { name: realm.dynasty })), span('ruler-name', ` · ${realm.ruler.name} (${realm.ruler.age})`)),
+    );
+    const details = button('', () => this.api.openModal('court'), 'hud-details', t('mobile.tapDetails'));
+    details.append(span('hud-details-label', t('mobile.tapDetails')), icon('chevronDown', { size: 14 }));
+    details.setAttribute('aria-label', t('mobile.tapDetails'));
+    const head = div('dynasty', portrait, crest, names, details);
     // Tax is assessed into the provinces and only lands here when a caravan arrives, so the gold
     // column shows what is still out there. Otherwise the player sees a healthy rate but a frozen
     // treasury and has no way to learn that the wagons are the missing link.
-    const held = cw.provinces.reduce((a, p) => (p.owner === cw.playerRealm ? a + (p.heldTax ?? 0) : a), 0);
+    const held = cw.provinces.reduce((sum, p) => {
+      if (p.owner !== cw.playerRealm || p.controller !== cw.playerRealm) return sum;
+      const cityId = taxCityForProvince(geo.provinces, p.id);
+      const city = cityId >= 0 ? cw.provinces[cityId] : undefined;
+      return city && city.owner === cw.playerRealm && city.controller === cw.playerRealm && city.siegeId < 0 ? sum + (p.heldTax ?? 0) : sum;
+    }, 0);
     const goldSub = held >= 1 ? `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')} · ${t('hud.heldTax', { gold: fmtNum(held) })}` : `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')}`;
+    const cityCount = geo.provinces.reduce((count, province) =>
+      count + (province.settlement === 'city' && cw.provinces[province.id]?.owner === cw.playerRealm ? 1 : 0), 0);
+    const royalHouseSize = realm.heir ? 2 : 1;
     const stats = div('stats',
       stat('coin', fmtNum(realm.gold), goldSub, t('hud.gold'), net < 0),
       stat('manpower', fmtNum(realm.manpower), `+${fmtNum(realm.manpowerRate)}`, t('hud.manpower'), realm.manpower < 500),
       stat('supply', fmtNum(realm.supplies), '', t('hud.supplies')),
       stat('stability', `${Math.round(realm.stability)}`, '', t('hud.stability'), realm.stability < 0),
       stat('prestige', fmtNum(realm.score), `${Math.round(realm.prestige)}`, t('hud.prestige')),
+      stat('shield', fmtNum(realm.provinceCount), '', t('hud.provinces')),
+      stat('city', fmtNum(cityCount), '', t('hud.cities')),
+      stat('crown', String(royalHouseSize), '', t('hud.royalHouse')),
     );
+    [...stats.children].slice(5).forEach((node) => node.classList.add('hud-extra-stat'));
     // remember the value nodes so `patch()` can update them in place
     this.nodes.stats = [...stats.children].map((c) => c.querySelector('.val') as HTMLElement).filter(Boolean);
     // alerts
@@ -307,28 +387,82 @@ export class HudOverlay {
     const tod = span('tod');
     tod.append(icon(todGlyph, { size: 14 }), span('sub', `${todLabel}${rw ? ` · ${tt(`weather.${rw.kind}`)}` : ''}`));
     date.append(tod);
+    const dateExpander = button('', () => {
+      const expanded = this.clusterBox.classList.toggle('date-expanded');
+      dateExpander.setAttribute('aria-expanded', String(expanded));
+    }, 'date-expander', t('mobile.mapModes'));
+    dateExpander.append(icon('chevronDown', { size: 13 }));
+    dateExpander.setAttribute('aria-label', t('mobile.mapModes'));
+    dateExpander.setAttribute('aria-expanded', String(this.clusterBox.classList.contains('date-expanded')));
+    date.append(dateExpander);
+
+    if (cw.speed > 3) this.clusterBox.classList.add('speed-expanded');
+    else if (this.lastClusterSpeed > 3) this.clusterBox.classList.remove('speed-expanded');
     const speed = div('speed');
-    const pauseBtn = button('', () => this.api.setPaused(!cw.paused), `sbtn ${cw.paused ? 'active' : ''}`, t('hud.pause'));
-    pauseBtn.disabled = this.api.guestView();
-    pauseBtn.append(icon(cw.paused ? 'play' : 'pause', { size: 12 }));
-    pauseBtn.setAttribute('aria-label', t('hud.pause'));
-    speed.append(pauseBtn);
-    for (let i = 1; i <= 5; i++) {
+    const desktopPause = button('', () => this.api.setPaused(!cw.paused), `sbtn desktop-pause ${cw.paused ? 'active' : ''}`, t('hud.pause'));
+    desktopPause.disabled = this.api.guestView();
+    desktopPause.dataset.glyph = cw.paused ? 'play' : 'pause';
+    desktopPause.append(icon(cw.paused ? 'play' : 'pause', { size: 12 }));
+    desktopPause.setAttribute('aria-label', t('hud.pause'));
+    speed.append(desktopPause);
+    const appendSpeedButton = (container: HTMLElement, i: number): void => {
       const speedButton = button(`${i}x`, () => this.api.send({ type: 'setSpeed', speed: i }), `sbtn ${!cw.paused && cw.speed === i ? 'active' : ''} ${cw.speed === i ? 'cur' : ''}`);
+      speedButton.dataset.speed = String(i);
       speedButton.disabled = this.api.guestView();
-      speed.append(speedButton);
-    }
+      speedButton.setAttribute('aria-pressed', String(cw.speed === i));
+      container.append(speedButton);
+    };
+    const speedMain = div('speed-main');
+    for (let i = 1; i <= 3; i++) appendSpeedButton(speedMain, i);
+    speed.append(speedMain);
+    const speedMore = button('', () => {
+      const expanded = this.clusterBox.classList.toggle('speed-expanded');
+      speedMore.setAttribute('aria-expanded', String(expanded));
+    }, 'speed-more', t('mobile.moreSpeeds'));
+    speedMore.append(icon('chevronDown', { size: 12 }));
+    speedMore.setAttribute('aria-label', t('mobile.moreSpeeds'));
+    speedMore.setAttribute('aria-expanded', String(this.clusterBox.classList.contains('speed-expanded')));
+    speed.append(speedMore);
+    const speedExtra = div('speed-extra');
+    appendSpeedButton(speedExtra, 4);
+    appendSpeedButton(speedExtra, 5);
+    speed.append(speedExtra);
+
+    const transport = div('transport');
+    const playBtn = button('', () => this.api.setPaused(false), 'transport-button transport-play', t('mobile.resume'));
+    playBtn.append(icon('play', { size: 15 }));
+    playBtn.disabled = this.api.guestView();
+    playBtn.classList.toggle('active', !cw.paused);
+    playBtn.setAttribute('aria-pressed', String(!cw.paused));
+    playBtn.setAttribute('aria-label', t('mobile.resume'));
+    const fastBtn = button('', () => {
+      this.api.setPaused(false);
+      this.api.send({ type: 'setSpeed', speed: Math.min(5, cw.speed + 1) });
+    }, 'transport-button transport-fast', t('mobile.fastForward'));
+    fastBtn.append(icon('fastForward', { size: 15 }));
+    fastBtn.disabled = this.api.guestView() || cw.speed >= 5;
+    fastBtn.setAttribute('aria-label', t('mobile.fastForward'));
+    const pauseBtn = button('', () => this.api.setPaused(true), 'transport-button transport-pause', t('mobile.pause'));
+    pauseBtn.append(icon('pause', { size: 15 }));
+    pauseBtn.disabled = this.api.guestView();
+    pauseBtn.classList.toggle('active', cw.paused);
+    pauseBtn.setAttribute('aria-pressed', String(cw.paused));
+    pauseBtn.setAttribute('aria-label', t('mobile.pause'));
+    transport.append(playBtn, fastBtn, pauseBtn);
+    const timeControls = div('time-controls', transport, speed);
+
     const modes = div('modes');
     for (const m of MAP_MODES) modes.append(button(tt(`mapmode.${m}`), () => {
       this.api.scene.setMapMode(m);
       this.setMode(m);
     }, `mbtn ${this.mode === m ? 'active' : ''}`));
     clear(this.clusterBox);
-    this.clusterBox.append(date, speed, modes);
+    this.clusterBox.append(date, timeControls, modes);
     repaintIcons(this.clusterBox);
     this.nodes.date = date;
     this.nodes.speed = speed;
     this.nodes.modes = modes;
+    this.lastClusterSpeed = cw.speed;
     void force;
   }
 
@@ -337,7 +471,7 @@ export class HudOverlay {
     const set = (node: HTMLElement | null | undefined, value: string): void => {
       if (node && node.textContent !== value) node.textContent = value;
     };
-    const [gold, manpower, supplies, stability, score] = this.nodes.stats;
+    const [gold, manpower, supplies, stability, score, provinceCount, cityCount, royalHouse] = this.nodes.stats;
     const net = realm.income;
     set(gold, fmtNum(realm.gold));
     set(gold?.parentElement?.querySelector('.sub') as HTMLElement | null, `${net >= 0 ? '+' : ''}${fmtNum(net)}/${t('unit.month')}`);
@@ -347,6 +481,11 @@ export class HudOverlay {
     set(stability, `${Math.round(realm.stability)}`);
     set(score, fmtNum(realm.score));
     set(score?.parentElement?.querySelector('.sub') as HTMLElement | null, `${Math.round(realm.prestige)}`);
+    set(provinceCount, fmtNum(realm.provinceCount));
+    const cities = this.api.geo().provinces.reduce((count, province) =>
+      count + (province.settlement === 'city' && cw.provinces[province.id]?.owner === cw.playerRealm ? 1 : 0), 0);
+    set(cityCount, fmtNum(cities));
+    set(royalHouse, realm.heir ? '2' : '1');
     // The time/speed/mode cluster is NOT patched here any more: those values live in `api.ui`
     // (phase 2.5) and `patchCluster()` is driven by store selectors, so a tick that only moves gold
     // no longer touches the clock. `cw` stays referenced for the flag counts below.
@@ -375,10 +514,12 @@ export class HudOverlay {
         });
       }
     }
-    const speedBtns = this.nodes.speed ? [...this.nodes.speed.querySelectorAll('.sbtn')].slice(1) : [];
-    speedBtns.forEach((b, i) => {
-      b.classList.toggle('active', !cw.paused && cw.speed === i + 1);
-      b.classList.toggle('cur', cw.speed === i + 1);
+    const speedBtns = this.nodes.speed ? [...this.nodes.speed.querySelectorAll<HTMLButtonElement>('[data-speed]')] : [];
+    speedBtns.forEach((b) => {
+      const active = cw.speed === Number(b.dataset.speed);
+      b.classList.toggle('active', !cw.paused && active);
+      b.classList.toggle('cur', active);
+      b.setAttribute('aria-pressed', String(active));
     });
   }
 
@@ -484,8 +625,38 @@ export class HudOverlay {
 
   private fillLog(body: HTMLElement): void {
     const cw = this.api.cw;
-    const list = [...cw.events].reverse().slice(0, 80);
-    if (!list.length) body.append(div('hint', t('log.empty')));
+    const categoryOptions: { value: LogCategory; label: string }[] = [
+      { value: 'all', label: t('log.filter.all') },
+      { value: 'military', label: t('log.filter.military') },
+      { value: 'diplomacy', label: t('log.filter.diplomacy') },
+      { value: 'economy', label: t('log.filter.economy') },
+      { value: 'couriers', label: t('log.filter.couriers') },
+      { value: 'settlements', label: t('log.filter.settlements') },
+      { value: 'court', label: t('log.filter.court') },
+      { value: 'other', label: t('log.filter.other') },
+    ];
+    const allowedKinds = this.logCategory === 'all' ? LOG_EVENT_KINDS : LOG_CATEGORY_KINDS[this.logCategory];
+    if (this.logKind !== 'all' && !allowedKinds.includes(this.logKind)) this.logKind = 'all';
+    const kindOptions: { value: LogKindFilter; label: string }[] = [
+      { value: 'all', label: t('log.filter.anyKind') },
+      ...allowedKinds.map((kind) => ({ value: kind, label: logKindLabel(kind) })),
+    ];
+    body.append(div('log-filters',
+      field(t('log.filter.category'), select(categoryOptions, this.logCategory, (value) => {
+        this.logCategory = value;
+        this.logKind = 'all';
+        this.renderDrawer('log');
+      })),
+      field(t('log.filter.kind'), select(kindOptions, this.logKind, (value) => {
+        this.logKind = value;
+        this.renderDrawer('log');
+      })),
+    ));
+    const list = [...cw.events].reverse().filter((event) =>
+      (this.logCategory === 'all' || LOG_CATEGORY_KINDS[this.logCategory].includes(event.kind)) &&
+      (this.logKind === 'all' || event.kind === this.logKind),
+    ).slice(0, 80);
+    if (!list.length) body.append(div('hint', cw.events.length ? t('log.filter.noMatch') : t('log.empty')));
     for (const e of list) {
       const row = div(`log-row ${e.severity}`, span('when', formatDate(Math.floor(e.tick / 10), START_YEAR)), span('what', describeEvent(e, (id) => this.api.geo().provinces[id]?.name ?? '')));
       if (e.province >= 0) {
@@ -525,9 +696,39 @@ export class HudOverlay {
     }
   }
 
+  private fillTaxByCity(body: HTMLElement): void {
+    const cw = this.api.cw;
+    const geo = this.api.geo();
+    const groups = new Map<number, { total: number; provinces: string[] }>();
+    for (const p of cw.provinces) {
+      if (p.owner !== cw.playerRealm || p.controller !== cw.playerRealm) continue;
+      const cityId = taxCityForProvince(geo.provinces, p.id);
+      const city = cityId >= 0 ? cw.provinces[cityId] : undefined;
+      if (cityId < 0 || !city || city.owner !== cw.playerRealm || city.controller !== cw.playerRealm || city.siegeId >= 0) continue;
+      const group = groups.get(cityId) ?? { total: 0, provinces: [] };
+      group.total += p.heldTax ?? 0;
+      group.provinces.push(geo.provinces[p.id]?.name ?? String(p.id));
+      groups.set(cityId, group);
+    }
+    body.append(el('h4', '', t('couriers.taxByCity')));
+    if (groups.size === 0) body.append(div('hint', t('couriers.taxNone')));
+    for (const [cityId, group] of [...groups].sort((a, b) => b[1].total - a[1].total || a[0] - b[0])) {
+      const city = geo.provinces[cityId];
+      if (!city) continue;
+      const row = div('courier-row tax-city-row', glyph('city', 13),
+        div('lr-main', div('lr-name', `${city.name} · ${fmtNum(group.total)}`), div('lr-sub', group.provinces.join(' · '))),
+        span('tax-city-count', String(group.provinces.length)),
+      );
+      row.title = t('couriers.taxSources', { n: group.provinces.length });
+      row.addEventListener('click', () => this.api.focusOn(city.x, city.z, 160));
+      body.append(row);
+    }
+  }
+
   private fillCouriers(body: HTMLElement): void {
     const cw = this.api.cw;
     const geo = this.api.geo();
+    this.fillTaxByCity(body);
     const mine = [...cw.couriers.values()].filter((c) => c.owner === cw.playerRealm || c.tradePartner === cw.playerRealm);
     if (!mine.length) body.append(div('hint', t('couriers.empty')));
     for (const c of mine) {

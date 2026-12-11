@@ -29,6 +29,12 @@ const { BANNER_BORDERS, BANNER_PATTERNS, DIFFICULTIES, PROVINCE_SCALES, QUALITY_
 const { DIPLOMACY_ACTIONS } = await import('../src/shared/types/diplomacy');
 
 type Dict = Record<string, string>;
+const CHRONICLE_KINDS = [
+  'war', 'peace', 'siegeStart', 'siegeEnd', 'siegeLift', 'battle', 'rout', 'overrun', 'conquest', 'rebel',
+  'courier', 'courierLost', 'caravanLost', 'invest', 'edict', 'treaty', 'succession', 'death', 'coalition',
+  'victory', 'defeat', 'court', 'tax', 'taxSent', 'offer', 'recruit', 'unreachable', 'council', 'report',
+  'season', 'revolt', 'divan', 'migration', 'build',
+] as const;
 const EN = en as unknown as Dict;
 const TR = tr as unknown as Dict;
 
@@ -82,6 +88,7 @@ const CALL_SITE_BOUND: Record<string, string> = {
   'army.of': 'commander name',
   'council.context': 'the live council session',
   'couriers.eta': 'the courier eta, changes every tick',
+  'couriers.taxSources': 'the count of source provinces attributed to the city pool',
   'couriers.rerouted': 'reroute count, live',
   'court.age': 'a character age, live',
   'divan.founding': 'the engine\'s own founding progress, 0..1',
@@ -102,6 +109,10 @@ const CALL_SITE_BOUND: Record<string, string> = {
   'lanGame.status.snapshotReady': 'the assigned realm and tick of the accepted initial snapshot',
   'lanGame.status.welcome': 'the host-assigned realm in the live welcome frame',
   'lanGame.status.workerRejected': 'a rejection reason returned by the host Worker',
+  'remote.guestLabel': 'a short anonymous UID shown in the host room roster',
+  'remote.inviteExpires': 'the expiry time returned by the trusted invite service',
+  'remote.inviteNumber': 'the ordinal of an invite card in the host room',
+  'remote.joinedRoom': 'the short opaque room ID shown after invite redemption',
   'ledger.armiesCount': 'the corps strength shown in the ledger row',
   'ledger.corpsName': 'the corps label, which carries its number',
   'task.invest': 'the building being invested in, chosen in the drawer',
@@ -201,6 +212,7 @@ add('doctrine', DOCTRINE_DEFS.flatMap((doctrine) => [`${doctrine.id}.name`, `${d
 add('edict', EDICT_DEFS.flatMap((edict) => [`${edict.id}.name`, `${edict.id}.desc`]));
 add('unitname', CULTURES.flatMap((culture) => UNIT_TYPES.map((unit) => `${culture}.${unit}`)));
 add('city', ['keep', 'barracks', 'market', 'council', 'granary', 'gates']);
+add('log.kind', CHRONICLE_KINDS);
 for (const reason of ['abandoned', 'invalid', 'expired']) runtimeKeys.add(`siege.lift.${reason}`);
 
 const unresolvedRuntimeKeys = [...runtimeKeys].filter((key) => tt(key) === key).sort();
