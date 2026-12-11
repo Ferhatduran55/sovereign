@@ -290,7 +290,17 @@ export function buildWaterGeometry(hf: TerrainHeightfield): THREE.BufferGeometry
   };
   const tri = (a: number, b: number, c: number): void => {
     if (a === b || b === c || a === c) return;
-    idx.push(a, b, c);
+    const ax = pos[a * 3]!;
+    const az = pos[a * 3 + 2]!;
+    const bx = pos[b * 3]!;
+    const bz = pos[b * 3 + 2]!;
+    const cx = pos[c * 3]!;
+    const cz = pos[c * 3 + 2]!;
+    // The marching-squares cases do not all share a vertex order. Normalize every non-degenerate
+    // triangle to an upward normal so FrontSide culling shows all of the sea/lake from above.
+    const normalY = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+    if (normalY > 1e-8) idx.push(a, b, c);
+    else if (normalY < -1e-8) idx.push(a, c, b);
   };
   const quad = (a: number, b: number, c: number, e: number): void => {
     tri(a, b, c);

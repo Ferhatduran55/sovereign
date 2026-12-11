@@ -10,6 +10,7 @@ import type { CityBuildingId } from '../render/scene/CityInteriorView';
 import { armyTotal, recruitCost } from '../engine/combat/ArmyTemplate';
 import { buildingCost } from '../engine/sim/EconomySystem';
 import { fmtNum } from '../shared/util/math';
+import { taxCityForProvince } from '../shared/util/tax';
 import { bar, button, clear, div, el, interactionGuard, select, span } from './dom';
 import { iconButton, warnLine, chip, closeButton, glyph, glyphButton } from './design/chrome';
 import type { IconName } from './design/icons';
@@ -21,14 +22,14 @@ export class InfoBoxPanel {
   readonly root: HTMLElement;
   private body = div('info-body');
   private pins = div('pins');
-  private cityBox = div('citybox panel hidden');
+  private cityBox = div('citybox panel mobile-parchment hidden');
   private cityPick: CityBuildingId | null = null;
   private lastSig = '';
   private busyInfo: () => boolean;
   private busyCity: () => boolean;
 
   constructor(parent: HTMLElement, private api: GameApi) {
-    this.root = div('infobox panel hidden', this.body);
+    this.root = div('infobox panel mobile-parchment hidden', this.body);
     this.busyInfo = interactionGuard(this.root);
     this.busyCity = interactionGuard(this.cityBox);
     parent.append(this.root, this.pins, this.cityBox);
@@ -58,7 +59,7 @@ export class InfoBoxPanel {
     const sc = this.api.scene;
     if (!sc.interior.isOpen) {
       if (this.pins.childElementCount) clear(this.pins);
-      this.cityBox.classList.add('hidden');
+      if (!this.cityBox.classList.contains('hidden')) this.cityBox.classList.add('hidden');
       this.cityPick = null;
       return;
     }
@@ -76,8 +77,10 @@ export class InfoBoxPanel {
       const b = this.pins.querySelector<HTMLElement>(`[data-id="${a.id}"]`);
       if (!b) continue;
       const s = sc.project(a.world.x, a.world.y, a.world.z);
-      b.style.display = s.visible ? '' : 'none';
-      b.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -50%)`;
+      const display = s.visible ? '' : 'none';
+      if (b.style.display !== display) b.style.display = display;
+      const transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -50%)`;
+      if (b.style.transform !== transform) b.style.transform = transform;
     }
   }
 
@@ -95,6 +98,7 @@ export class InfoBoxPanel {
 
   private render(): void {
     const sel = this.api.sel;
+    this.root.dataset.kind = sel.kind;
     clear(this.body);
     if (sel.kind === 'none') {
       this.root.classList.add('hidden');
@@ -128,6 +132,9 @@ export class InfoBoxPanel {
     if (!g || !p) return;
     const realm = cw.realms.get(p.owner);
     const mine = p.owner === cw.playerRealm;
+    const attributedCity = taxCityForProvince(api.geo().provinces, id);
+    const cityState = attributedCity >= 0 ? cw.provinces[attributedCity] : undefined;
+    const taxCity = p.owner >= 0 && cityState && cityState.owner === p.owner && cityState.controller === p.owner && cityState.siegeId < 0 ? attributedCity : -1;
     const kind = g.settlement === 'none' ? t('settlement.none') : tt(`settlement.${g.settlement}`);
     this.body.append(this.header(g.name, `${kind} · ${tt(`biome.${g.biome}`)}`, realm?.color ?? 0x777777, realm?.emblem ?? 0, realm?.banner));
     const owner = realmName(cw, p.owner);
@@ -142,6 +149,7 @@ export class InfoBoxPanel {
       this.row(t('info.garrison'), fmtNum(p.garrison)),
       this.row(t('info.supply'), `${Math.round(p.supply)}`),
     );
+    if (taxCity >= 0 && taxCity !== id) this.body.append(this.row(t('info.taxCity'), api.geo().provinces[taxCity]?.name ?? ''));
     if (p.siegeId >= 0) this.body.append(warnLine('siege', t('info.underSiege')));
     if (g.id === cw.throneProvince) this.body.append(warnLine('crown', t('info.throne'), true));
     if (!mine) {
@@ -158,13 +166,13 @@ export class InfoBoxPanel {
     const onSite = !!hero && Math.hypot(hero.x - g.x, hero.z - g.z) < 45;
     const viaIcon: IconName = onSite ? 'shield' : 'march';
     const acts = div('actions');
-    acts.append(
-      iconButton(viaIcon, t('info.collectTax'), () => api.send({ type: 'collectTax', province: id }), 'btn small'),
-      iconButton(viaIcon, t('info.holdCourt'), () => api.send({ type: 'holdCourt', province: id }), 'btn small'),
-    );
-    // Only offered when there is actually something to load — an empty wagon teaches nothing.
-    if ((p.heldTax ?? 0) >= 1) {
-      acts.append(iconButton(viaIcon, t('info.sendTaxCaravan'), () => api.send({ type: 'sendTaxCaravan', expedite: false }), 'btn small'));
+    if (taxCity >= 0) {
+      acts.append(iconButton(viaIcon, t('info.collectTax'), () => api.send({ type: 'collectTax', province: id }), 'btn small'));
+    }
+    acts.append(iconButton(viaIcon, t('info.holdCourt'), () => api.send({ type: 'holdCourt', province: id }), 'btn small'));
+    // Only offer a treasury run for assessed money that belongs to a real city pool.
+    if (taxCity >= 0 && (p.heldTax ?? 0) >= 1) {
+      acts.append(iconButton('caravan', t('info.sendTaxCaravan'), () => api.send({ type: 'sendTaxCaravan', expedite: false }), 'btn small'));
     }
     if (p.governor < 0) acts.append(iconButton(viaIcon, bound('info.appoint'), () => api.send({ type: 'governor', province: id }), 'btn small'));
     else {
@@ -427,6 +435,12 @@ export class InfoBoxPanel {
     const c = cw.couriers.get(id);
     if (!c) return;
     const geo = api.geo();
+    const live = api.scene.courierRenderPos(id) ?? { x: c.x, z: c.z, visible: true };
+    const currentProvince = geo.provinces.reduce((best, province) => {
+      const d = Math.hypot(province.x - live.x, province.z - live.z);
+      return d < best.distance ? { id: province.id, distance: d } : best;
+    }, { id: -1, distance: Infinity });
+    const currentName = currentProvince.id >= 0 ? geo.provinces[currentProvince.id]?.name ?? '' : '';
     const realm = cw.realms.get(c.owner);
     const payloadIcon = c.type === 'caravan' ? 'caravan' : PAYLOAD_ICON[c.payload];
     const payloadTitle = div('iname courier-title', glyph(payloadIcon, 16), span('', tt(`payload.${c.trade ? 'trade' : c.payload}`)));
@@ -434,6 +448,7 @@ export class InfoBoxPanel {
     this.body.append(
       this.row(t('couriers.from'), geo.provinces[c.origin]?.name ?? ''),
       this.row(t('couriers.to'), geo.provinces[c.dest]?.name ?? ''),
+      this.row(t('info.currentPosition'), currentName),
       this.row(t('couriers.etaLabel'), `${c.eta.toFixed(1)} ${t('unit.days')}`),
       this.row(t('couriers.route'), tt(`route.${c.mode}`)),
       this.row(t('couriers.risk'), (() => {
@@ -441,6 +456,7 @@ export class InfoBoxPanel {
         r.style.background = riskColor(c.risk);
         return r;
       })()),
+      div('actions', iconButton('select', t('info.focusCourier'), () => api.focusOn(live.x, live.z, 170), 'btn small')),
     );
     if (c.gold > 0) this.body.append(this.row(t('couriers.gold'), fmtNum(c.gold)));
     if (c.manpower > 0) this.body.append(this.row(t('couriers.men'), fmtNum(c.manpower)));

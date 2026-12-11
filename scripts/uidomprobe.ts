@@ -29,6 +29,7 @@ async function main(): Promise<void> {
   const chrome = await import('../src/ui/design/chrome');
   const { PAYLOAD_ICON } = await import('../src/ui/format');
   const { CANVAS } = await import('../src/ui/design/tokens');
+  const { ARMY_UNIT_MARK, playerArmyIdsInStack } = await import('../src/ui/armyMarkers');
 
   console.log('\nglyph library');
   const names = Object.keys(ICONS);
@@ -48,6 +49,12 @@ async function main(): Promise<void> {
   const payloadGlyphs = Object.values(PAYLOAD_ICON).map((name) => icon(name, { size: 13 }));
   check('all courier payloads map to visible engraved glyphs', payloadGlyphs.length === 5 && payloadGlyphs.every((svg) => svg.querySelectorAll('path, circle').length > 0));
   check('caravan marker maps to its own visible glyph', icon('caravan', { size: 13 }).querySelectorAll('path, circle').length > 0);
+  check('every unit type has a distinct map-counter mark',
+    new Set(Object.values(ARMY_UNIT_MARK)).size === Object.keys(ARMY_UNIT_MARK).length &&
+    Object.values(ARMY_UNIT_MARK).every((name) => icon(name, { size: 13 }).querySelectorAll('path, circle').length > 0));
+  check('rival-only army stacks expose no player command targets', playerArmyIdsInStack([{ id: 4, owner: 2 }, { id: 5, owner: 3 }], 0).length === 0);
+  check('mixed army stacks expose controls only for the player realm',
+    JSON.stringify(playerArmyIdsInStack([{ id: 1, owner: 0 }, { id: 2, owner: 3 }, { id: 3, owner: 0 }], 0)) === '[1,3]');
   // Dingbats are typography, not icons: swapping them would double up an existing glyph (the close
   // button draws its own svg and then had a `✕` swapped on top of it).
   const typographic = ['✕', '×', '★', '⚠', '⚙', '▶'];

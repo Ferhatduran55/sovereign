@@ -10,6 +10,7 @@
  *
  * Run: npx tsx scripts/smoke/scene.ts
  */
+import * as THREE from 'three';
 import { installDom, rootEl } from './dom';
 
 installDom({ mode: 'ok' });
@@ -65,12 +66,11 @@ try {
   check('all printable ascii has a glyph', atlas.glyphs.length === 95);
   check('glyphs carry advances', atlas.glyphs.every((g) => g.adv > 0));
   const hfMod = (await server.ssrLoadModule('/src/engine/map/TerrainHeightfield.ts')) as typeof import('../../src/engine/map/TerrainHeightfield');
-  void hfMod;
   const points = Array.from({ length: 40 }, (_, i) => ({ x: i * 8, z: Math.sin(i * 0.2) * 40 }));
   const hfLike = {
     getHeight: () => 10,
   } as unknown as Parameters<typeof tmb.buildLabelMesh>[3];
-  const label = tmb.buildLabelMesh({ realm: 0, points, thickness: 24 } as unknown as Parameters<typeof tmb.buildLabelMesh>[0], 'Kingdom of Test', { r: 1, g: 1, b: 1 } as never, hfLike);
+  const label = tmb.buildLabelMesh({ realm: 0, points, thickness: 24 } as unknown as Parameters<typeof tmb.buildLabelMesh>[0], 'Kingdom of Test', new THREE.Color(0xffffff), hfLike);
   check('label mesh is built from glyph quads', !!label && (label.mesh.geometry.getAttribute('position')?.count ?? 0) > 40);
   check('label mesh references the atlas texture', !!label && !!label.material.map && (label.material.map as unknown as { isDataTexture?: boolean }).isDataTexture === true);
 
@@ -79,6 +79,50 @@ try {
   const gen = (await server.ssrLoadModule('/src/engine/map/WorldGenerator.ts')) as typeof import('../../src/engine/map/WorldGenerator');
   const coast = (await server.ssrLoadModule('/src/render/scene/Coastline.ts')) as typeof import('../../src/render/scene/Coastline');
   const geo = gen.generateWorld({ seed: 123456, provinceCount: 90, cityCount: 8, villagesPerCity: 2, realmCount: 4, light: true });
+  hfMod.setActiveHeightfield(geo.hf);
+
+  // 6. route overlays keep their pooled vertex buffers while the pointer/camera/UI updates. Sub-grid
+  //    movement is visually stable; once the route moves enough to be seen, its geometry is refreshed.
+  const arrowMod = (await server.ssrLoadModule('/src/render/scene/CampaignArrows.ts')) as typeof import('../../src/render/scene/CampaignArrows');
+  const arrows = new arrowMod.CampaignArrows();
+  const route = { key: 'probe-route', points: [{ x: 100, z: 100 }, { x: 160, z: 130 }], color: 0xffcc66, selected: true, dashed: false, width: 1 };
+  arrows.begin();
+  arrows.addArrow(route, 0, 240);
+  arrows.end();
+  const arrowMesh = arrows.group.children.find((child) => (child as THREE.Mesh).isMesh) as THREE.Mesh | undefined;
+  const arrowPosition = arrowMesh?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+  const firstVersion = arrowPosition?.version ?? -1;
+  arrows.begin();
+  arrows.addArrow({ ...route, points: [{ x: 100.5, z: 100.5 }, { x: 160.5, z: 130.5 }] }, 1, 240);
+  arrows.end();
+  check('sub-grid route jitter does not rewrite arrow vertex buffers', arrowPosition?.version === firstVersion);
+  arrows.begin();
+  arrows.addArrow({ ...route, points: [{ x: 108, z: 100 }, { x: 168, z: 130 }] }, 2, 240);
+  arrows.end();
+  check('visibly moved route refreshes the pooled arrow geometry', (arrowPosition?.version ?? -1) > firstVersion);
+  const ringEntry = { key: 'probe-ring', x: 220, z: 220, radius: 12, color: 0xffcc66, progress: 40 };
+  arrows.begin();
+  arrows.addRing(ringEntry, 0);
+  arrows.end();
+  const ringLine = arrows.group.children.find((child) => (child as THREE.LineLoop).isLineLoop) as THREE.LineLoop | undefined;
+  const ringPosition = ringLine?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+  const firstRingVersion = ringPosition?.version ?? -1;
+  arrows.begin();
+  arrows.addRing(ringEntry, 1);
+  arrows.end();
+  check('ring animation does not rebuild terrain vertices every frame', ringPosition?.version === firstRingVersion);
+  arrows.begin();
+  arrows.addRing({ ...ringEntry, x: ringEntry.x + 6 }, 2);
+  arrows.end();
+  check('moving ring refreshes its terrain-draped vertex buffer', (ringPosition?.version ?? -1) > firstRingVersion);
+  for (const child of arrows.group.children) {
+    const object = child as THREE.Mesh | THREE.Line;
+    object.geometry?.dispose();
+    const material = object.material;
+    if (Array.isArray(material)) material.forEach((m) => m.dispose());
+    else material?.dispose();
+  }
+
   const waterline = coast.buildWaterline(geo.hf);
   check('waterline texture is the heightfield grid', waterline.texture.image.width === geo.hf.n && waterline.texture.image.height === geo.hf.n);
   const water = coast.buildWaterGeometry(geo.hf);
@@ -125,8 +169,22 @@ try {
   }
   check('no water vertex rises above the water around it', proud === 0, `${proud}/${wp.count} too high`);
   check('no water floats above the ground it covers', overGround === 0, `${overGround}/${wp.count} over land, worst ${deepest.toFixed(2)} m`);
-  const tri = water.getIndex()!.count / 3;
+  const waterIndex = water.getIndex()!;
+  const tri = waterIndex.count / 3;
   check('water mesh is clipped, not a full lattice', tri > 100 && tri < geo.hf.n * geo.hf.n * 2, `${tri} tris`);
+  let downward = 0;
+  let degenerate = 0;
+  for (let i = 0; i + 2 < waterIndex.count; i += 3) {
+    const a = waterIndex.getX(i); const b = waterIndex.getX(i + 1); const c = waterIndex.getX(i + 2);
+    const ax = wp.getX(a); const az = wp.getZ(a);
+    const bx = wp.getX(b); const bz = wp.getZ(b);
+    const cx = wp.getX(c); const cz = wp.getZ(c);
+    const normalY = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+    if (normalY < 0) downward++;
+    else if (normalY === 0) degenerate++;
+  }
+  check('sea/lake triangles face upward so the water is visible from above', downward === 0, `${downward}/${tri} downward`);
+  check('water mesh does not accumulate collapsed shoreline triangles', degenerate <= 8, `${degenerate} zero-area triangles`);
   // the distance channel: every dry node must read its distance to water, and never 0 (0 means "wet")
   const tex = waterline.texture.image.data as Uint8Array;
   let zeroDry = 0;

@@ -5,20 +5,18 @@
  * decoration — the money had already been spent before the wagon left. Now a province holds its tax
  * until a caravan loads it, and the treasury only grows when that caravan arrives.
  *
- * Where a caravan goes (the player's rule):
- *   1. the capital, if the realm still holds and controls it
- *   2. otherwise the province the ruler is standing in
- *   3. otherwise the nearest province the realm still controls
- *   4. otherwise nothing can be delivered — the tax stays held
+ * Tax is pooled by administering city. Settled villages and castles attach to their generated hub city;
+ * empty or unassociated land is never assessed or loaded. Each city's tax run ends at the capital.
+ * If the capital is unavailable, the tax stays held until the capital is controlled again.
  */
 import type { SimContext } from './WorldState';
 import { emit } from './WorldState';
 import { ECONOMY_BALANCE as E } from '../content/balance/economy';
-import { deliverTax, heldTaxTotal, loadTax } from './EconomySystem';
+import { deliverTax, heldTaxTotal, loadTax, taxCityId } from './EconomySystem';
 import { sendCourier } from './CourierSystem';
 
 /** Why a caravan is going where it is going. The UI shows this, so a detour is never unexplained. */
-export type TaxRouteReason = 'capital' | 'ruler' | 'nearest' | 'none';
+export type TaxRouteReason = 'capital' | 'none';
 
 export interface TaxDestination {
   province: number;
@@ -26,70 +24,40 @@ export interface TaxDestination {
 }
 
 /**
- * Pick where this realm's tax should be delivered.
- *
- * Returns `{ province: -1, reason: 'none' }` when the realm controls nothing — the caller must not
- * dispatch a caravan to nowhere.
+ * Tax runs have one destination: the capital. If it is lost, uncontrolled, malformed or besieged,
+ * hold the city pools rather than silently diverting revenue to the ruler or another province.
  */
 export function taxDestination(ctx: SimContext, realmId: number): TaxDestination {
   const w = ctx.world;
   const r = w.realms[realmId];
-  if (!r || !r.alive) return { province: -1, reason: 'none' };
-
-  const usable = (id: number): boolean => {
-    const p = w.provinces[id];
-    if (!p || p.owner !== realmId || p.controller !== realmId) return false;
-    // A besieged province cannot receive a delivery: the wagon would drive into the siege lines.
-    return p.siegeId < 0;
-  };
-
-  // 1. the capital
-  if (r.capital >= 0 && usable(r.capital)) return { province: r.capital, reason: 'capital' };
-
-  // 2. wherever the ruler is standing — the realm's ruler is a Character on the realm itself
-  const king = r.ruler;
-  if (king && king.province >= 0 && usable(king.province)) return { province: king.province, reason: 'ruler' };
-
-  // 3. the nearest province still under control
-  let best = -1;
-  let bestDist = Infinity;
-  const from = ctx.geo.provinces[r.capital >= 0 ? r.capital : 0];
-  if (from) {
-    for (const p of w.provinces) {
-      if (!usable(p.id)) continue;
-      const g = ctx.geo.provinces[p.id];
-      if (!g) continue;
-      const d = Math.hypot(g.x - from.x, g.z - from.z);
-      if (d < bestDist) {
-        bestDist = d;
-        best = p.id;
-      }
-    }
-  }
-  if (best >= 0) return { province: best, reason: 'nearest' };
-
-  return { province: -1, reason: 'none' };
+  if (!r || !r.alive || r.capital < 0) return { province: -1, reason: 'none' };
+  const capital = w.provinces[r.capital];
+  const capitalGeo = ctx.geo.provinces[r.capital];
+  if (!capital || !capitalGeo || capitalGeo.settlement !== 'city') return { province: -1, reason: 'none' };
+  if (capital.owner !== realmId || capital.controller !== realmId || capital.siegeId >= 0) return { province: -1, reason: 'none' };
+  return { province: r.capital, reason: 'capital' };
 }
 
-/** Provinces that are holding tax for this realm and are safe to load from. */
-export function provincesHoldingTax(ctx: SimContext, realmId: number): number[] {
+/** Provinces holding tax for this realm, optionally restricted to one administering city. */
+export function provincesHoldingTax(ctx: SimContext, realmId: number, cityId?: number): number[] {
   const out: number[] = [];
   for (const p of ctx.world.provinces) {
-    if (p.owner !== realmId || p.controller !== realmId) continue;
-    if (p.heldTax < 1) continue;
-    if (p.siegeId >= 0) continue;
+    if (p.owner !== realmId || p.controller !== realmId || p.heldTax < 1 || p.siegeId >= 0) continue;
+    if (taxCityId(ctx, p.id, realmId) < 0) continue;
+    if (cityId !== undefined && taxCityId(ctx, p.id, realmId) !== cityId) continue;
     out.push(p.id);
   }
   return out;
 }
 
 /**
- * Send one caravan if the realm has enough held tax to be worth a wagon.
+ * Send one city pool to the realm's capital.
  *
- * Returns the courier id, or -1 when there was nothing to send. The caller is `monthlyTax` (on the
- * interval) or the player pressing "send now".
+ * `cityId` is supplied by the monthly per-city pass. A manual "send now" chooses the largest ready
+ * city pool. Returns a courier id, or -1 when nothing was dispatched (capital-city tax is credited
+ * locally and therefore also returns -1).
  */
-export function dispatchTaxCaravan(ctx: SimContext, realmId: number, expedite = false): number {
+export function dispatchTaxCaravan(ctx: SimContext, realmId: number, expedite = false, cityId?: number): number {
   const w = ctx.world;
   const r = w.realms[realmId];
   if (!r) return -1;
@@ -97,67 +65,68 @@ export function dispatchTaxCaravan(ctx: SimContext, realmId: number, expedite = 
   const dest = taxDestination(ctx, realmId);
   if (dest.province < 0) return -1;
 
-  // The destination may also be a source: tax held *at* the capital would otherwise sit there for
-  // ever, because a caravan to the capital excludes the capital from its own pick-up list. Loading it
-  // means the wagon collects on the way in — still delayed, never instant.
-  const sources = provincesHoldingTax(ctx, realmId);
-  if (sources.length === 0) return -1;
+  const allSources = provincesHoldingTax(ctx, realmId);
+  if (allSources.length === 0) return -1;
+  const pools = new Map<number, { provinces: number[]; total: number }>();
+  for (const id of allSources) {
+    const city = taxCityId(ctx, id, realmId);
+    if (city < 0) continue;
+    const pool = pools.get(city) ?? { provinces: [], total: 0 };
+    pool.provinces.push(id);
+    pool.total += w.provinces[id]!.heldTax;
+    pools.set(city, pool);
+  }
+  if (pools.size === 0) return -1;
+  const selectedCity = cityId ?? [...pools.keys()].sort((a, b) => pools.get(b)!.total - pools.get(a)!.total || a - b)[0]!;
+  const pool = pools.get(selectedCity);
+  if (!pool) return -1;
+  const sources = pool.provinces;
+  const cityGeo = ctx.geo.provinces[selectedCity];
+  const destGeo = ctx.geo.provinces[dest.province];
+  if (!cityGeo || cityGeo.settlement !== 'city' || !destGeo) return -1;
 
-  // Snapshot exactly what each province held so a failed dispatch can be undone without drift.
+  // A city pool is an atomic bucket: failed routing or a too-small caravan restores every source.
   const snapshot = sources.map((id) => w.provinces[id]!.heldTax);
-  const loaded = loadTax(ctx, realmId, sources, 1);
   const restore = (): void => {
     sources.forEach((id, i) => {
       const p = w.provinces[id];
       if (p) p.heldTax = snapshot[i]!;
     });
   };
+  const loaded = loadTax(ctx, realmId, sources, 1);
+  if (loaded <= 0) return -1;
+
+  // Tax attributed to the capital is already at its destination. Clear it locally; never spawn a
+  // pointless capital-to-itself wagon. Remote cities still need a real caravan and the usual minimum.
+  if (selectedCity === dest.province) {
+    arriveTax(ctx, realmId, loaded, dest.province);
+    return -1;
+  }
   if (loaded < E.taxCaravanMinLoad) {
-    // Too little to justify a wagon: put it back so nothing is silently lost to rounding.
     restore();
     return -1;
   }
 
-  // Start the wagon at the source furthest from the destination, so it actually covers ground.
-  const to0 = ctx.geo.provinces[dest.province];
-  let origin = sources[0]!;
-  let far = -1;
-  for (const id of sources) {
-    const g = ctx.geo.provinces[id];
-    if (!g || !to0) continue;
-    const d = Math.hypot(g.x - to0.x, g.z - to0.z);
-    if (d > far) {
-      far = d;
-      origin = id;
-    }
-  }
-  const to = ctx.geo.provinces[dest.province];
-  if (!to) return -1;
-
-  // Reuse the real courier factory rather than hand-building a Courier: it computes the path, the
-  // season-aware ETA and the risk grid. The cargo is already loaded, so `gold` here is carried, not
-  // deducted from the treasury — that is the one difference from a player-ordered shipment.
+  // The caravan starts at its administering city, not at an arbitrary village or empty province.
   const courier = sendCourier(
     ctx,
     realmId,
-    { kind: 'tax', from: origin, to: dest.province, gold: 0, manpower: 0, armyId: -1, mode: expedite ? 'fastest' : 'safest', invest: '' },
+    { kind: 'tax', from: selectedCity, to: dest.province, gold: 0, manpower: 0, armyId: -1, mode: expedite ? 'fastest' : 'safest', invest: '' },
     true,
   );
   if (!courier) {
-    // The route was unreachable: put the load back exactly so it is not lost to a failed dispatch.
     restore();
     return -1;
   }
   courier.gold = loaded;
   courier.taxFrom = sources;
   if (expedite) {
-    // The express run is faster and costs a fee; the fee is taken from the treasury, not the cargo.
     courier.speed = E.taxCaravanSpeed * E.taxCaravanExpediteMul;
     r.gold = Math.max(0, r.gold - Math.round(loaded * 0.05));
   }
 
   if (r.isPlayer) {
-    emit(ctx, 'taxSent', realmId, { gold: Math.round(loaded), province: to0?.name ?? '' }, 'info', { province: dest.province });
+    emit(ctx, 'taxSent', realmId, { gold: Math.round(loaded), province: destGeo.name }, 'info', { province: dest.province });
   }
   return courier.id;
 }
@@ -183,11 +152,9 @@ export function heldTax(ctx: SimContext, realmId: number): number {
 }
 
 /**
- * Monthly hook: send a caravan when the interval has elapsed.
+ * Monthly hook: run each settled city's pool to the capital after the collection interval.
  *
- * Assessment itself happens in `monthlyEconomy` (it owns the realm-wide pass); this only decides
- * when to move the money, which is what keeps the map from filling with a wagon per province per
- * month.
+ * Assessment belongs to `monthlyEconomy`; this pass only moves money already assigned to a city.
  */
 export function monthlyTax(ctx: SimContext): void {
   const w = ctx.world;
@@ -196,6 +163,7 @@ export function monthlyTax(ctx: SimContext): void {
     r.taxCaravanTimer = (r.taxCaravanTimer ?? 0) + 1;
     if (r.taxCaravanTimer < E.taxCaravanIntervalDays / 30) continue;
     r.taxCaravanTimer = 0;
-    dispatchTaxCaravan(ctx, r.id);
+    const cityIds = [...new Set(provincesHoldingTax(ctx, r.id).map((id) => taxCityId(ctx, id, r.id)).filter((id) => id >= 0))].sort((a, b) => a - b);
+    for (const cityId of cityIds) dispatchTaxCaravan(ctx, r.id, false, cityId);
   }
 }

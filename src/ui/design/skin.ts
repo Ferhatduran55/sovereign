@@ -388,6 +388,120 @@ select option { background: #241d14; color: var(--ink); }
   .wizard-cols { grid-template-columns: 1fr; }
 }
 
+/* ============================================================ touch-first parchment chrome */
+@media (max-width: 820px), (pointer: coarse) {
+  .mobile-parchment {
+    --ink: #302516;
+    --ink-dim: #675438;
+    --ink-faint: #806b4a;
+    --gold: #765522;
+    --gold-bright: #66491e;
+    --gold-deep: #75572e;
+    --gold-dim: #9b7a49;
+    --brass: #98784c;
+    --bg: #e9d9b9;
+    --bg2: #dfcba5;
+    color: var(--ink);
+    border-color: var(--brass);
+    background: ${parchBackground()};
+    box-shadow: 0 5px 16px rgba(0,0,0,0.46), inset 0 1px 0 rgba(255,255,255,0.58), inset 0 0 0 1px rgba(111,79,39,0.16);
+    backdrop-filter: none;
+  }
+  .mobile-parchment.panel::before {
+    inset: 1px;
+    background:
+      radial-gradient(circle at 7px 7px, rgba(102,72,34,0.9) 0 1.3px, transparent 1.7px) left top / 16px 16px no-repeat,
+      radial-gradient(circle at calc(100% - 7px) 7px, rgba(102,72,34,0.9) 0 1.3px, transparent 1.7px) right top / 16px 16px no-repeat,
+      radial-gradient(circle at 7px calc(100% - 7px), rgba(102,72,34,0.9) 0 1.3px, transparent 1.7px) left bottom / 16px 16px no-repeat,
+      radial-gradient(circle at calc(100% - 7px) calc(100% - 7px), rgba(102,72,34,0.9) 0 1.3px, transparent 1.7px) right bottom / 16px 16px no-repeat,
+      radial-gradient(ellipse at 0 0, transparent 0 8px, rgba(102,72,34,0.52) 8.5px 9.5px, transparent 10px) left top / 25px 25px no-repeat,
+      radial-gradient(ellipse at 100% 0, transparent 0 8px, rgba(102,72,34,0.52) 8.5px 9.5px, transparent 10px) right top / 25px 25px no-repeat,
+      radial-gradient(ellipse at 0 100%, transparent 0 8px, rgba(102,72,34,0.52) 8.5px 9.5px, transparent 10px) left bottom / 25px 25px no-repeat,
+      radial-gradient(ellipse at 100% 100%, transparent 0 8px, rgba(102,72,34,0.52) 8.5px 9.5px, transparent 10px) right bottom / 25px 25px no-repeat;
+    opacity: 0.95;
+  }
+  .mobile-parchment.panel::after { inset: 4px; border-color: rgba(102,72,34,0.44); }
+  .mobile-parchment h1, .mobile-parchment h2, .mobile-parchment h3, .mobile-parchment h4,
+  .mobile-parchment .names .kname, .mobile-parchment .iname, .mobile-parchment .date .d {
+    color: var(--gold-bright);
+    text-shadow: none;
+  }
+  .mobile-parchment .names .rname, .mobile-parchment .date .sub, .mobile-parchment .il,
+  .mobile-parchment .lr-sub, .mobile-parchment .rr-sub, .mobile-parchment .hint,
+  .mobile-parchment .mobile-controls-hint { color: var(--ink-dim); }
+  .mobile-parchment .stat {
+    background: rgba(117,86,44,0.09);
+    border-color: rgba(117,86,44,0.3);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.38);
+  }
+  .mobile-parchment .stat .val { color: var(--ink); }
+  .mobile-parchment .stat .icon, .mobile-parchment .quick .qbtn { color: var(--gold-deep); }
+  .mobile-parchment .flag {
+    background: rgba(145,45,31,0.11);
+    border-color: #9b4634;
+    color: #713125;
+  }
+  .mobile-parchment .qbtn, .mobile-parchment .sbtn, .mobile-parchment .mbtn {
+    color: var(--ink);
+    border-color: rgba(117,86,44,0.45);
+    background: linear-gradient(180deg, rgba(255,250,228,0.72), rgba(198,174,128,0.58));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.62), 0 1px 2px rgba(74,52,26,0.2);
+  }
+  .mobile-parchment .qbtn:hover, .mobile-parchment .sbtn:hover, .mobile-parchment .mbtn:hover {
+    color: #2b2114;
+    border-color: var(--gold-deep);
+  }
+  .mobile-parchment .sbtn.active, .mobile-parchment .mbtn.active {
+    color: #fff5d8;
+    border-color: #795520;
+    background: linear-gradient(180deg, #997333, #6b4b1e);
+  }
+  .mobile-parchment .btn {
+    color: #302516;
+    border-color: #98784c;
+    background: linear-gradient(180deg, #f1e4c5, #d7c198);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.58), 0 1px 3px rgba(67,47,23,0.28);
+  }
+  .mobile-parchment .btn.primary { color: #fff4d6; background: linear-gradient(180deg, #a17a31, #73501d); border-color: #b69351; }
+  .mobile-parchment .btn.danger { color: #fff0df; background: linear-gradient(180deg, #8c382c, #5c211b); border-color: #a34c3e; }
+  .mobile-parchment .mobile-control {
+    color: #302516;
+    border-color: #98784c;
+    background: linear-gradient(180deg, #f6ebd1, #d6c096);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.65), 0 1px 3px rgba(67,47,23,0.25);
+  }
+  .mobile-parchment .mobile-control.active { color: #fff5d8; border-color: #795520; background: linear-gradient(180deg, #997333, #6b4b1e); }
+  .mobile-parchment .mobile-control:disabled { color: #675438; }
+  .mobile-parchment .minimap { border: 1px solid rgba(102,72,34,0.42); box-shadow: inset 0 0 0 1px rgba(255,250,225,0.48), inset 0 0 16px rgba(75,52,25,0.24); }
+  .mobile-parchment .ledger-row, .mobile-parchment .courier-row, .mobile-parchment .log-row,
+  .mobile-parchment .multi-row, .mobile-parchment .diplo-panel {
+    color: var(--ink);
+    background: rgba(120,90,47,0.09);
+    border-color: rgba(117,86,44,0.23);
+  }
+  .mobile-parchment input.text, .mobile-parchment select, .mobile-parchment input[type=number] {
+    color: var(--ink);
+    background: rgba(255,250,230,0.62);
+    border-color: rgba(117,86,44,0.54);
+    box-shadow: inset 0 1px 3px rgba(76,54,27,0.15);
+  }
+  .pins .pin {
+    color: #302516;
+    background: ${parchBackground()};
+    border-color: #98784c;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.62);
+  }
+  .minimap-wrap .minimap { width: 100%; height: auto; aspect-ratio: 1; }
+}
+
+/* Keep portrait rail, date controls, and stat typography proportional to the target phone layout. */
+@media (max-width: 820px) and (orientation: portrait), (pointer: coarse) and (orientation: portrait) {
+  .hud .hud-cluster { padding: clamp(6px, 1.5vw, 12px) clamp(6px, 1.2vw, 10px); }
+  .hud .hud-topleft .stat { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+  .hud .hud-cluster .date { font-size: clamp(11px, 2.7vw, 22px); }
+  .hud .hud-cluster .date .d { font-size: clamp(11px, 2.7vw, 22px); }
+}
+
 /* ============================================================ focus */
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: var(--r-xs); }
 `;

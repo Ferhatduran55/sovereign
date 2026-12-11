@@ -10,6 +10,18 @@ import { atWar, emit } from './WorldState';
 import type { SimContext } from './WorldState';
 import { ECONOMY_BALANCE as E } from '../content/balance/economy';
 import { DIFFICULTY_PROFILES } from '../content/balance/difficulty';
+import { taxCityForProvince } from '../../shared/util/tax';
+
+/** City attribution is valid only while the source and its administering city are realm-controlled. */
+export function taxCityId(ctx: SimContext, provinceId: number, realmId?: number): number {
+  const source = ctx.world.provinces[provinceId];
+  if (!source || source.owner < 0 || (realmId !== undefined && source.owner !== realmId)) return -1;
+  const cityId = taxCityForProvince(ctx.geo.provinces, provinceId);
+  if (cityId < 0) return -1;
+  const city = ctx.world.provinces[cityId];
+  if (!city || city.owner !== source.owner || city.controller !== source.owner || city.siegeId >= 0) return -1;
+  return cityId;
+}
 
 export const buildingCost = (level: number): number => Math.round(E.buildingCostBase * Math.pow(level + 1, E.buildingCostExponent));
 
@@ -27,7 +39,7 @@ export function popCap(ctx: SimContext, p: ProvinceState): number {
 
 export function projectedYield(ctx: SimContext, p: ProvinceState, f: number): number {
   const realm = ctx.world.realms[p.owner];
-  if (!realm) return 0;
+  if (!realm || taxCityId(ctx, p.id, p.owner) < 0) return 0;
   const fx = aggregateEdicts(realm.edicts);
   const eff = (1 + E.yieldDevMul * p.development + E.yieldMarketMul * p.buildings.market + fx.taxMul + fx.goldMul) * CULTURE_PROFILE[realm.culture].incomeMul * ctx.world.sandbox.taxMul;
   const heat = 1 / (1 + p.taxHeat / E.heatYieldDivisor);
@@ -47,7 +59,7 @@ export function projectedYield(ctx: SimContext, p: ProvinceState, f: number): nu
 export function collectTax(ctx: SimContext, realmId: number, provId: number, manual: boolean): number {
   const p = ctx.world.provinces[provId];
   const realm = ctx.world.realms[realmId];
-  if (!p || !realm || p.owner !== realmId || p.controller !== realmId) return 0;
+  if (!p || !realm || p.owner !== realmId || p.controller !== realmId || taxCityId(ctx, provId, realmId) < 0) return 0;
   const f = manual ? E.taxFractionManual : E.taxFractionAuto;
   const gold = projectedYield(ctx, p, f);
   p.prosperity = Math.max(0, p.prosperity - p.prosperity * f * E.taxPoolDrainMul);
@@ -97,13 +109,34 @@ export function deliverTax(ctx: SimContext, realmId: number, amount: number): nu
 /** Total tax assessed but not yet in the treasury — what the player sees as "in transit". */
 export function heldTaxTotal(ctx: SimContext, realmId: number): number {
   let sum = 0;
-  for (const p of ctx.world.provinces) if (p.owner === realmId && p.controller === realmId) sum += p.heldTax;
+  for (const p of ctx.world.provinces) {
+    if (p.owner === realmId && p.controller === realmId && taxCityId(ctx, p.id, realmId) >= 0) sum += p.heldTax;
+  }
   return sum;
 }
 
+/** Assess controlled settlements and return each city's tax pool total for this collection pass. */
+export function collectTaxByCity(ctx: SimContext, realmId: number, manual: boolean): Map<number, number> {
+  const sources = new Map<number, number[]>();
+  for (const p of ctx.world.provinces) {
+    if (p.owner !== realmId || p.controller !== realmId) continue;
+    const cityId = taxCityId(ctx, p.id, realmId);
+    if (cityId < 0) continue;
+    const provinceIds = sources.get(cityId) ?? [];
+    provinceIds.push(p.id);
+    sources.set(cityId, provinceIds);
+  }
+  const totals = new Map<number, number>();
+  for (const [cityId, provinceIds] of sources) {
+    let total = 0;
+    for (const provinceId of provinceIds) total += collectTax(ctx, realmId, provinceId, manual);
+    totals.set(cityId, total);
+  }
+  return totals;
+}
+
 export function collectAll(ctx: SimContext, realmId: number, manual: boolean): number {
-  let sum = 0;
-  for (const p of ctx.world.provinces) if (p.owner === realmId) sum += collectTax(ctx, realmId, p.id, manual);
+  const sum = [...collectTaxByCity(ctx, realmId, manual).values()].reduce((total, value) => total + value, 0);
   if (manual) emit(ctx, 'tax', realmId, { gold: Math.round(sum) }, 'good');
   return sum;
 }
@@ -217,8 +250,7 @@ export function monthlyEconomy(ctx: SimContext): void {
     if (!r.alive) continue;
     // Assessment only: the yield is parked in each province's heldTax and reaches the treasury via
     // a caravan (TaxSystem). Crediting it here is what made the wagon decorative.
-    let assessed = 0;
-    for (const p of w.provinces) if (p.owner === r.id && p.controller === r.id) assessed += collectTax(ctx, r.id, p.id, false);
+    const assessed = [...collectTaxByCity(ctx, r.id, false).values()].reduce((sum, amount) => sum + amount, 0);
     const upkeep = upkeepOf(ctx, r.id);
     r.gold -= upkeep;
     r.manpower = Math.min(r.manpowerMax, r.manpower + r.manpowerRate);

@@ -4,6 +4,12 @@ Date: 2026-12-09 · Status: plan · Scope: `src/engine/sim/{EconomySystem,Courie
 VassalGovernance}.ts`, `src/engine/combat/ArmyManager.ts`, `src/engine/map/Pathfinder.ts`,
 `src/shared/types/world.ts`, `src/ui/*`, `docs/benchmarks/0020`
 
+> **Superseding QA decision (2026-12-09):** the active tax requirement replaces the earlier capital → ruler →
+> nearest-province fallback. Tax is assessed into administering-city pools (settled villages/castles use their
+> generated `hubCity`; each city administers itself; wilderness is not taxable). Each remote city pool can
+> travel only to the controlled, unbesieged capital. If the capital is unavailable, funds stay held; they do
+> not get rerouted. Tax attributed to the capital is settled locally instead of spawning a self-directed wagon.
+
 ## Three complaints
 
 > "Money, tax and anything else happens instantly after a courier goes; taxes should go to the capital by
@@ -54,24 +60,28 @@ accrual (property)  →  caravan (in transit)  →  treasury (spendable)
 - When the caravan departs `heldTax` falls and `cargo` rises. If it is robbed on the road, it is lost.
 - On arrival `realm.gold += cargo`.
 
-### Where it goes: the capital, or else the king
+### Where it goes: administering city → capital only
 
-The rule the user asked for:
+The current rule is one destination, with no fallback:
 
-1. If there is a **capital** and it belongs to the player → there.
-2. If the capital has fallen / is under siege / is not the player's → **the province where the king is**.
-3. If neither exists (the king is at war, the province is occupied) → the caravan goes to the nearest
-   **controlled** province and waits there.
+1. A city administers its own tax; settled villages and castles use their generated `hubCity` when that city
+   is controlled by the same realm.
+2. Wilderness, invalid hubs, and sources whose administering city is not controlled by the source's realm are
+   not assessed or loaded into a tax caravan.
+3. Each city's held pool routes to the realm's controlled, unbesieged capital. A capital that is lost,
+   occupied, besieged, invalid, or missing leaves those pools held; ruler and nearest-province fallbacks are
+   deliberately not used.
+4. Tax already attributed to the capital is credited locally; no capital-to-itself wagon is spawned.
 
-This is a function: `taxDestination(ctx, realmId) → provinceId | -1`.
+This is exposed through `taxCityId(ctx, provinceId, realmId)` and
+`taxDestination(ctx, realmId) → provinceId | -1`.
 
 ### Frequency
 
-- **Automatic**: accrual every month, and a caravan departs at
-  `ECONOMY_BALANCE.taxCaravanInterval` (default 90 days). So instead of small caravans every month there is a
-  full one every three months.
-- **On demand**: if the player says "Send now" the caravan leaves immediately — but it still **spends time on
-  the road**. The price of urgency: `taxExpediteFee`.
+- **Automatic**: monthly assessment is grouped into administering-city pools; at the configured interval
+  (default 90 days), each ready remote pool may dispatch one caravan to the capital.
+- **On demand**: "Send now" dispatches the largest eligible city pool immediately, still using a real route
+  to the capital. A capital pool is settled locally; an empty/unattributed pool never spawns a wagon.
 
 ### Determinism
 
@@ -190,9 +200,10 @@ the tooltip says **what it will do**.
 
 ## Acceptance criteria
 
-- **Tax**: a province's tax is **not** in the treasury the moment it accrues; it enters when the caravan
-  arrives. If the caravan is robbed on the road the money is lost. Caravan route: capital → king → nearest
-  controlled province.
+- **Tax**: assessed yield is attributed to a controlled city pool and is **not** spendable until a real
+  caravan arrives at the capital. Settled satellites use their generated city hub; empty/unassociated land
+  never produces a gold caravan. A lost caravan loses its cargo. If the capital is unavailable, hold the
+  remote city pools without a ruler/nearest-province fallback; settle the capital's own pool locally.
 - **Corps**: once created it moves **together** on one order; the leader computes the route, members follow;
   a detached member catches up or is dropped (counted as defeated in battle).
 - **Road/bridge**: the player can pick two points and draw a road; can place a bridge over a river. The cost

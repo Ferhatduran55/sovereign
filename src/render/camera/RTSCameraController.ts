@@ -1,7 +1,7 @@
 /** RTS camera with a 4-tier semantic zoom continuum (City Interior -> Tactical -> Operational -> Strategic), edge pan and cursor zoom. */
 import * as THREE from 'three';
 import { WORLD_SIZE } from '../../shared/types/world';
-import { clamp, smoothstep } from '../../shared/util/math';
+import { clamp, smoothstep, wrapAngle } from '../../shared/util/math';
 
 export type ZoomTier = 'city' | 'tactical' | 'operational' | 'strategic';
 export const TIER_LIMITS = { city: 46, tactical: 230, operational: 640 } as const;
@@ -35,6 +35,8 @@ export class RTSCameraController {
   private keys = new Set<string>();
   private mouse = { x: 0, y: 0, inside: false };
   private drag: { x: number; y: number; mode: 'pan' | 'rotate' } | null = null;
+  private touchPoints = new Map<number, { x: number; y: number }>();
+  private touchAnchor: { x: number; y: number; distance: number; angle: number; count: number } | null = null;
   private dom: HTMLElement;
   private heightFn: (x: number, z: number) => number = () => 0;
   private cleanup: (() => void)[] = [];
@@ -58,23 +60,19 @@ export class RTSCameraController {
       if (!this.enabled) return;
       const we = e as WheelEvent;
       we.preventDefault();
-      const rect = dom.getBoundingClientRect();
-      const nx = ((we.clientX - rect.left) / rect.width) * 2 - 1;
-      const ny = -(((we.clientY - rect.top) / rect.height) * 2 - 1);
-      const factor = Math.exp(clamp(we.deltaY, -240, 240) * 0.0012 * this.sensitivity);
-      const before = this.goal.dist;
-      this.goal.dist = clamp(before * factor, 14, 1500);
-      if (factor < 1 && this.groundPick) {
-        const g = this.groundPick(nx, ny);
-        if (g) {
-          const k = 1 - this.goal.dist / before;
-          this.goal.x += (g.x - this.goal.x) * k * 0.9;
-          this.goal.z += (g.z - this.goal.z) * k * 0.9;
-        }
-      }
+      const factor = Math.exp(clamp(we.deltaY, -240, 240) * 0.0012);
+      this.zoomByFactor(factor, we.clientX, we.clientY);
     });
     add(dom, 'pointerdown', (e) => {
       const pe = e as PointerEvent;
+      if (pe.pointerType === 'touch') {
+        if (!this.enabled) return;
+        pe.preventDefault();
+        this.touchPoints.set(pe.pointerId, { x: pe.clientX, y: pe.clientY });
+        this.resetTouchAnchor();
+        try { dom.setPointerCapture(pe.pointerId); } catch { /* Some test DOMs do not implement pointer capture. */ }
+        return;
+      }
       if (pe.button === 1) {
         pe.preventDefault();
         this.drag = { x: pe.clientX, y: pe.clientY, mode: pe.shiftKey ? 'rotate' : 'pan' };
@@ -83,6 +81,10 @@ export class RTSCameraController {
     });
     add(window, 'pointermove', (e) => {
       const pe = e as PointerEvent;
+      if (this.touchPoints.has(pe.pointerId)) {
+        this.moveTouchPoint(pe);
+        return;
+      }
       const rect = dom.getBoundingClientRect();
       this.mouse.x = pe.clientX - rect.left;
       this.mouse.y = pe.clientY - rect.top;
@@ -96,7 +98,12 @@ export class RTSCameraController {
         else this.panScreen(dx, dy);
       }
     });
-    add(window, 'pointerup', () => {
+    add(window, 'pointerup', (e) => {
+      this.endTouchPoint((e as PointerEvent).pointerId);
+      this.drag = null;
+    });
+    add(window, 'pointercancel', (e) => {
+      this.endTouchPoint((e as PointerEvent).pointerId);
       this.drag = null;
     });
     add(dom, 'pointerleave', () => {
@@ -110,6 +117,82 @@ export class RTSCameraController {
     const c = Math.cos(this.goal.yaw);
     this.goal.x += (-dx * c - dy * s) * k;
     this.goal.z += (dx * s - dy * c) * k;
+  }
+
+  private resetTouchAnchor(): void {
+    const points = [...this.touchPoints.values()].slice(0, 2);
+    if (points.length === 0) {
+      this.touchAnchor = null;
+      return;
+    }
+    if (points.length === 1) {
+      this.touchAnchor = { ...points[0]!, distance: 0, angle: 0, count: 1 };
+      return;
+    }
+    const [a, b] = points as [{ x: number; y: number }, { x: number; y: number }];
+    this.touchAnchor = {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      distance: Math.hypot(a.x - b.x, a.y - b.y),
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+      count: 2,
+    };
+  }
+
+  private moveTouchPoint(e: PointerEvent): void {
+    if (!this.enabled || !this.touchPoints.has(e.pointerId)) return;
+    this.touchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const points = [...this.touchPoints.values()].slice(0, 2);
+    const previous = this.touchAnchor;
+    if (!previous) {
+      this.resetTouchAnchor();
+      return;
+    }
+    if (previous.count !== points.length) {
+      this.resetTouchAnchor();
+      return;
+    }
+    if (points.length < 2) {
+      // A single finger belongs to map interaction and marquee selection, never camera movement.
+      this.touchAnchor = { ...points[0]!, distance: 0, angle: 0, count: 1 };
+      return;
+    }
+    const [a, b] = points as [{ x: number; y: number }, { x: number; y: number }];
+    const x = (a.x + b.x) / 2;
+    const y = (a.y + b.y) / 2;
+    const distance = Math.hypot(a.x - b.x, a.y - b.y);
+    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    this.panScreen(x - previous.x, y - previous.y);
+    if (previous.distance > 1 && distance > 1) this.zoomByFactor(previous.distance / distance, x, y);
+    this.goal.yaw += wrapAngle(angle - previous.angle) * this.sensitivity;
+    this.touchAnchor = { x, y, distance, angle, count: 2 };
+  }
+
+  private endTouchPoint(pointerId: number): void {
+    if (!this.touchPoints.delete(pointerId)) return;
+    this.resetTouchAnchor();
+  }
+
+  private zoomByFactor(factor: number, clientX?: number, clientY?: number): void {
+    if (!this.enabled || !Number.isFinite(factor) || factor <= 0) return;
+    const before = this.goal.dist;
+    const adjusted = Math.pow(clamp(factor, 0.65, 1.55), this.sensitivity);
+    this.goal.dist = clamp(before * adjusted, 14, 1500);
+    if (adjusted >= 1 || !this.groundPick || clientX === undefined || clientY === undefined) return;
+    const rect = this.dom.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
+    const point = this.groundPick(nx, ny);
+    if (!point) return;
+    const k = 1 - this.goal.dist / before;
+    this.goal.x += (point.x - this.goal.x) * k * 0.9;
+    this.goal.z += (point.z - this.goal.z) * k * 0.9;
+  }
+
+  /** Zoom by a bounded scale factor, for touch-friendly on-screen controls. */
+  zoomBy(factor: number): void {
+    this.zoomByFactor(factor);
   }
 
   setHeightFn(fn: (x: number, z: number) => number): void {

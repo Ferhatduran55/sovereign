@@ -110,7 +110,7 @@ export class SaveLoadPanel {
   private nameInput = '';
 
   constructor(parent: HTMLElement, private saves: SaveStore, private h: SaveLoadHandlers) {
-    this.root = div('overlay hidden');
+    this.root = div('overlay saveload-overlay hidden');
     this.body = div('modal saveload-modal');
     this.root.append(this.body);
     this.root.addEventListener('mousedown', (e) => {

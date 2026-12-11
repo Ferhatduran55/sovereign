@@ -16,7 +16,7 @@ import type { GeoCore } from '../engine/map/WorldGenerator';
 import { ClientWorld } from '../engine/bridge/ClientWorld';
 import { projectGeometryForGuest } from '../engine/bridge/GuestStateProjection';
 import { createUiStore } from '../ui/state/uiState';
-import { NO_SELECTION, ownArmyIds, pruneSelection, resolveArmySelection, resolveEntitySelection, resolveProvinceSelection } from './input/selection';
+import { courierFocusPoint, NO_SELECTION, ownArmyIds, pruneSelection, resolveArmySelection, resolveEntitySelection, resolveProvinceSelection } from './input/selection';
 import type { SelectionWorld } from './input/selection';
 import { resolveHotkey } from './hotkeys';
 import type { HotkeyResult } from './hotkeys';
@@ -46,6 +46,7 @@ import { InfoBoxPanel } from '../ui/InfoBoxPanel';
 import { MainMenu } from '../ui/MainMenu';
 import { LanConnectionTestPanel } from '../ui/LanConnectionTestPanel';
 import { MapCounters } from '../ui/MapCounters';
+import { MobileControls } from '../ui/MobileControls';
 import { PauseMenu, SaveLoadPanel, SettingsPanel } from '../ui/PauseAndSettings';
 import { isWebglFailure, renderFatalScreen } from '../ui/FatalScreen';
 import { SandboxDrawer } from '../ui/SandboxDrawer';
@@ -55,6 +56,7 @@ import { WarCouncilModal } from '../ui/WarCouncilModal';
 type State = 'menu' | 'loading' | 'playing';
 
 const MULTIPLAYER_AUTOSAVE_INTERVAL_MS = 5 * 60 * 1000;
+const MOBILE_ZOOM_FACTOR = 0.82;
 
 function consumeRemoteInviteFromLocation(): string | null {
   try {
@@ -150,6 +152,8 @@ class Game {
   private hud!: HudOverlay;
   private info!: InfoBoxPanel;
   private counters!: MapCounters;
+  private mobileControls!: MobileControls;
+  private mobileOrderTargeting = false;
   private formation!: ArmyFormationModal;
   private council!: WarCouncilModal;
   private diplo!: DiplomacyGovernanceModal;
@@ -323,6 +327,19 @@ class Game {
     this.info = new InfoBoxPanel(this.ui, this.api);
     this.counters = new MapCounters(this.ui, this.api);
     this.counters.hidden = true;
+    this.mobileControls = new MobileControls(this.ui, {
+      openNotifications: () => this.hud.openDrawer('log'),
+      openDiplomacy: () => this.openModal('diplomacy'),
+      openCity: () => this.showCapitalProvince(),
+      openManagement: () => this.openModal('edicts'),
+      openTrade: () => this.hud.openDrawer('couriers'),
+      openAction: () => this.openMobileAction(),
+      toggleOrderMode: () => this.toggleMobileOrderMode(),
+      zoomIn: () => this.scene.controller.zoomBy(MOBILE_ZOOM_FACTOR),
+      zoomOut: () => this.scene.controller.zoomBy(1 / MOBILE_ZOOM_FACTOR),
+      showDetails: () => this.showMobileDetails(),
+      showMap: () => this.showMobileMap(),
+    });
     this.formation = new ArmyFormationModal(this.ui, this.api);
     this.council = new WarCouncilModal(this.ui, this.api);
     this.diplo = new DiplomacyGovernanceModal(this.ui, this.api);
@@ -344,6 +361,12 @@ class Game {
       console.error('[render]', e);
     };
     this.counters.onClickPick = (e) => this.handleClick(e);
+    this.counters.onMobileOrderTarget = (e) => {
+      if (!this.mobileOrderTargeting) return false;
+      this.handleOrder(e);
+      this.setMobileOrderTargeting(false);
+      return true;
+    };
     this.bindInput();
     this.applySettings(this.settings);
     document.title = t('app.title');
@@ -386,6 +409,7 @@ class Game {
     this.lanGame = null;
     this.remoteGame?.dispose();
     this.remoteGame = null;
+    this.mobileControls?.dispose();
     this.detachLanSession();
     this.worker?.terminate();
     this.worker = null;
@@ -407,6 +431,8 @@ class Game {
     document.title = t('app.title');
     this.applyUiScale();
     this.scene.applySettings(s);
+    const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    this.scene.controller.edgePan = s.edgePan && !coarsePointer;
     this.sound.setVolumes({ master: s.master, ambient: s.ambient, sfx: s.sfx, mute: s.mute });
   }
 
@@ -545,6 +571,8 @@ class Game {
     this.menu.hide();
     this.menu.setLoading(null);
     this.hud.show();
+    this.mobileControls.show();
+    this.mobileControls.setNotificationCount(this.hud.unreadNotificationCount());
     this.info.show();
     this.counters.hidden = false;
     this.pause.hide();
@@ -566,6 +594,8 @@ class Game {
     this.menu.hide();
     this.menu.setLoading(null);
     this.hud.show();
+    this.mobileControls.show();
+    this.mobileControls.setNotificationCount(this.hud.unreadNotificationCount());
     this.info.show();
     this.counters.hidden = false;
     this.scene.menuMode = false;
@@ -603,6 +633,8 @@ class Game {
 
   private startNewGame(cfg: NewGameConfig, hostTransport: 'lan' | 'remote' | null): void {
     this.guestView = false;
+    this.setMobileOrderTargeting(false);
+    this.mobileControls.hide();
     this.hostResumeSessionId = null;
     this.remoteGame?.clearSession();
     this.lanGame?.clearSession();
@@ -644,6 +676,8 @@ class Game {
 
   private exitToMenu(): void {
     this.guestView = false;
+    this.setMobileOrderTargeting(false);
+    this.mobileControls.hide();
     this.pendingHostTransport = null;
     this.hostResumeSessionId = null;
     this.remoteGame?.clearSession();
@@ -909,17 +943,116 @@ class Game {
   }
   private selectEntity(kind: 'siege' | 'battle' | 'courier', id: number): void {
     this.applySelection(resolveEntitySelection(kind, id));
+    if (kind === 'courier') {
+      const courier = this.cw.couriers.get(id);
+      if (courier) {
+        const live = courierFocusPoint(courier, this.scene.courierRenderPos(id));
+        this.scene.controller.moveTo(live.x, live.z, 170);
+      }
+    }
     this.sfx('click');
   }
   private clearSelection(): void {
     this.applySelection(NO_SELECTION);
   }
+
+  private setMobileOrderTargeting(active: boolean): void {
+    this.mobileOrderTargeting = active;
+    this.mobileControls?.setOrderMode(active);
+    this.host.classList.toggle('mobile-order-mode', active);
+  }
+
+  private toggleMobileOrderMode(): void {
+    if (this.mobileOrderTargeting) {
+      this.setMobileOrderTargeting(false);
+      return;
+    }
+    if (ownArmyIds(this.selectionWorld(), this.sel).length === 0) {
+      this.hud.toast(t('hud.selectArmyFirst'), 'warn');
+      return;
+    }
+    this.setMobileOrderTargeting(true);
+    this.hud.toast(t('mobile.moveHint'), 'info');
+  }
+
+  private focusCapital(): void {
+    const capital = this.cw.player ? this.geo?.provinces[this.cw.player.capital] : undefined;
+    if (capital) this.scene.controller.moveTo(capital.x, capital.z, 300);
+  }
+
+  private showCapitalProvince(): void {
+    const capital = this.cw.player ? this.geo?.provinces[this.cw.player.capital] : undefined;
+    if (!capital) return;
+    this.selectProvince(capital.id);
+    this.focusCapital();
+  }
+
+  private showMobileDetails(): void {
+    if (this.sel.kind === 'province') {
+      const province = this.geo?.provinces[this.sel.province];
+      if (province) {
+        this.scene.controller.moveTo(province.x, province.z, 145);
+        this.info.show();
+        return;
+      }
+    }
+    if (this.sel.kind === 'armies') {
+      const army = this.cw.armies.get(this.sel.armies[0] ?? -1);
+      if (army) {
+        this.scene.controller.moveTo(army.x, army.z, 145);
+        this.info.show();
+        return;
+      }
+    }
+    if (this.sel.kind === 'siege') {
+      const siege = this.cw.sieges.get(this.sel.id);
+      const province = siege ? this.geo?.provinces[siege.province] : undefined;
+      if (province) {
+        this.scene.controller.moveTo(province.x, province.z, 145);
+        this.info.show();
+        return;
+      }
+    }
+    if (this.sel.kind === 'battle') {
+      const battle = this.cw.battles.get(this.sel.id);
+      if (battle) {
+        this.scene.controller.moveTo(battle.x, battle.z, 145);
+        this.info.show();
+        return;
+      }
+    }
+    if (this.sel.kind === 'courier') {
+      const courier = this.cw.couriers.get(this.sel.id);
+      if (courier) {
+        const point = courierFocusPoint(courier, this.scene.courierRenderPos(this.sel.id));
+        this.scene.controller.moveTo(point.x, point.z, 145);
+        this.info.show();
+        return;
+      }
+    }
+    this.showCapitalProvince();
+  }
+
+  private showMobileMap(): void {
+    this.hud.showMinimap();
+    const capital = this.cw.player ? this.geo?.provinces[this.cw.player.capital] : undefined;
+    const target = capital ?? { x: WORLD_SIZE / 2, z: WORLD_SIZE / 2 };
+    this.scene.controller.moveTo(target.x, target.z, 900);
+  }
+
+  private openMobileAction(): void {
+    const own = ownArmyIds(this.selectionWorld(), this.sel);
+    if (own.length) this.openModal('formation', own[0]);
+    else this.toggleMobileOrderMode();
+  }
+
   private pruneSelection(): void {
     this.applySelection(pruneSelection(this.selectionWorld(), this.sel));
   }
 
   /* ------------------------------------------------------------ modals */
   private openModal(m: ModalName, arg?: number): void {
+    this.setMobileOrderTargeting(false);
     switch (m) {
       case 'formation': this.formation.open(arg ?? this.sel.armies[0] ?? -1); break;
       case 'diplomacy': this.diplo.open('diplomacy'); break;
@@ -944,6 +1077,7 @@ class Game {
 
   private openPause(): void {
     if (this.guestView) return;
+    this.setMobileOrderTargeting(false);
     this.wasPaused = this.cw.paused;
     if (!this.cw.paused) this.send({ type: 'setPaused', paused: true });
     this.pause.show();
@@ -970,7 +1104,7 @@ class Game {
       if (this.state === 'playing' && !(e.target as HTMLElement).closest('.panel, .modal, .disambig')) this.handleOrder(e);
     });
     on<PointerEvent>(canvas, 'pointermove', (e) => {
-      if (this.state !== 'playing') return;
+      if (this.state !== 'playing' || e.pointerType === 'touch') return;
       const now = performance.now();
       if (now - this.lastHover < 90) return;
       this.lastHover = now;
@@ -979,7 +1113,6 @@ class Game {
       this.scene.controller.blocked = false;
     });
     on<KeyboardEvent>(window, 'keydown', (e) => this.onKey(e));
-    this.scene.controller.edgePan = this.settings.edgePan;
     const blockEdge = (e: Event): void => {
       this.scene.controller.blocked = !!(e.target as HTMLElement).closest?.('.panel, .modal, .counter, .stack, .badge, .plate, .pin');
     };
@@ -1047,6 +1180,11 @@ class Game {
   private handleClick(e: PointerEvent): void {
     if (this.state !== 'playing') return;
     this.disambig.classList.add('hidden');
+    if (this.mobileOrderTargeting) {
+      this.handleOrder(e);
+      this.setMobileOrderTargeting(false);
+      return;
+    }
     const hits = this.scene.pick(e.clientX, e.clientY);
     const now = performance.now();
     const same = Math.hypot(e.clientX - this.lastClick.x, e.clientY - this.lastClick.y) < 6 && now - this.lastClick.t < 1400;
@@ -1151,6 +1289,7 @@ class Game {
     if (this.acc > 0.25) {
       this.acc = 0;
       this.hud.update();
+      this.mobileControls.setNotificationCount(this.hud.unreadNotificationCount());
       this.sandbox.sync();
     }
   }

@@ -29,6 +29,12 @@ const { BANNER_BORDERS, BANNER_PATTERNS, DIFFICULTIES, PROVINCE_SCALES, QUALITY_
 const { DIPLOMACY_ACTIONS } = await import('../src/shared/types/diplomacy');
 
 type Dict = Record<string, string>;
+const CHRONICLE_KINDS = [
+  'war', 'peace', 'siegeStart', 'siegeEnd', 'siegeLift', 'battle', 'rout', 'overrun', 'conquest', 'rebel',
+  'courier', 'courierLost', 'caravanLost', 'invest', 'edict', 'treaty', 'succession', 'death', 'coalition',
+  'victory', 'defeat', 'court', 'tax', 'taxSent', 'offer', 'recruit', 'unreachable', 'council', 'report',
+  'season', 'revolt', 'divan', 'migration', 'build',
+] as const;
 const EN = en as unknown as Dict;
 const TR = tr as unknown as Dict;
 
@@ -82,6 +88,7 @@ const CALL_SITE_BOUND: Record<string, string> = {
   'army.of': 'commander name',
   'council.context': 'the live council session',
   'couriers.eta': 'the courier eta, changes every tick',
+  'couriers.taxSources': 'the count of source provinces attributed to the city pool',
   'couriers.rerouted': 'reroute count, live',
   'court.age': 'a character age, live',
   'divan.founding': 'the engine\'s own founding progress, 0..1',
@@ -205,6 +212,7 @@ add('doctrine', DOCTRINE_DEFS.flatMap((doctrine) => [`${doctrine.id}.name`, `${d
 add('edict', EDICT_DEFS.flatMap((edict) => [`${edict.id}.name`, `${edict.id}.desc`]));
 add('unitname', CULTURES.flatMap((culture) => UNIT_TYPES.map((unit) => `${culture}.${unit}`)));
 add('city', ['keep', 'barracks', 'market', 'council', 'granary', 'gates']);
+add('log.kind', CHRONICLE_KINDS);
 for (const reason of ['abandoned', 'invalid', 'expired']) runtimeKeys.add(`siege.lift.${reason}`);
 
 const unresolvedRuntimeKeys = [...runtimeKeys].filter((key) => tt(key) === key).sort();

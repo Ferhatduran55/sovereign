@@ -377,27 +377,31 @@ checks pass. The release gate remains partial until a full 2–6 client campaign
   as described in the confirmed product scope. Resume credentials are kept out of guest projections and
   lobby state.
 
-**Gate (partial):** the 127-check in-memory multiplayer probe, current 30-stage `npm run verify` and optional
+**Gate (partial):** the 127-check in-memory multiplayer probe, current 35-stage `npm run verify` and optional
 three-process localhost Chromium smoke pass. They do not yet prove a campaign-length 2–6-client run
 through host pause/speed, save/load, guest reconnect and victory. The exact installed Chrome/Edge and
 physical LAN/QR-camera matrix and the real-Worker lifecycle/disconnect gate are also still open.
 
 ### 4.4 — Firebase-backed invite-only remote multiplayer
 
-**Status:** implementation integrated and locally verified; the release gate remains open. The remote client,
-room/session orchestration, member-scoped rules, invite-code/URL and QR UI, reconnect/retry/leave flow, and
-preserved LAN/single-player paths pass the 30-stage verification gate, including the 7-check mocked remote
-signaling probe. Detailed milestones, security boundaries, emulator plan, and release gates are recorded in
-[plan 0006](0006-firebase-remote-multiplayer.md) and [ADR-0007](../adr/0007-firebase-control-plane.md).
+**Status:** implementation and Firebase backend deployment are verified; the live-client release gate remains
+open. The remote client, room/session orchestration, member-scoped rules, invite-code/URL and QR UI,
+reconnect/retry/leave flow, and preserved LAN/single-player paths pass the latest 35-stage verification
+gate. UI-position and map-label probes pass 11 and 14 checks, the Chronicle event-filter probe passes, and
+i18n resolves all 348 data-composed labels. Detailed milestones, security boundaries, emulator plan, and release
+gates are recorded in [plan 0006](0006-firebase-remote-multiplayer.md) and
+[ADR-0007](../adr/0007-firebase-control-plane.md).
 
 Firebase Auth, Realtime Database and trusted Cloud Functions coordinate ephemeral rooms, invites, presence
 and WebRTC setup only. The host browser remains authoritative; game state stays on WebRTC DataChannels.
-LAN copy/paste remains independent. This does not add public matchmaking or host migration. The user has
-provided a Firebase project and public client config; values are in ignored `.env.local` and project-wide
-Vercel Preview variables (Production is untouched). Functions and rules are not deployed, and there is no
-emulator-green result, real cross-network join, or STUN/TURN validation. Member-scoped RTDB rules and an Auth/RTDB/Functions Emulator probe are checked in and the probe
-typechecks; emulator execution is blocked because Java is unavailable. Do not call Phase 4.4 or overall
-Phase 4 complete.
+LAN copy/paste remains independent. This does not add public matchmaking or host migration. Firebase RTDB
+rules plus nine Functions are deployed to `sovereign-c4016` in `europe-west1`, and the Windows Auth/RTDB/
+Functions Emulator Suite probe passes 20 checks. The fixed web client is READY/PROMOTED as Vercel deployment
+`dpl_DshbFtDrTkqFg6npji2v25qCqPTp` from commit `b0139a5`, alias
+`https://sovereign-mu-puce.vercel.app`; the guest invite-panel fix is separately deployed as
+`dpl_8ofW73UbMU4EoyR87uxjU797UURU` from commit `689679b`. Live anonymous sign-in, room creation/join,
+gameplay, and cross-network/STUN/TURN validation remain open. `TURN_URLS` is empty (STUN-only); keep Phase
+4.4 and the overall Phase 4 release gate open.
 
 ## Non-goals for the first LAN milestone
 

@@ -305,7 +305,18 @@ export function createHullMaterial(): THREE.ShaderMaterial {
 export interface LabelMeshResult {
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
+  outlineMaterial: THREE.MeshBasicMaterial;
   dispose: () => void;
+}
+
+/** Keep kingdom names legible across operational and strategic views instead of fading in at maximum zoom. */
+export function realmLabelOpacity(distance: number): number {
+  return smoothstep(440, 700, distance);
+}
+
+/** Lighten the realm hue for map lettering while retaining its identity against varied terrain. */
+export function realmLabelFillColor(color: THREE.Color): THREE.Color {
+  return color.clone().lerp(new THREE.Color(0xf2c5b5), 0.34);
 }
 
 /**
@@ -315,13 +326,23 @@ export interface LabelMeshResult {
  * quads along the ribbon and tints them. It used to rasterise the name with the browser's own font on
  * a throwaway canvas, which made the map text both generated and machine-dependent.
  */
-export function buildLabelMesh(label: RealmLabel, text: string, color: THREE.Color, hf: TerrainHeightfield): LabelMeshResult | null {
-  const spine = resample(label.points, 1);
+export function buildLabelMesh(label: RealmLabel, text: string, color: THREE.Color, hf: TerrainHeightfield, viewYaw = 0.35): LabelMeshResult | null {
+  const yaw = Number.isFinite(viewYaw) ? viewYaw : 0.35;
+  const rightX = Math.cos(yaw);
+  const rightZ = -Math.sin(yaw);
+  const first = label.points[0];
+  const last = label.points[label.points.length - 1];
+  if (!first || !last) return null;
+  const readsRight = (last.x - first.x) * rightX + (last.z - first.z) * rightZ >= 0;
+  const points = readsRight ? label.points : [...label.points].reverse();
+  const spine = resample(points, 1);
   if (spine.length < 3) return null;
   const total = spine[spine.length - 1]!.s;
   const atlas = glyphAtlas();
   const spacing = Math.max(1, atlas.capHeight * 0.12);
-  const upper = text.toLocaleUpperCase();
+  // Atlas glyphs are ASCII; decompose accents first so Turkish and other Latin names do not become
+  // a row of question marks when uppercased (Kökhanlık → KOKHANLIK).
+  const upper = text.normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase();
   const letters: Glyph[] = [];
   let tw = 0;
   for (const ch of upper) {
@@ -331,18 +352,16 @@ export function buildLabelMesh(label: RealmLabel, text: string, color: THREE.Col
   }
   if (letters.length === 0 || tw <= 0) return null;
   tw -= spacing;
-  // the text is laid out in atlas pixels first, then scaled so it covers at most 96 % of the spine
-  const letterH0 = clamp(label.thickness * 0.3, 12, 64);
-  const scale0 = letterH0 / atlas.capHeight;
-  let scale = scale0;
-  let len = tw * scale;
-  if (len > total * 0.96) {
-    scale *= (total * 0.96) / len;
-    len = tw * scale;
-  }
+  // Preserve the typeface proportions, but leave a deliberate margin at both ends of the realm
+  // spine. At portrait aspect ratios the former 96% fit pushed long names off-screen and made them
+  // dominate neighboring territories.
+  const desiredHeight = clamp(label.thickness * 0.30, 14, 72);
+  const scale = Math.min(desiredHeight / atlas.capHeight, (total * 0.80) / tw);
+  const len = tw * scale;
   const hh = atlas.capHeight * scale;
   const s0 = Math.max(0, (total - len) / 2);
   const pos: number[] = [];
+  const outlinePos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
   const at = (s: number): { x: number; z: number; tx: number; tz: number } => {
@@ -367,23 +386,37 @@ export function buildLabelMesh(label: RealmLabel, text: string, color: THREE.Col
     const vzb = -pb.tx;
     const half = hh / 2;
     const base = pos.length / 3;
+    // The raw glyph atlas is top-origin. With flipY=true, its top row maps to high V; therefore
+    // the lower ribbon edge samples the glyph's bottom row and the upper edge samples its top row.
+    const bottomV = 1 - (gl.y + gl.h) / atlas.height;
+    const topV = 1 - gl.y / atlas.height;
     const corners: [number, number, number, number][] = [
-      [pa.x - ua * half, pa.z - uz * half, gl.x, gl.y],
-      [pa.x + ua * half, pa.z + uz * half, gl.x, gl.y + gl.h],
-      [pb.x - ub * half, pb.z - vzb * half, gl.x + gl.w, gl.y],
-      [pb.x + ub * half, pb.z + vzb * half, gl.x + gl.w, gl.y + gl.h],
+      [pa.x - ua * half, pa.z - uz * half, gl.x, bottomV],
+      [pa.x + ua * half, pa.z + uz * half, gl.x, topV],
+      [pb.x - ub * half, pb.z - vzb * half, gl.x + gl.w, bottomV],
+      [pb.x + ub * half, pb.z + vzb * half, gl.x + gl.w, topV],
     ];
+    const centerX = (pa.x + pb.x) / 2;
+    const centerZ = (pa.z + pb.z) / 2;
     for (const [px, pz, tx, ty] of corners) {
       pos.push(px, hf.getHeight(px, pz) + 1.5, pz);
-      uv.push(tx / atlas.width, 1 - ty / atlas.height);
+      const ox = centerX + (px - centerX) * 1.12;
+      const oz = centerZ + (pz - centerZ) * 1.12;
+      outlinePos.push(ox, hf.getHeight(ox, oz) + 1.35, oz);
+      uv.push(tx / atlas.width, ty);
     }
     idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     cursor += gl.adv + spacing;
   }
   const g = new THREE.BufferGeometry();
+  const uvAttribute = new THREE.Float32BufferAttribute(uv, 2);
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('uv', uvAttribute);
   g.setIndex(idx);
+  const outlineGeometry = new THREE.BufferGeometry();
+  outlineGeometry.setAttribute('position', new THREE.Float32BufferAttribute(outlinePos, 3));
+  outlineGeometry.setAttribute('uv', uvAttribute);
+  outlineGeometry.setIndex(idx);
   // MeshBasicMaterial.map reads RGB for colour and the texture alpha for transparency. Passing the
   // one-channel atlas as RedFormat made every glyph quad opaque and tinted only its red channel,
   // which appeared as large black/red blocks over the map. Expand coverage into RGBA alpha instead.
@@ -396,19 +429,29 @@ export function buildLabelMesh(label: RealmLabel, text: string, color: THREE.Col
     rgba[offset + 3] = atlas.alpha[i]!;
   }
   const tex = new THREE.DataTexture(rgba, atlas.width, atlas.height, THREE.RGBAFormat, THREE.UnsignedByteType);
+  // The atlas bytes are row-major from the top-left. Flip once on upload so atlas-top is high V;
+  // the lower/upper glyph edges above are mapped to source-bottom/source-top respectively.
+  tex.flipY = true;
   tex.colorSpace = THREE.NoColorSpace;
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
   tex.generateMipmaps = false;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
-  const material = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, opacity: 0, side: THREE.DoubleSide, color });
+  const material = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, opacity: 0, side: THREE.DoubleSide, color: realmLabelFillColor(color) });
+  const outlineMaterial = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, opacity: 0, side: THREE.DoubleSide, color: 0x21130e });
   const mesh = new THREE.Mesh(g, material);
+  const outlineMesh = new THREE.Mesh(outlineGeometry, outlineMaterial);
+  outlineMesh.renderOrder = 11;
+  outlineMesh.frustumCulled = false;
+  mesh.add(outlineMesh);
   mesh.renderOrder = 12;
   mesh.frustumCulled = false;
   mesh.userData.letters = letters.map((l) => ({ ...l }));
+  mesh.userData.labelText = upper;
+  mesh.userData.labelScale = scale;
   mesh.userData.spine = total;
-  return { mesh, material, dispose: () => { g.dispose(); tex.dispose(); material.dispose(); } };
+  return { mesh, material, outlineMaterial, dispose: () => { g.dispose(); outlineGeometry.dispose(); tex.dispose(); material.dispose(); outlineMaterial.dispose(); } };
 }
 
 /** Deterministic tree scatter: [x, z, scale, tint] per tree. */
