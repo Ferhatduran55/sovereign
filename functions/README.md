@@ -3,8 +3,8 @@
 This package contains the trusted, short-lived room and invite control plane for Phase 4.4. It does not
 run the game simulation or persist game state. The host browser remains authoritative; game frames stay
 on WebRTC DataChannels. Default-deny RTDB rules with member-scoped room, presence, and signaling
-permissions plus expiry indexes are checked in. Do not deploy callable room functions until those rules
-pass the Emulator Suite probe.
+permissions plus expiry indexes are checked in. The Windows Emulator Suite probe has passed 20 checks;
+production deployment and live-network validation remain separate release gates.
 
 ## Runtime and local verification
 
@@ -22,11 +22,12 @@ pass the Emulator Suite probe.
   wrapper aligns the Functions Emulator namespace with the `<demo-project>-default-rtdb` instance that loads
   `database.rules.json`; it uses only the isolated demo project, not the live Firebase project. The probe
   refuses non-loopback emulator hosts and clears only the demo project's `rooms` and `inviteIndex` roots.
-- The Windows emulator runs exposed setup mismatches: RTDB rules do not support `numChildren()` (extra
+- The latest user-run Windows Auth/RTDB/Functions Emulator Suite probe passed: `FIREBASE EMULATOR PROBE:
+  PASS (20 checks)`. Earlier runs exposed setup mismatches: RTDB rules do not support `numChildren()` (extra
   presence fields are instead rejected by a `$other` validation rule), Functions dependencies/build output
   must exist before startup, and the Functions Emulator's demo-project namespace must match the default RTDB
-  instance receiving `database.rules.json`. The probe wrapper now aligns those namespaces. The full probe
-  still needs a successful rerun. This sandbox has no Java runtime, so it cannot provide emulator-green evidence.
+  instance receiving `database.rules.json`; the probe wrapper now aligns those namespaces. This sandbox has
+  no Java runtime, so the emulator-green evidence is from the Windows run, not this sandbox.
 - The `@firebase/database-types` override keeps the current Admin SDK dependency tree on the Node 22
   compatible `@firebase/util` release. Revisit/remove it when the Admin SDK dependency constraints move.
 - `firebase.json` configures Functions plus the RTDB rules and emulator. Project-specific browser config
@@ -73,10 +74,10 @@ capacity, membership, and single-use consumption commit atomically. `inviteIndex
 server-only lookup/mirror and never stores the raw code. Cleanup queries sort on each record's
 `expiresAt`; `database.rules.json` currently declares `.indexOn` for `rooms.expiresAt` and
 `inviteIndex.expiresAt`. Rules default to deny, expose only member-scoped room/presence/signaling paths,
-and deny client access to `inviteHashes`, `inviteIndex`, and arbitrary game-state paths. The rules are
-implemented, but must pass the Emulator Suite probe before any deployment.
+and deny client access to `inviteHashes`, `inviteIndex`, and arbitrary game-state paths. The Windows
+Emulator Suite probe passes 20 checks; production deployment and live-network validation remain separate.
 
 The in-memory probe is not proof of RTDB transaction behavior. The opt-in Auth/RTDB/Functions Emulator
-Suite probe covers the Admin adapter, callables, and member-scoped rules, but has not run in this sandbox
-because Java is unavailable. Emulator success, deployment, and physical cross-network/STUN/TURN evidence
-remain separate gates.
+Suite probe covers the Admin adapter, callables, and member-scoped rules; it passed 20 checks in the
+latest Windows run. It has not run in this sandbox because Java is unavailable. Emulator success does not
+establish deployment or physical cross-network/STUN/TURN behavior; those remain separate gates.
