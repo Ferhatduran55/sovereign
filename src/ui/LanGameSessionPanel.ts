@@ -10,6 +10,10 @@ import type {
 } from '../shared/types/multiplayer';
 import type { GuestResumeCredential } from '../shared/types/session';
 import type { SessionLobbyState } from '../shared/types/worldState';
+import {
+  SESSION_QUALITY_LABEL_KEYS,
+  type PeerQualityView,
+} from '../shared/types/sessionControl';
 import { button, clear, div, el, span } from './dom';
 import { LanHostInviteManager } from './LanHostInviteManager';
 import { bound } from './i18n-bindings';
@@ -62,6 +66,8 @@ export class LanGameSessionPanel {
   private link: LanGameSessionLink | null = null;
   private guestIdentity: GuestResumeCredential | null = null;
   private lobbyState: SessionLobbyState | null = null;
+  private quality: Readonly<Record<string, PeerQualityView>> = {};
+  private hostNoticeAcknowledged = false;
   private attached = false;
   private localSignal = '';
   private remoteOffer = '';
@@ -107,6 +113,7 @@ export class LanGameSessionPanel {
   openHost(resumeSessionId?: string): void {
     this.reset();
     this.role = 'host';
+    this.hostNoticeAcknowledged = false;
     this.root.classList.remove('hidden');
     this.hostInvites.open(resumeSessionId);
     this.render();
@@ -148,8 +155,9 @@ export class LanGameSessionPanel {
     this.root.remove();
   }
 
-  setLobbyState(state: SessionLobbyState): void {
+  setLobbyState(state: SessionLobbyState, quality?: Readonly<Record<string, PeerQualityView>>): void {
     this.lobbyState = structuredClone(state);
+    this.quality = quality ? { ...quality } : {};
     if (!this.root.classList.contains('hidden')) this.render();
   }
 
@@ -171,6 +179,7 @@ export class LanGameSessionPanel {
     const shouldDetach = this.attached;
     this.link = null;
     this.attached = false;
+    this.quality = {};
     this.operationId++;
     this.linkEpoch++;
     this.role = null;
@@ -209,6 +218,12 @@ export class LanGameSessionPanel {
   }
 
   private renderHost(): void {
+    if (!this.hostNoticeAcknowledged) {
+      this.body.append(div('hint', t('lanGame.hostNotice')), button(t('lanGame.hostNoticeAck'), () => {
+        this.hostNoticeAcknowledged = true;
+        this.render();
+      }, 'btn'));
+    }
     this.body.append(div('hint', t('lanGame.hostInstruction')), this.hostInvites.render(),
       button(t('lanGame.openRemoteHost'), () => this.handlers.openRemoteHost(), 'btn primary'));
     if (this.lobbyState) this.renderHostLobby(this.lobbyState);
@@ -222,6 +237,8 @@ export class LanGameSessionPanel {
         ? seat.aiControlled ? t('lanGame.aiControlled') : seat.connected ? seat.ready ? t('lanGame.ready') : t('lanGame.connected') : bound('lanGame.disconnected')
         : t('lanGame.openSeat');
       const row = div('lan-game-seat', span('lan-game-seat-name', realm.name), span('lan-game-seat-state', seatStatus));
+      const quality = seat?.peerId ? this.quality[seat.peerId] : undefined;
+      if (quality?.band) row.append(span('lan-game-seat-quality', t(SESSION_QUALITY_LABEL_KEYS[quality.band])));
       if (seat?.reclaimPending) {
         row.append(
           button(t('lanGame.approveReclaim'), () => this.handlers.approveReclaim(seat.peerId, true), 'btn'),

@@ -38,6 +38,8 @@ export interface LanTestLink {
   acceptAnswer(answerText: string): Promise<void>;
   sendProbe(): void;
   close(): void;
+  /** Optional observer channel for probe events; `LanDataChannel` implements it. */
+  subscribeEvents?(listener: (event: LanLinkEvent) => void): () => void;
 }
 
 export interface LanConnectionFactory {

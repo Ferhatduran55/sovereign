@@ -41,11 +41,13 @@ export class LanDataChannel implements LanTestLink, GameSessionPort {
   private closed = false;
   private readonly pendingProbes = new Map<string, number>();
 
+  private readonly subscribers = new Set<(event: LanLinkEvent) => void>();
+
   private constructor(
     private readonly pc: RTCPeerConnection,
     private readonly role: LanRole,
     private readonly sessionId: string,
-    private readonly onEvent: (event: LanLinkEvent) => void,
+    private readonly notify: (event: LanLinkEvent) => void,
   ) {
     pc.addEventListener('connectionstatechange', this.onConnectionStateChange);
     pc.addEventListener('datachannel', this.onDataChannel);
@@ -121,7 +123,7 @@ export class LanDataChannel implements LanTestLink, GameSessionPort {
     const id = crypto.randomUUID();
     this.pendingProbes.set(id, performance.now());
     this.send({ version: LAN_PROTOCOL_VERSION, type: 'ping', sessionId: this.sessionId, id });
-    this.onEvent({ type: 'probe-sent' });
+    this.emit({ type: 'probe-sent' });
   }
 
   sendSessionFrame(frame: string): void {
@@ -145,7 +147,7 @@ export class LanDataChannel implements LanTestLink, GameSessionPort {
 
   private readonly onConnectionStateChange = (): void => {
     if (this.pc.connectionState === 'failed') {
-      this.onEvent({ type: 'error', code: 'connection-failed' });
+      this.emit({ type: 'error', code: 'connection-failed' });
       this.stop('failed');
     } else if (this.pc.connectionState === 'closed') {
       this.stop('closed');
@@ -172,7 +174,7 @@ export class LanDataChannel implements LanTestLink, GameSessionPort {
     channel.onmessage = (event: MessageEvent<unknown>) => this.handleMessage(event.data);
     channel.onclose = () => this.stop('closed');
     channel.onerror = () => {
-      this.onEvent({ type: 'error', code: 'connection-failed' });
+      this.emit({ type: 'error', code: 'connection-failed' });
       this.stop('failed');
     };
   }
@@ -220,14 +222,25 @@ export class LanDataChannel implements LanTestLink, GameSessionPort {
     }
     if (frame.type === 'ping') {
       this.send({ version: LAN_PROTOCOL_VERSION, type: 'pong', sessionId: this.sessionId, id: frame.id });
-      this.onEvent({ type: 'probe-received' });
+      this.emit({ type: 'probe-received' });
       return;
     }
     const sentAt = this.pendingProbes.get(frame.id);
     if (sentAt !== undefined) {
       this.pendingProbes.delete(frame.id);
-      this.onEvent({ type: 'probe-returned', roundTripMs: Math.max(0, Math.round(performance.now() - sentAt)) });
+      this.emit({ type: 'probe-returned', roundTripMs: Math.max(0, Math.round(performance.now() - sentAt)) });
     }
+  }
+
+  /** Additional observers can watch link events without replacing the creator's callback. */
+  subscribeEvents(listener: (event: LanLinkEvent) => void): () => void {
+    this.subscribers.add(listener);
+    return () => { this.subscribers.delete(listener); };
+  }
+
+  private emit(event: LanLinkEvent): void {
+    this.notify(event);
+    for (const listener of [...this.subscribers]) listener(event);
   }
 
   private updateConnected(): void {
@@ -239,7 +252,7 @@ export class LanDataChannel implements LanTestLink, GameSessionPort {
   }
 
   private failProtocol(): void {
-    this.onEvent({ type: 'error', code: 'protocol-error' });
+    this.emit({ type: 'error', code: 'protocol-error' });
     this.stop('failed');
   }
 
@@ -264,7 +277,7 @@ export class LanDataChannel implements LanTestLink, GameSessionPort {
   private setState(next: LanLinkState): void {
     if (this.state === next) return;
     this.state = next;
-    this.onEvent({ type: 'state', state: next });
+    this.emit({ type: 'state', state: next });
   }
 }
 
