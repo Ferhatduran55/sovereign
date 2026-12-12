@@ -4,6 +4,10 @@ import { onLanguageChange, t } from '../shared/i18n';
 import type { PlainKey } from '../shared/i18n';
 import type { GuestResumeCredential } from '../shared/types/session';
 import type { SessionLobbyState } from '../shared/types/worldState';
+import {
+  SESSION_QUALITY_LABEL_KEYS,
+  type PeerQualityView,
+} from '../shared/types/sessionControl';
 import type {
   FirebaseRemoteErrorCode,
   FirebaseRemoteGameHandlers,
@@ -67,6 +71,8 @@ export class FirebaseRemoteGameSessionPanel {
   private inviteInput = '';
   private hostSessionId: string | undefined;
   private lobbyState: SessionLobbyState | null = null;
+  private quality: Readonly<Record<string, PeerQualityView>> = {};
+  private hostNoticeShown = false;
   private gameStatusKey: PlainKey | null = null;
   private gameStatusText: string | null = null;
   private gameStatusKind: 'info' | 'good' | 'error' = 'info';
@@ -108,6 +114,7 @@ export class FirebaseRemoteGameSessionPanel {
     this.role = 'host';
     this.hostSessionId = sessionId;
     this.lobbyState = null;
+    this.hostNoticeShown = false;
     this.root.classList.remove('hidden');
     this.render();
     void this.session.startHost(sessionId);
@@ -137,8 +144,9 @@ export class FirebaseRemoteGameSessionPanel {
     this.root.classList.add('hidden');
   }
 
-  setLobbyState(state: SessionLobbyState): void {
+  setLobbyState(state: SessionLobbyState, quality?: Readonly<Record<string, PeerQualityView>>): void {
     this.lobbyState = structuredClone(state);
+    this.quality = quality ? { ...quality } : {};
     if (!this.root.classList.contains('hidden')) this.render();
   }
 
@@ -226,6 +234,10 @@ export class FirebaseRemoteGameSessionPanel {
         this.body.append(create);
       }
       return;
+    }
+    if (!this.hostNoticeShown) {
+      this.hostNoticeShown = true;
+      this.body.append(div('hint', t('lanGame.hostNotice')));
     }
     this.body.append(div('hint', t('remote.hostInstruction')));
     const invites = div('remote-invites');
@@ -321,6 +333,8 @@ export class FirebaseRemoteGameSessionPanel {
         ? seat.aiControlled ? t('lanGame.aiControlled') : seat.connected ? seat.ready ? t('lanGame.ready') : t('lanGame.connected') : t('remote.guestDisconnected')
         : t('lanGame.openSeat');
       const row = div('lan-game-seat', span('lan-game-seat-name', realm.name), span('lan-game-seat-state', seatStatus));
+      const quality = seat?.peerId ? this.quality[seat.peerId] : undefined;
+      if (quality?.band) row.append(span('lan-game-seat-quality', t(SESSION_QUALITY_LABEL_KEYS[quality.band])));
       if (seat?.reclaimPending) {
         row.append(
           button(t('lanGame.approveReclaim'), () => this.handlers.approveReclaim(seat.peerId, true), 'btn'),

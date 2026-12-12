@@ -26,6 +26,9 @@ import { hashString } from '../shared/util/math';
 import { SaveManager } from './SaveManager';
 import { LanDataChannel } from './multiplayer/LanDataChannel';
 import { HostGameSessionClient } from './multiplayer/HostGameSessionClient';
+import { AdaptivePacingController } from './multiplayer/AdaptivePacingController';
+import { ADAPTIVE_PACING_EVALUATION_INTERVAL_MS } from './multiplayer/adaptivePacing';
+import { SESSION_QUALITY_POLL_INTERVAL_MS } from '../shared/types/sessionControl';
 import type { HostGameSessionEvent } from './multiplayer/HostGameSessionClient';
 import { GuestGameSessionClient } from './multiplayer/GuestGameSessionClient';
 import { FirebaseRemoteGameSession } from './multiplayer/firebase/FirebaseRemoteGameSession';
@@ -143,6 +146,9 @@ class Game {
   private remoteGame: FirebaseRemoteGameSessionPanel | null = null;
   private hostSessionClient: HostGameSessionClient | null = null;
   private guestSessionClient: GuestGameSessionClient | null = null;
+  private readonly adaptivePacing = new AdaptivePacingController();
+  private pacingTimer: number | null = null;
+  private lastAppliedSpeed: number | null = null;
   private guestView = false;
   private pendingHostTransport: 'lan' | 'remote' | null = null;
   private hostResumeSessionId: string | null = null;
@@ -731,6 +737,9 @@ class Game {
         this.geometryBaseline ?? undefined,
       );
       this.hostSessionClient = new HostGameSessionClient(this.worker, link, sessionId, guestGeometry, (event) => this.handleHostSessionEvent(event));
+      this.hostSessionClient.startQualityPolling(SESSION_QUALITY_POLL_INTERVAL_MS);
+      this.adaptivePacing.setEnabled(true);
+      this.startPacingTimer();
       return;
     }
     if (this.worker || this.state !== 'menu') {
@@ -756,8 +765,35 @@ class Game {
   }
 
   private setMultiplayerLobby(state: SessionLobbyState): void {
-    this.lanGame?.setLobbyState(state);
-    this.remoteGame?.setLobbyState(state);
+    this.lanGame?.setLobbyState(state, this.hostSessionClient?.qualitySnapshot());
+    this.remoteGame?.setLobbyState(state, this.hostSessionClient?.qualitySnapshot());
+  }
+
+  /**
+   * Host-only pacing. The controller may only move within the existing
+   * `clamp(1..5)` range; the resulting change is posted as a normal `setSpeed`
+   * command, so guests receive it through the Worker exactly as a manual change.
+   */
+  private applyAdaptivePacing(): void {
+    const host = this.hostSessionClient;
+    if (!host || this.guestSessionClient || this.state !== 'playing' || this.cw.victory) return;
+    const current = this.lastAppliedSpeed ?? this.cw.speed;
+    const decision = this.adaptivePacing.evaluate(current, host.qualitySummary(), Date.now());
+    if (!decision?.changed || decision.speed === current) return;
+    this.lastAppliedSpeed = decision.speed;
+    this.send({ type: 'setSpeed', speed: decision.speed });
+  }
+
+  private startPacingTimer(): void {
+    this.stopPacingTimer();
+    this.pacingTimer = window.setInterval(() => this.applyAdaptivePacing(), ADAPTIVE_PACING_EVALUATION_INTERVAL_MS);
+  }
+
+  private stopPacingTimer(): void {
+    if (this.pacingTimer !== null) {
+      window.clearInterval(this.pacingTimer);
+      this.pacingTimer = null;
+    }
   }
 
   private handleLanLinkState(role: LanGameRole, link: LanGameSessionLink, state: LanLinkState): void {
@@ -781,6 +817,8 @@ class Game {
       void this.fulfillGuestSaveRequest(event.peerId, event.requestId);
       return;
     }
+    // Quality samples feed the pacing controller; they carry no game state.
+    if (event.type === 'quality') return;
     const status = event.status;
     if (status.state === 'ready') this.setMultiplayerStatus('lanGame.status.hostReady', 'good');
     else if (status.state === 'lobby') this.setMultiplayerLobby(status.lobby);
@@ -846,6 +884,9 @@ class Game {
     const guest = this.guestSessionClient;
     this.hostSessionClient = null;
     this.guestSessionClient = null;
+    this.adaptivePacing.setEnabled(false);
+    this.lastAppliedSpeed = null;
+    this.stopPacingTimer();
     host?.dispose();
     if (guest) {
       guest.dispose();
@@ -1131,7 +1172,7 @@ class Game {
     switch (a.kind) {
       case 'closeDisambig': this.disambig.classList.add('hidden'); break;
       case 'closeSettings': this.settingsPanel.close(); break;
-      case 'speed': this.send({ type: 'setSpeed', speed: a.speed }); break;
+      case 'speed': this.lastAppliedSpeed = a.speed; this.send({ type: 'setSpeed', speed: a.speed }); break;
       case 'corps': {
         this.send({ type: 'corps', key: a.key, ids: this.sel.armies });
         this.hud.toast(t('hud.groupAssigned', { n: a.key }), 'info');

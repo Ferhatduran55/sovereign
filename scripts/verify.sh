@@ -53,6 +53,8 @@ run "Mobile interaction probe" run_ts scripts/mobileprobe.ts
 run "Chronicle event-filter probe" run_ts scripts/chronicleprobe.ts
 run "map realm label probe" run_ts scripts/maplabelprobe.ts
 run "multiplayer protocol probe" run_ts scripts/multiplayerprobe.ts
+run "session quality probe" run_ts scripts/sessionQualityProbe.ts
+run "LAN quality UI probe" run_ts scripts/lanGameQualityUiProbe.ts
 run "Firebase config/ICE probe" run_ts scripts/firebaseprobe.ts
 run "Firebase remote room/signaling probe" run_ts scripts/firebaseRemoteSessionProbe.ts
 run "Firebase remote join panel probe" run_ts scripts/firebaseRemotePanelProbe.ts

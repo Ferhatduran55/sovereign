@@ -4,15 +4,27 @@ import type { GeometryPacket } from '../../shared/types/world';
 import { encodeGuestGeometryPacket } from './geometryTransfer';
 import { parseGameSessionFrame } from '../../shared/types/session';
 import type { GameSessionPort } from '../../shared/types/session';
+import { SessionQualitySampler, type ProbeCapableLink } from './SessionQualitySampler';
+import { SessionQualityTracker } from './SessionQualityTracker';
+import { SESSION_QUALITY_POLL_INTERVAL_MS, type PeerQualityView, type SessionQualityBand, type SessionQualitySummary } from '../../shared/types/sessionControl';
+import type { LanLinkEvent } from '../../shared/types/multiplayer';
 
 export type HostGameSessionEvent =
   | { type: 'status'; status: WorkerSessionStatus }
   | { type: 'save-request'; peerId: string; requestId: number }
+  | { type: 'quality'; peerId: string; rttMs: number; band: SessionQualityBand }
   | { type: 'bridge-error'; reason: 'invalid-peer-frame' | 'invalid-worker-frame' | 'transport-error' };
 
 interface HostPeerPortState {
   peerId: string | null;
   unsubscribe: () => void;
+  sampler: SessionQualitySampler | null;
+}
+
+/** A data channel that can also answer latency probes; the plain test link cannot. */
+export interface QualityCapablePort extends GameSessionPort {
+  sendProbe?(): void;
+  subscribeEvents?(listener: (event: LanLinkEvent) => void): () => void;
 }
 
 /**
@@ -25,6 +37,9 @@ export class HostGameSessionClient {
   private readonly portsByPeer = new Map<string, GameSessionPort>();
   private readonly geometrySending = new Set<string>();
   private readonly geometrySent = new Set<string>();
+  private readonly quality = new SessionQualityTracker();
+  private readonly samplers = new Map<GameSessionPort, SessionQualitySampler>();
+  private qualityPolling: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
 
   constructor(
@@ -42,7 +57,7 @@ export class HostGameSessionClient {
 
   addPeerPort(port: GameSessionPort): boolean {
     if (this.disposed || this.peerPorts.has(port)) return false;
-    const state: HostPeerPortState = { peerId: null, unsubscribe: () => undefined };
+    const state: HostPeerPortState = { peerId: null, unsubscribe: () => undefined, sampler: null };
     state.unsubscribe = port.subscribeSessionFrames((frame) => this.forwardPeerFrame(port, frame));
     this.peerPorts.set(port, state);
     return true;
@@ -53,8 +68,14 @@ export class HostGameSessionClient {
     if (!state) return false;
     this.peerPorts.delete(port);
     state.unsubscribe();
+    const sampler = this.samplers.get(port);
+    if (sampler) {
+      sampler.stop();
+      this.samplers.delete(port);
+    }
     if (state.peerId) {
       if (this.portsByPeer.get(state.peerId) === port) this.portsByPeer.delete(state.peerId);
+      this.quality.remove(state.peerId);
       this.geometrySending.delete(state.peerId);
       this.geometrySent.delete(state.peerId);
       try {
@@ -64,6 +85,61 @@ export class HostGameSessionClient {
       }
     }
     return true;
+  }
+
+  /**
+   * Starts sampling one seat's round-trip time. The host learns the peer id from
+   * the guest's `join` frame, so sampling cannot begin before that point.
+   */
+  trackQuality(port: QualityCapablePort, peerId: string): boolean {
+    if (this.disposed || this.samplers.has(port) || !port.sendProbe || !port.subscribeEvents) return false;
+    const sampler = new SessionQualitySampler(port as ProbeCapableLink, peerId, {
+      onSample: (sample) => {
+        this.quality.record(sample);
+        this.onEvent({ type: 'quality', peerId: sample.peerId, rttMs: sample.rttMs, band: sample.band });
+      },
+    });
+    this.samplers.set(port, sampler);
+    return true;
+  }
+
+  /** Periodic sampling is host-side only; guests never probe back. */
+  startQualityPolling(intervalMs = SESSION_QUALITY_POLL_INTERVAL_MS): void {
+    if (this.qualityPolling !== null || intervalMs <= 0) return;
+    this.qualityPolling = setInterval(() => {
+      for (const sampler of this.samplers.values()) sampler.sampleNow();
+    }, intervalMs);
+  }
+
+  stopQualityPolling(): void {
+    if (this.qualityPolling !== null) {
+      clearInterval(this.qualityPolling);
+      this.qualityPolling = null;
+    }
+  }
+
+  qualitySummary(nowMs = Date.now()): SessionQualitySummary {
+    return this.quality.summary(nowMs);
+  }
+
+  /** Lobby projection input: one entry per seat the host has heard from. */
+  qualitySnapshot(): Record<string, PeerQualityView> {
+    const snapshot: Record<string, PeerQualityView> = {};
+    for (const peerId of this.quality.peerIds()) {
+      const state = this.quality.get(peerId);
+      if (state) snapshot[peerId] = { band: state.band, rttMs: state.rttMs };
+    }
+    return snapshot;
+  }
+
+  peerQuality(peerId: string): {
+    rttMs: number | null;
+    band: SessionQualityBand | null;
+    /** Wall clock of the last accepted sample; null means "never measured". */
+    sampledAtMs: number | null;
+  } | null {
+    const state = this.quality.get(peerId);
+    return state ? { rttMs: state.rttMs, band: state.band, sampledAtMs: state.sampledAtMs } : null;
   }
 
   completeGuestSaveRequest(peerId: string, requestId: number, saved: boolean): boolean {
@@ -85,6 +161,9 @@ export class HostGameSessionClient {
     this.portsByPeer.clear();
     this.geometrySending.clear();
     this.geometrySent.clear();
+    this.stopQualityPolling();
+    for (const sampler of this.samplers.values()) sampler.stop();
+    this.samplers.clear();
     this.unsubscribeWorker();
     try {
       this.worker.postMessage({ type: 'sessionStop' } satisfies WorkerRequest);
@@ -109,6 +188,7 @@ export class HostGameSessionClient {
       }
       state.peerId = parsed.value.peerId;
       this.portsByPeer.set(parsed.value.peerId, port);
+      this.trackQuality(port as QualityCapablePort, parsed.value.peerId);
     } else if (!state.peerId || state.peerId !== parsed.value.peerId || this.portsByPeer.get(state.peerId) !== port) {
       this.onEvent({ type: 'bridge-error', reason: 'invalid-peer-frame' });
       return;
