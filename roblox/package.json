@@ -1,0 +1,19 @@
+{
+  "name": "sovereign-roblox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Project Sovereign for Roblox: server-authoritative grand strategy in Luau, compiled from TypeScript.",
+  "scripts": {
+    "build": "rbxtsc",
+    "watch": "rbxtsc -w",
+    "typecheck": "rbxtsc --noEmit",
+    "verify": "bash scripts/gates.sh",
+    "gen-trig": "node scripts/gen-trig-table.mjs",
+    "gen-gradient": "node scripts/gen-gradient-table.mjs"
+  },
+  "devDependencies": {
+    "@rbxts/compiler-types": "2.3.0-types.2",
+    "@rbxts/types": "1.0.965",
+    "roblox-ts": "2.3.0"
+  }
+}

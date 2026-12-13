@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Shared harness for running compiled Luau modules outside Roblox.
+
+The compiled `.lua` files reach for `game:GetService(...)` and `TS.import(...)`,
+neither of which exists in the Luau CLI. This module supplies both:
+
+- `unimport` rewrites each compiled `local x = TS.import(script, service, "a", "b")`
+  into `local x = <binding>`, resolving by module *path*. Matching on the
+  compiler's local name is a trap: `worldgen.ts` imports `engine/world` into a
+  local called `_world`, and the harness also has a `shared/types/world` module,
+  so a name-based rewrite silently substitutes the wrong table. That cost a
+  debugging round; the path table below is the fix.
+- `MODULE_RESOLVER` installs a `TS.import` shim plus a `game` stub before any
+  module body runs, because a module can import another at load time.
+
+Modules must be registered as they are defined, not afterwards, for the same
+reason.
+"""
+
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "out"
+LUAU = Path("/tmp/luau-src/luau")
+
+# module path -> harness binding name
+IMPORT_PATHS = {
+    "shared/util/bit": "__BIT",
+    "shared/util/trig-table": "__TABLE",
+    "shared/util/trig": "__TRIG",
+    "shared/util/gradient-table": "__GRAD",
+    "shared/util/hash": "HASH",
+    "shared/util/math": "MATH",
+    "shared/types/clock": "__CLOCK",
+    "shared/types/culture": "__CULTURE",
+    "shared/types/world": "WORLD",
+    "data/registry": "__REGISTRY",
+    "data/balance": "__BALANCE",
+    "data/units": "UNITS",
+    "data/cultures": "CULTURES",
+    "engine/world": "ENGINE",
+    "engine/combat/battle": "BATTLE",
+    "server/remotes": "REMOTES",
+    "server/campaign": "CAMPAIGN",
+    "server/selfcheck": "SELFCHECK",
+    "engine/worldgen": "WORLDGEN",
+}
+
+# Every compiled module the offline gates load, in dependency order: a module may
+# only import something defined above it, because registration is what makes an
+# import resolvable.
+MODULES = [
+    ("shared/util/bit", "__BIT"),
+    ("shared/util/trig-table", "__TABLE"),
+    ("shared/util/trig", "__TRIG"),
+    ("shared/util/gradient-table", "__GRAD"),
+    ("shared/util/hash", "HASH"),
+    ("shared/util/math", "MATH"),
+    ("shared/types/clock", "__CLOCK"),
+    ("shared/types/culture", "__CULTURE"),
+    ("data/registry", "__REGISTRY"),
+    ("data/balance", "__BALANCE"),
+    ("data/units", "UNITS"),
+    ("data/cultures", "CULTURES"),
+    ("shared/types/world", "WORLD"),
+    ("engine/world", "ENGINE"),
+    ("engine/worldgen", "WORLDGEN"),
+    ("engine/combat/battle", "BATTLE"),
+]
+
+# Installed after `roblox_stub.ROBLOX_STUB`, which already provides `game`.
+MODULE_REGISTRY = """
+local MODULES = {}
+local function registerModule(path, tbl) MODULES[path] = tbl end
+local function resolveImport(_, _, path)
+  local m = MODULES[path]
+  if m == nil then error("harness: module not registered: " .. tostring(path)) end
+  return m
+end
+TS = { import = resolveImport }
+"""
+
+MODULE_RESOLVER = """
+-- Stand-ins for the Roblox globals the compiled modules touch at load time.
+-- TS.import is routed through the table registry so a module can import another
+-- while it is being defined; GetService returns an opaque table because the
+-- resolver only ever looks at the import path, never the service.
+game = { GetService = function(name) return { __service = name } end }
+local MODULES = {}
+local function registerModule(path, tbl) MODULES[path] = tbl end
+local function resolveImport(_, _, path)
+  local m = MODULES[path]
+  if m == nil then error("harness: module not registered: " .. tostring(path)) end
+  return m
+end
+"""
+
+
+def chunk(rel: str) -> str:
+    """One compiled module, minus the RuntimeLib require on line 1."""
+    src = (OUT / f"{rel}.lua").read_text()
+    return "\n".join(src.split("\n")[1:])
+
+
+def unimport(src: str) -> str:
+    """Resolve every TS.import in a compiled module to a harness binding."""
+
+    def path_of(args: str) -> str:
+        return "/".join(re.findall(r'"([^"]+)"', args))
+
+    def repl(match: "re.Match[str]") -> str:
+        name = match.group(1)
+        path = path_of(match.group(2))
+        target = IMPORT_PATHS.get(path)
+        if target is None:
+            raise KeyError(f"no harness binding for {path} (imported as {name})")
+        return f"local {name} = {target}"
+
+    src = re.sub(r"^local TS = .*$", "", src, flags=re.M)
+    src = re.sub(r'^local (\w+) = TS\.import\(script, [^\n]*?, ("[^\n]*?")\)$', repl, src, flags=re.M)
+    # Member-access imports inline:  TS.import(...).foo
+    src = re.sub(
+        r'TS\.import\(script, [^\n]*?, ("[^\n]*?")\)',
+        lambda m: IMPORT_PATHS.get(path_of(m.group(1)), "nil"),
+        src,
+    )
+    return src
+
+
+def module_expr(rel: str, binding: str, aliases: dict) -> str:
+    """A `local BINDING=(function() <module> end)()` plus its registration."""
+    body = unimport(chunk(rel))
+    for name, target in aliases.items():
+        body = re.sub(rf"^local {re.escape(name)} = .*$", "", body, flags=re.M) if target is None else body
+    return f'local {binding}=(function()\n{body}\nend)()'
+
+
+def run(program: str, *args: str, timeout: int = 300) -> tuple[int, str, str]:
+    """Run a Luau program and return (exit code, stdout, stderr)."""
+    path = ROOT / ".harness.luau"
+    # argv is declared first: the probe reads `arg` at its own top level, and a
+    # declaration appended after it is not yet in scope while it runs.
+    argv = "{" + ", ".join(repr(a) for a in args) + "}"
+    path.write_text(f"local arg = {argv}\n" + program)
+    try:
+        # -O2 is the level Roblox compiles scripts at; the CLI defaults to -O1,
+        # which is measurably slower and misrepresents server cost.
+        r = subprocess.run([str(LUAU), "-O2", str(path)], capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout, r.stderr
+    finally:
+        pass  # keep the program for inspection

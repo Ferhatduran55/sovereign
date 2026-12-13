@@ -1,0 +1,27 @@
+{
+  "name": "Sovereign",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "shared": { "$path": "out/shared" },
+      "data": { "$path": "out/data" },
+      "include": { "$path": "include" }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "server": { "$path": "out/server" }
+    },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "engine": { "$path": "out/engine" }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "client": { "$path": "out/client" }
+      }
+    }
+  }
+}

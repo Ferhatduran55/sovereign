@@ -1,0 +1,13 @@
+# Compiler output. Reproducible with `npm run build`; committing it would make
+# every source change a two-file diff and invite hand-edits to generated Luau.
+out/
+
+# Harness scratch files. The gates write these and unlink them, but a crashed run
+# leaves one behind and it is large.
+.harness.luau
+.datacheck.luau
+.worldgen.luau
+.parity-bulk.mjs
+__pycache__/
+
+# node_modules is handled by the repo-root ignore.
