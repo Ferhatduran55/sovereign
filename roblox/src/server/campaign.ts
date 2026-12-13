@@ -78,7 +78,14 @@ export interface CampaignLoop {
 export function startCampaign(
   world: WorldState,
   onReplicate: (w: WorldState) => void,
-  humanRealms: Array<number> = [],
+  /**
+   * Realms a human is currently commanding.
+   *
+   * A function rather than a list because the answer changes while the loop runs: a
+   * player joins, takes a realm away from the AI, and leaves again. Capturing a list at
+   * boot would leave the AI playing a human's realm for the rest of the server's life.
+   */
+  humanRealms: () => Array<number>,
 ): CampaignLoop {
   assertDefinitions();
   if (world.realms.size() < 2) {
@@ -116,7 +123,7 @@ export function startCampaign(
         while (accumulator >= tickSeconds && budget < MAX_CATCHUP_TICKS) {
           accumulator -= tickSeconds;
           budget += 1;
-          step(world, runtime, humanRealms);
+          step(world, runtime, humanRealms());
         }
         if (budget === MAX_CATCHUP_TICKS) accumulator = 0;
       }

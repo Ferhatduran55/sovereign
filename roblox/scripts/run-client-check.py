@@ -199,7 +199,49 @@ check("selection is recorded", hud.selected == 7, tostring(hud.selected))
 hud:clearSelection()
 check("selection clears", hud.selected == -1)
 
--- 10. a province panel renders
+-- 10. the diplomacy panel offers exactly what the server will allow -----------
+local warCalls, peaceCalls = {}, {}
+local diplo = HUD.createDiplomacyPanel(game.GetService("Players").LocalPlayer:WaitForChild("PlayerGui"), {
+  onWar = function(t) warCalls[#warCalls + 1] = t end,
+  onPeace = function(t) peaceCalls[#peaceCalls + 1] = t end,
+  onAccept = function(t) end,
+})
+check("the diplomacy panel starts closed", diplo.isOpen() == false)
+diplo:open()
+check("the diplomacy panel opens", diplo:isOpen() == true)
+
+local rows = {
+  { id = 2, name = "Realm 3", bordering = true, atWar = false },
+  { id = 5, name = "Realm 6", bordering = true, atWar = true },
+  { id = 7, name = "Realm 8", bordering = false, atWar = false },
+}
+diplo:update(rows, 0)
+local view = diplo:view()
+check("the panel draws one row per realm", #view == 3, tostring(#view))
+-- A bordering, peaceful realm offers war but not peace.
+check("a bordering peaceful realm offers war", view[1].warVisible == true)
+check("a bordering peaceful realm does not offer peace", view[1].peaceVisible == false)
+-- An enemy offers peace but not war.
+check("an enemy offers peace", view[2].peaceVisible == true)
+check("an enemy does not offer war", view[2].warVisible == false)
+-- A realm we do not border offers neither. This is the case that stops the client
+-- from advertising a war the server's declaration check would refuse.
+check("a distant realm offers neither", view[3].warVisible == false and view[3].peaceVisible == false)
+
+diplo:pressWar(2)
+check("pressing war sends that row's realm", #warCalls == 1 and warCalls[1] == 2,
+  string.format("%d calls, first %s", #warCalls, tostring(warCalls[1])))
+-- Pressing an action a row does not offer must do nothing at all.
+diplo:pressWar(7)
+check("pressing war on a distant realm does nothing", #warCalls == 1, tostring(#warCalls))
+diplo:pressPeace(5)
+check("pressing peace sends that row's realm", #peaceCalls == 1 and peaceCalls[1] == 5,
+  string.format("%d calls, first %s", #peaceCalls, tostring(peaceCalls[1])))
+
+diplo:close()
+check("the diplomacy panel closes", diplo.isOpen() == false)
+
+-- 11. a province panel renders
 hud:setProvince("Province 12", "realm 3", "castle", 850)
 check("province panel accepts a province", true)
 

@@ -78,8 +78,11 @@ MODULES = [
     ("engine/army/siege", "SIEGE"),
     ("engine/ai/campaign", "AI"),
     ("engine/army/day", "DAY"),
+    ("engine/fog", "FOG"),
     # Server modules, last: the client gate encodes its frame with the server's own
     # encoders, so the two cannot drift into a wire format only one side understands.
+    ("server/session", "SESSION"),
+    ("server/diplomacy", "DIPLOMACY"),
     ("server/remotes", "REMOTES"),
 ]
 

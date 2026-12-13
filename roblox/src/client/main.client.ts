@@ -27,7 +27,7 @@
 import { TICKS_PER_DAY, yearOf } from "shared/types/clock";
 import { buildMap, mapCentre, mapExtent, updateMap, MapModel } from "client/map/renderer";
 import { createArmyModel, updateArmies, ArmyModel } from "client/map/armies";
-import { createHud, Hud } from "client/hud/hud";
+import { createDiplomacyPanel, createHud, DiplomacyPanel, RealmRow, Hud } from "client/hud/hud";
 import { WORLD_TO_STUD } from "client/map/palette";
 import { garrisonOf } from "engine/army/siege";
 
@@ -37,6 +37,8 @@ const requestSpeed = remotesFolder.WaitForChild("RequestSpeed") as RemoteEvent;
 const requestOrder = remotesFolder.WaitForChild("RequestOrder") as RemoteEvent;
 const orderReply = remotesFolder.WaitForChild("OrderReply") as RemoteEvent;
 const assignment = remotesFolder.WaitForChild("Assignment") as RemoteEvent;
+const requestDiplomacy = remotesFolder.WaitForChild("RequestDiplomacy") as RemoteEvent;
+const diplomacyReply = remotesFolder.WaitForChild("DiplomacyReply") as RemoteEvent;
 
 /** A frame flattened into what the client draws. See `broadcastWorld`. */
 interface Frame {
@@ -46,7 +48,10 @@ interface Frame {
   realms: Array<number>;
   provinces: Array<number>;
   armies: Array<number>;
-  wars: Array<{ a: number; b: number; startedYear: number }>;
+  /** Flat triples: a, b, startedYear. */
+  wars: Array<number>;
+  /** Realm ids whose border the viewer touches. */
+  borders: Array<number>;
 }
 
 const PROVINCE_STRIDE = 8;
@@ -56,6 +61,7 @@ let lastFrame: Frame | undefined;
 let mapModel: MapModel | undefined;
 let armyModel: ArmyModel | undefined;
 let hud: Hud | undefined;
+let diplomacy: DiplomacyPanel | undefined;
 /** The realm this client was assigned by the server, learned from its own armies. */
 let myRealm = -1;
 
@@ -82,14 +88,39 @@ lighting.Ambient = Color3.fromRGB(64, 60, 54);
 lighting.OutdoorAmbient = Color3.fromRGB(80, 76, 68);
 lighting.Brightness = 2;
 
+// ── diplomacy panel ───────────────────────────────────────────────────────
+function buildDiplomacy(): void {
+  diplomacy = createDiplomacyPanel(playerGui, {
+    onWar: (target: number) => requestDiplomacy.FireServer("war", target),
+    onPeace: (target: number) => requestDiplomacy.FireServer("peace", target),
+    onAccept: (target: number) => requestDiplomacy.FireServer("accept", target),
+  });
+}
+
 // ── HUD ───────────────────────────────────────────────────────────────────
 hud = createHud(playerGui, {
-  onOrder(armyId: number, provinceId: number) {
-    requestOrder.FireServer(armyId, provinceId);
-  },
-  onSpeed(speed: number) {
-    requestSpeed.FireServer(speed);
-  },
+  onOrder: (armyId: number, provinceId: number) => requestOrder.FireServer(armyId, provinceId),
+  onSpeed: (speed: number) => requestSpeed.FireServer(speed),
+});
+buildDiplomacy();
+
+const diplomacyButton = new Instance("TextButton");
+diplomacyButton.Name = "DiplomacyToggle";
+diplomacyButton.AnchorPoint = new Vector2(1, 0);
+diplomacyButton.Position = new UDim2(1, -16, 0, 16);
+diplomacyButton.Size = new UDim2(0, 132, 0, 32);
+diplomacyButton.BackgroundColor3 = Color3.fromRGB(23, 19, 15);
+diplomacyButton.BackgroundTransparency = 0.2;
+diplomacyButton.BorderSizePixel = 0;
+diplomacyButton.Font = Enum.Font.GothamBold;
+diplomacyButton.TextSize = 14;
+diplomacyButton.TextColor3 = Color3.fromRGB(196, 156, 74);
+diplomacyButton.Text = "diplomacy";
+diplomacyButton.Parent = playerGui;
+diplomacyButton.MouseButton1Click.Connect(() => {
+  if (diplomacy === undefined) return;
+  if (diplomacy.isOpen()) diplomacy.close();
+  else diplomacy.open();
 });
 
 // ── frame handling ────────────────────────────────────────────────────────
@@ -101,9 +132,10 @@ worldFrame.OnClientEvent.Connect(
     realms: Array<number>,
     provinces: Array<number>,
     armies: Array<number>,
-    wars: Array<{ a: number; b: number; startedYear: number }>,
+    wars: Array<number>,
+    borders: Array<number>,
   ) => {
-    lastFrame = { tick, paused, speed, realms, provinces, armies, wars };
+    lastFrame = { tick, paused, speed, realms, provinces, armies, wars, borders };
 
     if (mapModel === undefined) {
       mapModel = buildMap(provinces, game.GetService("Workspace"));
@@ -132,6 +164,24 @@ worldFrame.OnClientEvent.Connect(
       }
     }
     hud?.setTop(tick, paused, speed, myRealm, myRealm >= 0 ? myProvinces : provinceCount, myRealm >= 0 ? myArmies : armyCount);
+
+    // Diplomacy rows, rebuilt from the frame rather than tracked separately: the frame
+    // is the only thing that knows which wars exist, and a panel that keeps its own copy
+    // of the war list is a panel that goes stale the first time an AI makes peace.
+    if (diplomacy !== undefined && myRealm >= 0) {
+      const rows = new Array<RealmRow>();
+      for (let i = 0; i < realms.size(); i += 5) {
+        const id = realms[i];
+        const alive = realms[i + 1] === 1;
+        if (!alive || id === myRealm) continue;
+        let atWarWith = false;
+        for (let w = 0; w + 3 <= wars.size(); w += 3) {
+          if ((wars[w] === myRealm && wars[w + 1] === id) || (wars[w] === id && wars[w + 1] === myRealm)) atWarWith = true;
+        }
+        rows.push({ id, name: `Realm ${id + 1}`, bordering: borders.indexOf(id) >= 0, atWar: atWarWith });
+      }
+      diplomacy.update(rows, 0);
+    }
   },
 );
 

@@ -22,9 +22,17 @@ function men(n: number): string {
   return n >= 1000 ? `${math.floor(n / 100) / 10}k` : `${n}`;
 }
 
+/**
+ * Same rule as `DiplomacyCallbacks`: properties, not methods. `onOrder` is *already*
+ * an arrow property and the order path worked; `onSpeed` was declared with method
+ * syntax and compiled to `callbacks:onSpeed(speed)` — which passes the callbacks table
+ * as `self` and sends the *speed* where `requestSpeed.FireServer` expected nothing
+ * else. It happened to send a number either way, so the speed buttons worked by
+ * accident with every click reporting `self`.
+ */
 export interface HudCallbacks {
-  onOrder(armyId: number, provinceId: number): void;
-  onSpeed(speed: number): void;
+  onOrder: (armyId: number, provinceId: number) => void;
+  onSpeed: (speed: number) => void;
 }
 
 export interface Hud {
@@ -164,3 +172,224 @@ export function createHud(playerGui: Instance, callbacks: HudCallbacks): Hud {
 
   return hud;
 }
+
+/**
+ * The diplomacy panel: who you can fight, who you are fighting, and how to stop.
+ *
+ * A strategy game's diplomacy is usually a list of names, which is a list nobody reads.
+ * What a player actually needs to decide is "can I attack this one" and "can I get out
+ * of this war", so the panel shows each bordering realm with what the server will let
+ * you do to it, and each war you are in with a peace button.
+ *
+ * The panel never decides anything. It sends a request and shows the server's answer in
+ * the status line; a refusal arrives with a reason, and the list refreshes on the next
+ * frame. That is the only version that cannot lie about what the game will allow.
+ */
+export interface RealmRow {
+  id: number;
+  name: string;
+  /** True when this realm borders the player's and may be attacked. */
+  bordering: boolean;
+  /** True when the player is at war with it. */
+  atWar: boolean;
+}
+
+/** One drawn row, exposed so a test can read what the panel actually offers. */
+export interface DiplomacyRowView {
+  target: number;
+  warVisible: boolean;
+  peaceVisible: boolean;
+}
+
+export interface DiplomacyPanel {
+  frame: Frame;
+  open(): void;
+  close(): void;
+  isOpen(): boolean;
+  /** Rebuilds the rows from the current frame's realm data. */
+  update(rows: Array<RealmRow>, warYear: number): void;
+  /**
+   * What the panel currently offers, per row.
+   *
+   * A read-only view rather than making the Frame tree the test's business: the layout
+   * is free to change, and a gate that reaches into it breaks on every visual tweak
+   * while proving nothing about the rule being tested.
+   */
+  view(): Array<DiplomacyRowView>;
+  /** Fires the war button of a row, exactly as a click would. */
+  pressWar(target: number): void;
+  /** Fires the peace button of a row. */
+  pressPeace(target: number): void;
+}
+
+/**
+ * Callbacks are function *properties*, not methods.
+ *
+ * Declared as `onWar(target: number): void` (method syntax) roblox-ts compiles the
+ * call site to `callbacks:onWar(target)`, which passes `callbacks` as an implicit
+ * `self` and silently shifts the real argument away. Every war button then fired with
+ * the wrong realm — a table instead of a number — and the server refused the request
+ * for a reason that pointed nowhere near the bug. Declaring them as properties with
+ * arrow types compiles to a plain function call.
+ */
+export interface DiplomacyCallbacks {
+  onWar: (target: number) => void;
+  onPeace: (target: number) => void;
+  onAccept: (target: number) => void;
+}
+
+export function createDiplomacyPanel(parent: Instance, callbacks: DiplomacyCallbacks): DiplomacyPanel {
+  const frame = new Instance("Frame");
+  frame.Name = "Diplomacy";
+  frame.BackgroundColor3 = PALETTE.panel;
+  frame.BackgroundTransparency = 0.12;
+  frame.BorderSizePixel = 0;
+  frame.AnchorPoint = new Vector2(1, 0);
+  frame.Position = new UDim2(1, -16, 0, 112);
+  frame.Size = new UDim2(0, 320, 0, 360);
+  frame.Visible = false;
+  frame.Parent = parent;
+
+  const title = new Instance("TextLabel");
+  title.BackgroundTransparency = 1;
+  title.Font = Enum.Font.GothamBold;
+  title.TextSize = 16;
+  title.TextColor3 = PALETTE.accent;
+  title.TextXAlignment = Enum.TextXAlignment.Left;
+  title.Position = new UDim2(0, 12, 0, 10);
+  title.Size = new UDim2(1, -24, 0, 22);
+  title.Text = "Diplomacy";
+  title.Parent = frame;
+
+  const note = new Instance("TextLabel");
+  note.BackgroundTransparency = 1;
+  note.Font = Enum.Font.Gotham;
+  note.TextSize = 12;
+  note.TextColor3 = PALETTE.dim;
+  note.TextXAlignment = Enum.TextXAlignment.Left;
+  note.TextYAlignment = Enum.TextYAlignment.Top;
+  note.Position = new UDim2(0, 12, 0, 34);
+  note.Size = new UDim2(1, -24, 0, 32);
+  note.Text = "";
+  note.Parent = frame;
+
+  /** Rows are pooled like the army markers; a panel rebuilt per frame would churn. */
+  const rows = new Array<{
+    holder: Frame;
+    label: TextLabel;
+    war: TextButton;
+    peace: TextButton;
+    target: number;
+  }>();
+  const ROW_HEIGHT = 38;
+
+  const panel: DiplomacyPanel = {
+    frame,
+    open() {
+      frame.Visible = true;
+    },
+    close() {
+      frame.Visible = false;
+    },
+    isOpen() {
+      return frame.Visible;
+    },
+    update(list: Array<RealmRow>, warYear: number) {
+      // Grow the pool as needed. The list is at most seven rows on an eight-realm map.
+      while (rows.size() < list.size()) {
+        const holder = new Instance("Frame");
+        holder.BackgroundTransparency = 1;
+        holder.Position = new UDim2(0, 12, 0, 70 + rows.size() * ROW_HEIGHT);
+        holder.Size = new UDim2(1, -24, 0, ROW_HEIGHT - 4);
+        holder.Parent = frame;
+
+        const label = new Instance("TextLabel");
+        label.BackgroundTransparency = 1;
+        label.Font = Enum.Font.Gotham;
+        label.TextSize = 13;
+        label.TextColor3 = PALETTE.text;
+        label.TextXAlignment = Enum.TextXAlignment.Left;
+        label.Size = new UDim2(0.55, 0, 0, ROW_HEIGHT - 4);
+        label.Text = "";
+        label.Parent = holder;
+
+        const war = new Instance("TextButton");
+        war.BackgroundColor3 = Color3.fromRGB(120, 52, 44);
+        war.BorderSizePixel = 0;
+        war.Font = Enum.Font.GothamBold;
+        war.TextSize = 12;
+        war.TextColor3 = PALETTE.text;
+        war.Position = new UDim2(0.58, 0, 0, 4);
+        war.Size = new UDim2(0.19, 0, 0, ROW_HEIGHT - 12);
+        war.Text = "war";
+        war.Parent = holder;
+
+        const peace = new Instance("TextButton");
+        peace.BackgroundColor3 = Color3.fromRGB(48, 72, 56);
+        peace.BorderSizePixel = 0;
+        peace.Font = Enum.Font.GothamBold;
+        peace.TextSize = 12;
+        peace.TextColor3 = PALETTE.text;
+        peace.Position = new UDim2(0.79, 0, 0, 4);
+        peace.Size = new UDim2(0.19, 0, 0, ROW_HEIGHT - 12);
+        peace.Text = "peace";
+        peace.Parent = holder;
+
+        const index = rows.size();
+        war.MouseButton1Click.Connect(() => {
+          const row = rows[index];
+          if (row !== undefined) callbacks.onWar(row.target);
+        });
+        peace.MouseButton1Click.Connect(() => {
+          const row = rows[index];
+          if (row !== undefined) callbacks.onPeace(row.target);
+        });
+
+        rows.push({ holder, label, war, peace, target: -1 });
+      }
+
+      for (let i = 0; i < rows.size(); i++) {
+        const row = rows[i];
+        if (i >= list.size()) {
+          row.holder.Visible = false;
+          continue;
+        }
+        const info = list[i];
+        row.holder.Visible = true;
+        row.target = info.id;
+        const relation = info.atWar ? "at war" : info.bordering ? "bordering" : "distant";
+        row.label.Text = `${info.name} — ${relation}`;
+        // A button that the server would refuse should not be offered. Hiding it is not
+        // security -- the server refuses anyway -- but offering an action that always
+        // fails is how a UI teaches players to distrust it.
+        row.war.Visible = info.bordering && !info.atWar;
+        row.peace.Visible = info.atWar;
+      }
+
+      const wait = warYear > 0 ? `Your realm may next declare war in ${warYear}.` : "";
+      note.Text = wait;
+    },
+    view() {
+      const out = new Array<DiplomacyRowView>();
+      for (const row of rows) {
+        if (!row.holder.Visible) continue;
+        out.push({ target: row.target, warVisible: row.war.Visible, peaceVisible: row.peace.Visible });
+      }
+      return out;
+    },
+    pressWar(target: number) {
+      for (const row of rows) {
+        if (row.target === target && row.war.Visible) callbacks.onWar(target);
+      }
+    },
+    pressPeace(target: number) {
+      for (const row of rows) {
+        if (row.target === target && row.peace.Visible) callbacks.onPeace(target);
+      }
+    },
+  };
+
+  return panel;
+}
+
+/** Appended to the panel object after construction; see `createDiplomacyPanel`. */

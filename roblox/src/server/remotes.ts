@@ -8,7 +8,10 @@
  */
 
 import type { Army } from "shared/types/army";
-import { WorldState } from "shared/types/world";
+import { provinceOf, WorldState } from "shared/types/world";
+import { castVote, realmOfPlayer, Session } from "server/session";
+import { SPEEDS } from "shared/types/clock";
+import { borderRealms } from "engine/fog";
 
 export interface Remotes {
   requestSpeed: RemoteEvent;
@@ -19,6 +22,10 @@ export interface Remotes {
   requestOrder: RemoteEvent;
   /** Server tells one client whether an order was accepted, and why not. */
   orderReply: RemoteEvent;
+  /** Client asks to declare war on a realm, or offer it peace. */
+  requestDiplomacy: RemoteEvent;
+  /** Server answers a diplomacy request, and reports wars starting. */
+  diplomacyReply: RemoteEvent;
   /**
    * Server tells one client which realm it commands, and the public facts about it.
    *
@@ -53,6 +60,8 @@ export function installRemotes(): Remotes {
     worldFrame: make("WorldFrame"),
     requestOrder: make("RequestOrder"),
     orderReply: make("OrderReply"),
+    requestDiplomacy: make("RequestDiplomacy"),
+    diplomacyReply: make("DiplomacyReply"),
     assignment: make("Assignment"),
   };
 }
@@ -62,22 +71,40 @@ export function installRemotes(): Remotes {
  * province prosperity is not. The client never receives another realm's
  * treasury, and it never receives a province it cannot see.
  */
-export function broadcastWorld(remotes: Remotes, world: WorldState): void {
+/**
+ * Sends the world to every player, filtered to what each one may see.
+ *
+ * Per-player rather than broadcast-and-let-the-client-hide-it. Roblox replicates what
+ * the server sends: a province in a FireAllClients payload is readable by every client,
+ * so "hidden" terrain is not hidden at all. Building one frame per player is more work
+ * and is the only version that is actually a fog of war.
+ *
+ * `viewer` is the realm the frame is for, or -1 for a spectator. A spectator sees the
+ * map's shape — who owns what — but no armies, because an unowned player should not be
+ * a free intelligence service for whoever is in the call with them.
+ */
+export function sendWorldFrame(remotes: Remotes, world: WorldState, player: Player, viewer: number): void {
   const realms = new Array<number>();
   for (const r of world.realms) {
-    // id, alive, province count, stability, prestige. Gold is deliberately absent:
-    // a client that can read an enemy's treasury can plan its war for it.
+    // id, alive, province count, stability, prestige. Gold is deliberately absent.
     realms.push(r.id, r.alive ? 1 : 0, r.provinces.size(), r.stability, r.prestige);
   }
+
   const provinces = new Array<number>();
   for (const p of world.provinces) {
+    const sees = viewer >= 0 && p.visibleTo.indexOf(viewer) >= 0;
+    // An unseen province still travels, but only its bare identity: the client needs it
+    // to draw the map's shape. Owner, prosperity and population are replaced with -1,
+    // and the client renders anything with owner -1 as fog. `kind` and `terrain` stay
+    // because they are the map's geography, which every player can see from the world
+    // map in the browser build too.
+    if (!sees) {
+      provinces.push(p.id, -1, p.x, p.z, -1, -1, kindCode(p.kind), terrainCode(p.terrain));
+      continue;
+    }
     provinces.push(
       p.id,
       p.realm,
-      // Positions are sent unrounded. Rounding them saved nothing — a double in a
-      // Roblox number array costs the same as an integer — and cost the client 2.4
-      // studs per province at the map's scale, which is half a tile. A province that
-      // draws two studs from where it is is a province whose army arrives off-centre.
       p.x,
       p.z,
       math.floor(p.prosperity),
@@ -86,11 +113,18 @@ export function broadcastWorld(remotes: Remotes, world: WorldState): void {
       terrainCode(p.terrain),
     );
   }
+
   const armies = new Array<number>();
   for (const a of world.armies) {
-    // id, owner, province, x, z, destination, men, stance, battle, siege, morale.
-    // Enough for the client to draw a banner that moves and to tell a marching army
-    // from a besieging one without a second round trip.
+    if (viewer >= 0) {
+      if (a.owner !== viewer) {
+        const p = provinceOf(world, a.province);
+        if (p === undefined || p.visibleTo.indexOf(viewer) < 0) continue;
+      }
+    } else {
+      // A spectator sees no armies at all.
+      continue;
+    }
     armies.push(
       a.id,
       a.owner,
@@ -105,7 +139,29 @@ export function broadcastWorld(remotes: Remotes, world: WorldState): void {
       math.floor(a.morale * 100),
     );
   }
-  remotes.worldFrame.FireAllClients(world.tick, world.paused, world.speed, realms, provinces, armies, world.wars);
+
+  // Wars are public: every realm knows when two realms are fighting, the same way every
+  // court in Europe knew. Only the belligerents' details are private.
+  const wars = new Array<number>();
+  for (const war of world.wars) wars.push(war.a, war.b, war.startedYear);
+
+  // Whose border the viewer actually touches. Sent per player rather than derived on the
+  // client because the client does not have the adjacency graph, and because a war list
+  // built from "every realm I can name" is a list that offers wars the server refuses.
+  const borders = new Array<number>();
+  if (viewer >= 0) {
+    for (const r of borderRealms(world, viewer)) borders.push(r);
+  }
+
+  remotes.worldFrame.FireClient(player, world.tick, world.paused, world.speed, realms, provinces, armies, wars, borders);
+}
+
+/** Sends each player the frame for their own realm. */
+export function broadcastWorld(remotes: Remotes, world: WorldState, players: Array<Player>, session: Session): void {
+  for (const player of players) {
+    const viewer = realmOfPlayer(session, player);
+    sendWorldFrame(remotes, world, player, viewer);
+  }
 }
 
 /**
@@ -243,4 +299,84 @@ export function applyOrder(world: WorldState, order: OrderRequest): void {
 
 function typeIs(value: unknown, kind: string): boolean {
   return typeOf(value) === kind;
+}
+
+/**
+ * The full order path: parse, validate, apply, and a message for the player.
+ *
+ * Folded into one function so the server's handler and the play gate exercise the same
+ * sequence of checks. When these were three separate calls in the handler, the gate
+ * tested a copy of the sequence rather than the real one, and the copy drifted.
+ */
+export function applyOrderChecked(
+  world: WorldState,
+  realm: number,
+  payload: Array<unknown>,
+): { ok: boolean; reason: string } {
+  const parsed = parseOrder(world, payload);
+  if (typeOf(parsed) === "string") return { ok: false, reason: parsed as string };
+  const order = parsed as OrderRequest;
+  const problem = validateOrder(world, realm, order);
+  if (problem !== undefined) return { ok: false, reason: problem };
+  applyOrder(world, order);
+  return { ok: true, reason: "marching" };
+}
+
+/**
+ * Applies a speed vote and returns the speed the world now runs at, or undefined when
+ * the requested speed is not on the ladder.
+ *
+ * Speed is a *vote* rather than a command because a Roblox server hosts several
+ * players. A player who sets 32x would otherwise be deciding, for everyone, that the
+ * war happens in the next four seconds.
+ */
+export function applySpeedVote(
+  session: Session,
+  world: WorldState,
+  player: Player,
+  requested: number,
+): number | undefined {
+  // 0 means paused and is always a legal vote. Anything else must be on the ladder:
+  // a client that asks for 500x gets nowhere, and a client that asks for 0.5 gets
+  // nowhere either, because the frame rate of a strategy game is not a free variable.
+  if (requested !== 0) {
+    let allowed = false;
+    for (const s of SPEEDS) {
+      if (s === requested) allowed = true;
+    }
+    if (!allowed) return undefined;
+  }
+  const applied = castVote(session, player, requested);
+  world.speed = applied;
+  world.paused = applied === 0;
+  return applied;
+}
+
+/** A parsed diplomacy request. */
+export interface DiplomacyRequest {
+  /** "war", "peace" or "accept". */
+  kind: string;
+  target: number;
+}
+
+/**
+ * Parses a diplomacy payload into a request, or returns a reason string.
+ *
+ * The kind is checked against a whitelist rather than used as a table key: a modified
+ * client sending `kind = "constructor"` or a table is a real thing that happens, and a
+ * server that dispatches on an unvalidated string is a server with a bug that reads as
+ * a crash.
+ */
+export function parseDiplomacy(world: WorldState, payload: Array<unknown> | unknown): DiplomacyRequest | string {
+  if (!typeIs(payload, "table")) return "malformed request";
+  const args = payload as Array<unknown>;
+  const kind = args[0];
+  const target = args[1];
+  if (!typeIs(kind, "string")) return "malformed request";
+  if (!typeIs(target, "number")) return "malformed request";
+  const t = target as number;
+  if (t !== math.floor(t) || t < 0 || t >= world.realms.size()) return "no such realm";
+  const k = kind as string;
+  if (k !== "war" && k !== "peace" && k !== "accept") return "unknown request";
+  return { kind: k, target: t };
 }

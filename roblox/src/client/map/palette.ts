@@ -36,6 +36,17 @@ const REALM_COLORS: ReadonlyArray<[number, number, number]> = [
 const UNOWNED: [number, number, number] = [78, 74, 68];
 
 /**
+ * Ground a realm cannot see.
+ *
+ * Deliberately dark and desaturated so it reads as an absence of information rather
+ * than as a ninth realm: fogged tiles keep their terrain shape (a mountain is still
+ * shaped like a mountain) but lose all ownership colour. The distinction matters
+ * because a player who cannot tell fog from neutral ground will order an army into
+ * a war they could not see coming.
+ */
+const FOG: [number, number, number] = [26, 27, 31];
+
+/**
  * Darkens or lightens a colour by a fraction, used to show terrain without changing
  * the realm hue. A player must be able to read *whose* province it is at a glance; the
  * terrain is secondary information and must not camouflage the owner.
@@ -59,8 +70,19 @@ function terrainTint(terrain: number): number {
   return 0;
 }
 
-/** The colour of a province tile. */
-export function provinceColor(realm: number, kind: number, terrain: number): Color3 {
+/**
+ * The colour of a province tile.
+ *
+ * `realm` is -1 for both unclaimed ground and fog -- the server sends the same value
+ * for both, because a realm it cannot see is indistinguishable from one that has no
+ * owner. `known` is the distinction: a fogged province is dark and uncoloured, while
+ * unclaimed but visible ground shows as grey.
+ */
+export function provinceColor(realm: number, kind: number, terrain: number, known: boolean = true): Color3 {
+  if (!known) {
+    const [fr, fg, fb] = shade(FOG, terrainTint(terrain) * 0.5);
+    return Color3.fromRGB(fr, fg, fb);
+  }
   const base: [number, number, number] = realm >= 0 && realm < REALM_COLORS.size() ? REALM_COLORS[realm] : UNOWNED;
   // Capitals and fortresses are lighter, so the eye finds the strategic points without
   // reading a legend.

@@ -1,71 +1,64 @@
 /**
  * Server entry point.
  *
- * Boot order is declared here rather than discovered through imports, because the
- * order is load-bearing:
+ * This is a Roblox multiplayer server, not a single-player session, and the boot order
+ * reflects that:
  *
- *   1. the remotes exist before the first replication frame, so a client joining
- *      during generation never waits on a nil channel;
- *   2. the world is generated and placed before the campaign loop starts — an
- *      empty world has zero realms, and `step()` ends a campaign with fewer than
- *      two of them on its very first tick;
- *   3. the determinism self-check runs on the populated world, because what has to
- *      be deterministic is stepping a real map, not generating a stub.
+ *   1. the remotes exist before the first frame, so a client joining during generation
+ *      never waits on a nil channel;
+ *   2. the world is generated and placed before the campaign loop starts — an empty
+ *      world has zero realms, and `step()` ends a campaign with fewer than two on its
+ *      very first tick;
+ *   3. visibility is computed once before anyone can join, so the first frame a player
+ *      receives is already filtered;
+ *   4. the determinism self-check runs on the populated world, because what has to be
+ *      deterministic is stepping a real map, not a stub.
+ *
+ * Everything a player can do enters through a RemoteEvent and is validated here. The
+ * client is a renderer and an input device; it holds no authority, and a modified client
+ * can make the server refuse it but cannot make the server wrong.
+ *
+ * A note on what is deliberately absent. The browser build has a lobby, a save/load
+ * screen, and a per-player campaign. None of those survive contact with a persistent
+ * Roblox server: the server is already running a world when the first player joins, and
+ * it keeps running when the last one leaves. A player therefore joins an in-progress
+ * campaign and takes command of a realm that was being run by the AI, which is what
+ * makes a shared server worth having at all.
  */
 
 import { setSpeed, startCampaign, worldHash } from "server/campaign";
-import { installRemotes, broadcastWorld, applyOrder, parseOrder, validateOrder } from "server/remotes";
+import {
+  applyOrder,
+  applyOrderChecked,
+  applySpeedVote,
+  broadcastWorld,
+  installRemotes,
+  parseOrder,
+  parseDiplomacy,
+  validateOrder,
+} from "server/remotes";
 import { verifyDeterminism } from "server/selfcheck";
 import { generateGeography, placeRealms, validateGeography, seedHash } from "engine/worldgen";
+import { recomputeVisibility } from "engine/fog";
 import { WorldState } from "shared/types/world";
-
-/**
- * The realm a player commands.
- *
- * One player per realm for now, assigned by join order, because a campaign needs a
- * player to own *something* before orders mean anything. A lobby that lets players
- * pick their realm belongs here and is the next thing this file gains; until then a
- * second player gets realm 2 and a ninth player is a spectator.
- */
-const playerRealms = new Map<Player, number>();
-
-/**
- * The public description of a realm, sent when a player is assigned one.
- *
- * Gold is not in it. A client that can read its own treasury is only slightly less
- * harmful than one that can read an enemy's: the UI would start calculating, and the UI
- * is not authoritative.
- */
-export function realmBrief(world: WorldState, realmId: number): { id: number; name: string; culture: string } {
-  const r = world.realms[realmId];
-  return { id: r.id, name: r.name, culture: r.culture };
-}
-
-function assignRealm(player: Player): void {
-  const realm = realmFor(player);
-  if (realm === undefined) {
-    remotes.assignment.FireClient(player, -1, "spectator", "");
-    return;
-  }
-  const brief = realmBrief(campaign.world, realm);
-  remotes.assignment.FireClient(player, brief.id, brief.name, brief.culture);
-}
-
-function realmFor(player: Player): number | undefined {
-  const assigned = playerRealms.get(player);
-  if (assigned !== undefined) return assigned;
-  const taken: Array<number> = [];
-  for (const [, id] of playerRealms) taken.push(id);
-  const world = campaign.world;
-  for (const r of world.realms) {
-    if (!r.alive) continue;
-    if (taken.indexOf(r.id) >= 0) continue;
-    playerRealms.set(player, r.id);
-    world.realms[r.id].isPlayer = true;
-    return r.id;
-  }
-  return undefined;
-}
+import {
+  castVote,
+  claimRealm,
+  humanRealms,
+  newSession,
+  realmOfPlayer,
+  releaseRealm,
+  Session,
+} from "server/session";
+import {
+  applyDeclaration,
+  applyPeace,
+  declarationProblem,
+  nextWarYear,
+  peaceVerdict,
+} from "server/diplomacy";
+import { declareWar, makePeace, atWar, warEnemyOf } from "engine/ai/campaign";
+import { Rng } from "shared/util/math";
 
 /** Seed used when the launch arguments do not name one. */
 const DEFAULT_SEED = 123456;
@@ -74,11 +67,8 @@ const TARGET_PROVINCES = 580;
 /** Realms in a full campaign. */
 const REALM_COUNT = 8;
 
-/** Resumes if paused, then applies the speed-ladder step. Returns whether it moved. */
-function setSpeedChecked(world: WorldState, requested: number): boolean {
-  world.paused = false;
-  return setSpeed(world, requested);
-}
+/** Speed the world runs at before any player votes. */
+const DEFAULT_SPEED = 1;
 
 /**
  * `-seed <string>` from the server's command line, hashed to a number, or
@@ -91,8 +81,6 @@ function setSpeedChecked(world: WorldState, requested: number): boolean {
 function seedFromLaunchArgs(): number | undefined {
   const line = commandLine();
   if (line === undefined) return undefined;
-  // `string.find` returns a LuaTuple of (start, end); destructure it instead of
-  // comparing the tuple itself, which is what the compiler is objecting to.
   const [at] = string.find(line, "-seed");
   if (at === undefined) return undefined;
   const after = string.sub(line, at + 5);
@@ -110,7 +98,9 @@ function commandLine(): string | undefined {
   return ok ? (line as string) : undefined;
 }
 
+// ── boot ──────────────────────────────────────────────────────────────────
 const remotes = installRemotes();
+const session: Session = newSession();
 
 const seed = seedFromLaunchArgs() ?? DEFAULT_SEED;
 const geography = generateGeography(seed, TARGET_PROVINCES);
@@ -129,52 +119,196 @@ if (!report.ok) {
   );
 }
 
-const campaign = startCampaign(startingWorld, (world) => broadcastWorld(remotes, world));
+startingWorld.speed = DEFAULT_SPEED;
+recomputeVisibility(startingWorld);
 
-remotes.requestSpeed.OnServerEvent.Connect((_player: Player, ...args: Array<unknown>) => {
+const campaign = startCampaign(
+  startingWorld,
+  (world) => {
+    // Recompute fog on the day boundary and whenever the army set changed, then send
+    // each player their own filtered frame.
+    recomputeVisibility(world);
+    broadcastWorld(remotes, world, players(), session);
+  },
+  () => humanRealms(session),
+);
+
+function players(): Array<Player> {
+  return game.GetService("Players").GetPlayers();
+}
+
+/** Sends one player their assignment and a first frame, so the HUD has data at once. */
+function greet(player: Player): void {
+  const world = campaign.world;
+  const realm = claimRealm(session, world, player);
+  if (realm < 0) {
+    remotes.assignment.FireClient(player, -1, "spectator", "", 0);
+    remotes.orderReply.FireClient(player, false, "no realm is free on this server");
+    sendFrame(player);
+    return;
+  }
+  // A realm that a player takes stops being AI; the campaign loop already skips it.
+  const r = world.realms[realm];
+  remotes.assignment.FireClient(player, r.id, r.name, r.culture, playersOfRealmCount(realm));
+  sendFrame(player);
+}
+
+function playersOfRealmCount(_realm: number): number {
+  // One player per realm for now. The field exists so the client's HUD does not have to
+  // change shape when shared command lands.
+  return 1;
+}
+
+function sendFrame(player: Player): void {
+  const viewer = realmOfPlayer(session, player);
+  recomputeVisibility(campaign.world);
+  broadcastWorld(remotes, campaign.world, [player], session);
+}
+
+// ── remotes ───────────────────────────────────────────────────────────────
+game.GetService("Players").PlayerAdded.Connect((player: Player) => {
+  // A player can join before the world exists in a future lobby build; the check costs
+  // nothing and a nil world here would take the whole server down.
+  if (campaign.world.realms.size() >= 2) greet(player);
+});
+
+game.GetService("Players").PlayerRemoving.Connect((player: Player) => {
+  const realm = releaseRealm(session, campaign.world, player);
+  if (realm >= 0) {
+    print(`player left; realm ${realm} returns to the AI`);
+  }
+});
+
+for (const player of players()) {
+  if (campaign.world.realms.size() >= 2) greet(player);
+}
+
+/**
+ * Speed votes.
+ *
+ * The client cannot set the speed; it can vote for one. The world runs at the slowest
+ * vote among players, so nobody can be rushed through a decision they are still making.
+ * A spectator's vote is ignored entirely — watching is not steering.
+ */
+remotes.requestSpeed.OnServerEvent.Connect((player: Player, ...args: Array<unknown>) => {
   const requested = args[0];
   if (typeOf(requested) !== "number") return;
-  if (setSpeedChecked(campaign.world, requested as number)) {
-    broadcastWorld(remotes, campaign.world);
+  const applied = applySpeedVote(session, campaign.world, player, requested as number);
+  if (applied === undefined) {
+    remotes.orderReply.FireClient(player, false, "that speed is not available");
+    return;
   }
+  // Everyone's frame carries the new speed, so the HUD agrees across clients.
+  broadcastWorld(remotes, campaign.world, players(), session);
 });
 
 /**
- * Player orders. The payload is untrusted from the moment it leaves the client, so it
- * is parsed and validated against the world before anything is mutated, and every
- * refusal is explained to the player rather than silently dropped.
+ * Army orders. The payload is untrusted from the moment it leaves the client, so it is
+ * parsed and validated against the world before anything is mutated, and every refusal
+ * is explained to the player rather than silently dropped.
  */
 remotes.requestOrder.OnServerEvent.Connect((player: Player, ...args: Array<unknown>) => {
-  const world = campaign.world;
-  const realm = realmFor(player);
-  if (realm === undefined) {
+  const realm = realmOfPlayer(session, player);
+  if (realm < 0) {
     remotes.orderReply.FireClient(player, false, "you are commanding no realm");
     return;
   }
-  const parsed = parseOrder(world, args);
-  if (typeOf(parsed) === "string") {
-    remotes.orderReply.FireClient(player, false, parsed as string);
+  const told = applyOrderChecked(campaign.world, realm, args);
+  if (!told.ok) {
+    remotes.orderReply.FireClient(player, false, told.reason);
     return;
   }
-  const order = parsed as { armyId: number; provinceId: number };
-  const problem = validateOrder(world, realm, order);
-  if (problem !== undefined) {
-    remotes.orderReply.FireClient(player, false, problem);
-    return;
-  }
-  applyOrder(world, order);
-  remotes.orderReply.FireClient(player, true, "marching");
+  remotes.orderReply.FireClient(player, true, told.reason);
+  sendFrame(player);
 });
 
-// Assign on join and again on the first order, which covers a player who joined
-// before the world existed (it always does exist at boot, but the lobby will change
-// that) and a player who reconnects into a running campaign.
-game.GetService("Players").PlayerAdded.Connect((player: Player) => assignRealm(player));
-for (const player of game.GetService("Players").GetPlayers()) assignRealm(player);
+/**
+ * Diplomacy.
+ *
+ * A declaration is validated against the world (alive, bordering, not already at war,
+ * not still inside the one-year peace cooldown). A peace offer is judged by the *other*
+ * realm's situation — a human target is asked, an AI target decides with its own
+ * weariness rule — and the proposer is told the verdict either way.
+ */
+remotes.requestDiplomacy.OnServerEvent.Connect((player: Player, ...args: Array<unknown>) => {
+  const world = campaign.world;
+  const realm = realmOfPlayer(session, player);
+  if (realm < 0) {
+    remotes.diplomacyReply.FireClient(player, false, "you are commanding no realm");
+    return;
+  }
+  const request = parseDiplomacy(world, args);
+  if (typeOf(request) === "string") {
+    remotes.diplomacyReply.FireClient(player, false, request as string);
+    return;
+  }
+  const req = request as { kind: string; target: number };
+
+  if (req.kind === "war") {
+    const problem = declarationProblem(world, realm, req.target);
+    if (problem !== undefined) {
+      remotes.diplomacyReply.FireClient(player, false, problem);
+      return;
+    }
+    applyDeclaration(world, realm, req.target);
+    print(`realm ${realm} declared war on realm ${req.target}`);
+    remotes.diplomacyReply.FireClient(player, true, `war declared on realm ${req.target + 1}`);
+    broadcastWorld(remotes, world, players(), session);
+    return;
+  }
+
+  // Answering an offer. `accept` closes a war the responder is in; the responder must
+  // be a party to it, so a third realm cannot broker a peace between two others.
+  if (req.kind === "accept") {
+    if (!atWar(world, realm, req.target)) {
+      remotes.diplomacyReply.FireClient(player, false, "you are not at war with them");
+      return;
+    }
+    applyPeace(world, realm, req.target);
+    print(`realm ${realm} accepted peace with realm ${req.target}`);
+    remotes.diplomacyReply.FireClient(player, true, `peace with realm ${req.target + 1}`);
+    const enemyPlayer = session.owners.get(req.target);
+    if (enemyPlayer !== undefined) {
+      remotes.diplomacyReply.FireClient(enemyPlayer, true, `realm ${realm + 1} accepted your peace`);
+    }
+    broadcastWorld(remotes, world, players(), session);
+    return;
+  }
+
+  // Peace. A human target is *asked*: the offer arrives as a diplomacy request to them,
+  // so a player's war cannot be ended by someone else's button.
+  if (!atWar(world, realm, req.target)) {
+    remotes.diplomacyReply.FireClient(player, false, "you are not at war with them");
+    return;
+  }
+  const targetPlayer = session.owners.get(req.target);
+  if (targetPlayer !== undefined) {
+    remotes.diplomacyReply.FireClient(
+      targetPlayer,
+      false,
+      `realm ${realm + 1} offers peace — open the diplomacy panel to answer`,
+    );
+    remotes.diplomacyReply.FireClient(player, true, "peace offered; awaiting their answer");
+    return;
+  }
+  // An AI realm answers with a reproducible roll, so a replay reaches the same peace.
+  const rng = new Rng(world.seed ^ (req.target * 7919) ^ world.tick);
+  const verdict = peaceVerdict(world, req.target, realm, rng.next());
+  if (verdict.accepted) {
+    applyPeace(world, realm, req.target);
+    remotes.diplomacyReply.FireClient(player, true, verdict.reason);
+    broadcastWorld(remotes, world, players(), session);
+  } else {
+    remotes.diplomacyReply.FireClient(player, false, verdict.reason);
+  }
+});
 
 remotes.requestHash.OnServerEvent.Connect((player: Player) => {
   remotes.hashReply.FireClient(player, worldHash(campaign.world));
 });
+
+// Recompute fog once at boot so the first frame any client gets is already filtered.
+recomputeVisibility(campaign.world);
 
 // A server that cannot reproduce its own world must not host a match. The check
 // is cheap (400 ticks on a populated world) and runs once at boot.

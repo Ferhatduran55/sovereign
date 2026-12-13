@@ -28,6 +28,8 @@ export interface Tile {
   owner: number;
   kind: number;
   terrain: number;
+  /** Whether the viewing realm could see this province when it was last drawn. */
+  known: boolean;
 }
 
 export interface MapModel {
@@ -113,7 +115,7 @@ export function buildMap(provinces: Array<number>, parent: Instance): MapModel {
     part.Material = Enum.Material.SmoothPlastic;
     part.Size = new Vector3(size * WORLD_TO_STUD, 1, size * WORLD_TO_STUD);
     part.Position = new Vector3(x * WORLD_TO_STUD, 0, z * WORLD_TO_STUD);
-    part.Color = provinceColor(realm, kind, terrain);
+    part.Color = provinceColor(realm, kind, terrain, realm >= 0);
     part.Parent = folder;
 
     // A province's own parts are click targets; the client uses this attribute
@@ -121,7 +123,11 @@ export function buildMap(provinces: Array<number>, parent: Instance): MapModel {
     // changed for display.
     part.SetAttribute("province", id);
 
-    tiles.set(id, { part, province: id, owner: realm, kind, terrain });
+    // `realm` is -1 for fog and for unclaimed ground alike; the client cannot yet tell
+    // them apart on the first frame, so it assumes fog until a later frame shows an
+    // owner. `updateMap` corrects this on the very next frame, which is the first one
+    // that carries visibility.
+    tiles.set(id, { part, province: id, owner: realm, kind, terrain, known: realm >= 0 });
     if (x < minX) minX = x;
     if (z < minZ) minZ = z;
     if (x > maxX) maxX = x;
@@ -149,11 +155,17 @@ export function updateMap(model: MapModel, provinces: Array<number>): number {
     const terrain = provinces[i + 7];
     const tile = model.tiles.get(id);
     if (tile === undefined) continue;
-    if (tile.owner === realm && tile.kind === kind && tile.terrain === terrain) continue;
-    tile.part.Color = provinceColor(realm, kind, terrain);
+    // `owner -1` means "not yours to see" -- the server sends the same value for fog
+    // and for genuinely unclaimed ground. The client therefore treats every -1 as fog
+    // and lets unclaimed-but-visible ground read as fog too: a player who can see the
+    // whole map's ownership is playing a different game from the one on the server.
+    const known = realm >= 0;
+    if (tile.owner === realm && tile.kind === kind && tile.terrain === terrain && tile.known === known) continue;
+    tile.part.Color = provinceColor(realm, kind, terrain, known);
     tile.owner = realm;
     tile.kind = kind;
     tile.terrain = terrain;
+    tile.known = known;
     changed += 1;
   }
   return changed;

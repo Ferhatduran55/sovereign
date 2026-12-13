@@ -389,6 +389,9 @@ rawset(service("Players"), "LocalPlayer", localPlayer)
 rawset(service("Players"), "PlayerAdded", {
   Connect = function(_, fn) rawset(service("Players"), "__playerAdded", fn) end,
 })
+rawset(service("Players"), "PlayerRemoving", {
+  Connect = function(_, fn) rawset(service("Players"), "__playerRemoving", fn) end,
+})
 rawset(service("Players"), "GetPlayers", function() return { localPlayer } end)
 rawset(localPlayer, "__children", localPlayer.__children)
 

@@ -108,11 +108,11 @@ def main() -> int:
         "boot ok": "boot: ok" in out,
         "no warnings": "warnings: 0" in out,
         "remotes folder": "remotes folder: true" in out,
-        # Seven channels now: the original four plus RequestOrder, OrderReply and
-        # Assignment. Pinned to the exact count rather than "at least four" so that a
-        # channel silently failing to register is still caught — which is the whole
-        # point of the check.
-        "seven remotes": "remote count: 7" in out,
+        # Nine channels: the original four (RequestSpeed, RequestHash, HashReply,
+        # WorldFrame) plus RequestOrder, OrderReply, Assignment, RequestDiplomacy and
+        # DiplomacyReply. Pinned to the exact count rather than "at least four" so that a
+        # channel silently failing to register is still caught, which is the whole point.
+        "nine remotes": "remote count: 9" in out,
         "speed handler": "speed handler accepts 4x: ok" in out,
         "junk rejected": "speed handler survives junk payload: true" in out,
         "hash handler": "hash handler: ok" in out,

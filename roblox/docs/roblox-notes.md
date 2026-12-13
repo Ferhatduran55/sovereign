@@ -277,6 +277,67 @@ contest it. On seed 123456 that is 7 days to the front, 2 more to the target, 34
 of siege. If any of those numbers becomes absurd, the gate says so by failing the
 coherence checks rather than by a balance table.
 
+## What "a Roblox game" changed
+
+The port started as a simulation with a client attached. Making it a Roblox game meant
+deciding what the platform's multiplayer model demands, and several things the browser
+build does are simply wrong here.
+
+### Fog of war is an anticheat, not a visual effect
+
+The browser build filters what each client receives. That is not optional on Roblox
+either, and for a harsher reason: **Roblox replicates what the server sends**. A
+province in a `FireAllClients` payload is readable by every client with an explorer or
+four lines of script. "Hidden" terrain is not hidden — it is merely not drawn.
+
+So `sendWorldFrame` builds one frame *per player*. A fogged province still travels, but
+only its identity and geography: owner, prosperity and population are replaced with -1.
+An enemy army standing in the fog is **not in the payload at all**, so a modified client
+cannot find it by any means. On seed 123456 a realm sees 86 of 377 provinces.
+
+The fog gate checks this structurally — it reads the arrays the server would send and
+asserts no hidden owner, no hidden wealth and no fogged army reaches them.
+
+### A player leaving is not a game over
+
+The campaign loop now takes `humanRealms: () => Array<number>` — a *function*, not a
+list. The answer changes while the server runs: a player joins, takes a realm away from
+the AI, and leaves again. Capturing a list at boot would have left the AI playing a
+human's realm for the rest of the server's life. That bug was live for exactly one
+commit: `startCampaign` was called with `humanRealms` never passed at all, so the AI had
+been playing *every* realm including the player's since the AI landed.
+
+`releaseRealm` hands the realm back to the AI rather than deleting it. A persistent
+server cannot delete someone's country because they disconnected, and a player who
+rejoins should find their war where they left it.
+
+### Speed is a vote
+
+One player's speed control is a single-player assumption. On a shared server the world
+runs at the **slowest vote among players**, and 0x anywhere pauses for everyone. A
+spectator's vote does not count: watching is not steering.
+
+### Diplomacy belongs to the player, and only to the player
+
+`server/diplomacy.ts` exists because the AI's rules and a player's rules are not the
+same. A player may declare war on a realm they **border**, once, after a year of peace —
+no war at a distance, because the campaign has no expeditionary logistics. A peace
+offer is judged by the *other* side's situation: a human target is asked and answers
+themselves; an AI target decides with a reproducible roll so a replay reaches the same
+peace.
+
+### The roblox-ts method trap
+
+`onSpeed(speed: number): void` in an interface compiles the *call site* to
+`callbacks:onSpeed(speed)` — an implicit `self` that shifts the real argument away.
+`onWar` sent a table where a realm id was expected, and the server refused every war for
+a reason that pointed nowhere near the bug. Declaring callbacks as
+`onSpeed: (speed: number) => void` compiles to a plain call.
+
+This was live in the *order* path's neighbour too: the speed buttons had been sending
+`self` as the payload since the HUD was written, and worked only because a table is a
+table and `typeOf(requested) !== "number"` happens to be checked downstream.
+
 ## Known gaps
 
 - The client HUD is a placeholder: it draws the year, the speed and the province

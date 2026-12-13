@@ -2,7 +2,7 @@
 # Runs every offline gate the port has. This is what `npm run verify` calls and
 # what CI should call; if it exits non-zero, the branch is not shippable.
 #
-# Why these ten, and what each one actually proves:
+# Why these twelve, and what each one actually proves:
 #
 #   parity-run     every scalar the noise, RNG and hash code produces matches the
 #                  browser build bit for bit. This is the port's contract with the
@@ -28,6 +28,14 @@
 #                  take a province, have it contested by a relief force, and check the
 #                  realm lists still partition the map. Every other gate tests a system;
 #                  this one tests the seams, which is where the province off-by-one lived.
+#   fog            the frame the server sends carries no data a realm cannot see: fogged
+#                  provinces arrive with owner -1, enemy armies in the fog are absent
+#                  entirely. This is the anticheat, and it is structure rather than
+#                  rendering -- the client has nothing to hide.
+#   session        the multiplayer model: one player per realm, spectators when the
+#                  server is full, a departing player hands their realm back to the AI,
+#                  speed is a vote resolved to the slowest, and every malformed or
+#                  hostile remote payload is refused.
 #   campaign AI    eight realms run thirty simulated years: wars start and end,
 #                  provinces change hands, the economy stays solvent without hoarding,
 #                  and every one of those outcomes reproduces from the seed. This gate
@@ -76,6 +84,8 @@ run "army movement and supply"             scripts/run-march-check.py
 run "campaign AI (30 simulated years)"     scripts/run-ai-check.py
 run "client map, armies and HUD"           scripts/run-client-check.py
 run "the loop end to end (as a player)"    scripts/run-play-check.py
+run "fog of war and what reaches a client" scripts/run-fog-check.py
+run "multiplayer sessions and authority"   scripts/run-session-check.py
 run "server boot and remotes"              scripts/run-server-smoke.py
 
 if [ "$fail" -ne 0 ]; then
