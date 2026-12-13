@@ -257,11 +257,10 @@ campaign had no gate while every realm went bankrupt.
 - `emptyWorld()` has no provinces, so the campaign loop ends on its first tick if
   it is started without `generateGeography`/`placeRealms`. `main.server.ts` runs
   both before starting the loop, but any new entry point must too.
-- Realm size is reported two different ways: the server smoke says 53–62 provinces
-  per realm, the worldgen gate says 21/101 min/max, both for seed 123456 and 464
-  provinces. One of the two is measuring something other than what it claims, and
-  the discrepancy should be resolved before any balance conclusion is drawn from
-  either number.
+- Realm size reads 53–62 provinces per realm in both the server smoke and the
+  worldgen gate, on seed 123456 at 464 provinces. An earlier note recorded 21/101
+  from the worldgen gate; re-running it gives 53/62, so the old figure was from a
+  build before realm placement was fixed and the note outlived the bug.
 - Sieges are advanced but a relieving army does not yet break a siege by arriving;
   it fights the besieger only if the besieger's stance allows it.
 - Movement follows a straight line to the province centre. Routing along the road
