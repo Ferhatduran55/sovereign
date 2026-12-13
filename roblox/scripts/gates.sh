@@ -21,6 +21,9 @@
 #                  determinism check, and survives malformed client payloads.
 #   march          armies walk at their slowest unit's pace, arrive when predicted,
 #                  starve in enemy ground, and do it identically twice.
+#   client         the map builds a tile per province at a size derived from the map's
+#                  own density, armies get pooled banners that move, the HUD renders the
+#                  date and the selection, and a click resolves to the province under it.
 #   campaign AI    eight realms run thirty simulated years: wars start and end,
 #                  provinces change hands, the economy stays solvent without hoarding,
 #                  and every one of those outcomes reproduces from the seed. This gate
@@ -67,6 +70,7 @@ run "world generation"                     scripts/run-worldgen.py
 run "battle resolution"                    scripts/run-battle-check.py
 run "army movement and supply"             scripts/run-march-check.py
 run "campaign AI (30 simulated years)"     scripts/run-ai-check.py
+run "client map, armies and HUD"           scripts/run-client-check.py
 run "server boot and remotes"              scripts/run-server-smoke.py
 
 if [ "$fail" -ne 0 ]; then

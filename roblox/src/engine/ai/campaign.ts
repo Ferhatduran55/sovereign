@@ -25,7 +25,7 @@ import { Rng } from "shared/util/math";
 import { TICKS_PER_DAY } from "shared/types/clock";
 import { Army, ArmyOrder, armyStrength, makeArmy } from "shared/types/army";
 import { BATTLE_LINES, UnitSlot } from "shared/types/battle";
-import { ProvinceState, RealmState, WorldState, yearOfTick } from "shared/types/world";
+import { provinceOf, ProvinceState, RealmState, WorldState, yearOfTick } from "shared/types/world";
 import { cultureOf } from "data/cultures";
 import { UNIT_TYPES, UnitType } from "data/units";
 
@@ -301,7 +301,7 @@ function commanderSkill(worldSeed: number, realmId: number, armyId: number): num
 export function musteringProvince(w: WorldState, realm: RealmState): ProvinceState | undefined {
   let best: ProvinceState | undefined;
   for (const id of realm.provinces) {
-    const p = w.provinces[id];
+    const p = provinceOf(w, id);
     if (p === undefined) continue;
     if (best === undefined) {
       best = p;
@@ -330,10 +330,10 @@ export function findAttackTarget(w: WorldState, realm: RealmState, men: number):
   let best: AttackTarget | undefined;
   let bestScore = 0;
   for (const id of realm.provinces) {
-    const own = w.provinces[id];
+    const own = provinceOf(w, id);
     if (own === undefined) continue;
     for (const nb of neighboursOf(w, own.id)) {
-      const target = w.provinces[nb];
+      const target = provinceOf(w, nb);
       if (target === undefined || target.realm === realm.id || target.realm < 0) continue;
       const enemy = w.realms[target.realm];
       if (enemy !== undefined && !enemy.alive) continue;
@@ -363,7 +363,7 @@ export function defendersIn(w: WorldState, realmId: number, provinceId: number):
 
 /** A province's own garrison, from population and fortifications. */
 export function defendersOfProvince(w: WorldState, provinceId: number): number {
-  const p = w.provinces[provinceId];
+  const p = provinceOf(w, provinceId);
   if (p === undefined) return 0;
   const base = p.population * 0.012;
   const wall = p.kind === "castle" ? 1.6 : p.kind === "city" ? 1.35 : 1;
@@ -385,7 +385,7 @@ export function neighboursOf(w: WorldState, provinceId: number): Array<number> {
  * decision cadence produces naturally.
  */
 export function orderMarch(w: WorldState, armies: Array<Army>, provinceId: number): void {
-  const target = w.provinces[provinceId];
+  const target = provinceOf(w, provinceId);
   if (target === undefined) return;
   for (const a of armies) {
     if (a.battle >= 0 || a.siege >= 0) continue;
@@ -413,7 +413,7 @@ export function findThreat(w: WorldState, realm: RealmState): Threat | undefined
   for (const a of w.armies) {
     if (a.owner === realm.id) continue;
     if (a.destination < 0) continue;
-    const dest = w.provinces[a.destination];
+    const dest = provinceOf(w, a.destination);
     if (dest === undefined || dest.realm !== realm.id) continue;
     const armyProvinces = armiesOf(w, realm.id);
     // Distance from the nearest friendly army, so a realm with two fronts sends
@@ -472,10 +472,10 @@ export function nearestEnemyProvince(w: WorldState, realm: RealmState): number {
   let best = -1;
   let bestD = math.huge;
   for (const id of realm.provinces) {
-    const own = w.provinces[id];
+    const own = provinceOf(w, id);
     if (own === undefined) continue;
     for (const nb of neighboursOf(w, own.id)) {
-      const p = w.provinces[nb];
+      const p = provinceOf(w, nb);
       if (p === undefined || p.realm === realm.id || p.realm < 0) continue;
       const d = (p.x - own.x) * (p.x - own.x) + (p.z - own.z) * (p.z - own.z);
       if (d < bestD) {

@@ -63,6 +63,68 @@ task = {
   wait = function() return 0 end,
 }
 
+-- ── datatypes ──────────────────────────────────────────────────────────────
+-- Enough of Roblox's value types to let client code run. These are real values —
+-- colours store components, vectors do arithmetic — because a stub that accepts
+-- anything proves only that the code parses. `fromRGB` clamps like the real one, so a
+-- shader bug that produces 300 still produces a visible colour rather than an error.
+
+Color3 = {}
+Color3.__index = Color3
+function Color3.new(r, g, b) return setmetatable({ R = r or 0, G = g or 0, B = b or 0 }, Color3) end
+function Color3.fromRGB(r, g, b)
+  local function clamp(v) return math.max(0, math.min(255, v)) / 255 end
+  return setmetatable({ R = clamp(r), G = clamp(g), B = clamp(b) }, Color3)
+end
+
+Vector2 = {}
+Vector2.__index = Vector2
+function Vector2.new(x, y) return setmetatable({ X = x or 0, Y = y or 0 }, Vector2) end
+
+Vector3 = {}
+Vector3.__index = Vector3
+function Vector3.new(x, y, z) return setmetatable({ X = x or 0, Y = y or 0, Z = z or 0 }, Vector3) end
+function Vector3:mul(scalar) return Vector3.new(self.X * scalar, self.Y * scalar, self.Z * scalar) end
+function Vector3:add(o) return Vector3.new(self.X + o.X, self.Y + o.Y, self.Z + o.Z) end
+
+UDim = {}
+UDim.__index = UDim
+function UDim.new(scale, offset) return setmetatable({ Scale = scale or 0, Offset = offset or 0 }, UDim) end
+
+UDim2 = {}
+UDim2.__index = UDim2
+function UDim2.new(xs, xo, ys, yo)
+  return setmetatable({ X = UDim.new(xs, xo), Y = UDim.new(ys, yo) }, UDim2)
+end
+
+CFrame = {}
+CFrame.__index = CFrame
+function CFrame.lookAt(from, to)
+  local dx, dz = to.X - from.X, to.Z - from.Z
+  return setmetatable({ Position = from, LookAt = to, Yaw = math.atan2 and math.atan2(dx, dz) or math.atan(dx / (dz == 0 and 1e-9 or dz)) }, CFrame)
+end
+
+-- `Enum.Material.SmoothPlastic` and friends: any path resolves to a table named
+-- after its tail, so a typo in an enum path is not caught. That is the same trade the
+-- rest of this stub makes: it verifies what the code *does*, not what it says.
+local enumCache = {}
+Enum = setmetatable({}, {
+  __index = function(_, family)
+    local members = setmetatable({}, {
+      __index = function(_, member)
+        local key = family .. "." .. member
+        local found = enumCache[key]
+        if found == nil then
+          found = setmetatable({ EnumType = family, Name = member }, { __tostring = function(e) return "Enum." .. e.EnumType .. "." .. e.Name end })
+          enumCache[key] = found
+        end
+        return found
+      end,
+    })
+    return members
+  end,
+})
+
 -- ── Instance ───────────────────────────────────────────────────────────────
 -- Every instance is `{ ClassName, __children, __sent?, __handler? }` plus any
 -- properties the game sets. Nothing is stored under the names Roblox owns until
@@ -116,6 +178,43 @@ INSTANCE_MT.__index = function(self, key)
   if key == "Destroy" then
     return function(s) rawset(s, "__destroyed", true) end
   end
+  if key == "FindFirstChildOfClass" then
+    return function(s, className)
+      for _, child in pairs(rawget(s, "__children") or {}) do
+        if rawget(child, "ClassName") == className then return child end
+      end
+      return nil
+    end
+  end
+  -- Attributes. roblox-ts compiles both `p.SetAttribute(...)` and `p:SetAttribute(...)`
+  -- to a colon call, so these only need to be colon methods — the same as the real API.
+  if key == "SetAttribute" then
+    return function(s, name, value)
+      local attrs = rawget(s, "__attributes")
+      if attrs == nil then
+        attrs = {}
+        rawset(s, "__attributes", attrs)
+      end
+      attrs[tostring(name)] = value
+    end
+  end
+  if key == "GetAttribute" then
+    return function(s, name)
+      local attrs = rawget(s, "__attributes")
+      return attrs ~= nil and attrs[tostring(name)] or nil
+    end
+  end
+  -- GUI input. Client code connects to these; a probe fires them by reaching for the
+  -- stored handler the same way the remote stub does.
+  if key == "MouseButton1Click" or key == "Activated" or key == "InputBegan" or key == "OnClientEvent" then
+    local slot = "__event_" .. key
+    local existing = rawget(self, slot)
+    if existing == nil then
+      existing = { Connect = function(_, fn) rawset(self, "__handler_" .. key, fn) end }
+      rawset(self, slot, existing)
+    end
+    return existing
+  end
   if key == "OnServerEvent" then
     local existing = rawget(self, "__onServer")
     if existing == nil then
@@ -134,15 +233,21 @@ end
 INSTANCE_MT.__newindex = function(self, key, value)
   if key == "Name" then
     local parent = rawget(self, "__parent")
-    local old = rawget(self, "Name")
-    if parent ~= nil and old ~= nil and old ~= "" then
+    -- Remove the old key before writing the new one. Renaming an unnamed child used a
+    -- stale "prev" key and left the old entry behind, so the same instance appeared
+    -- twice under a folder.
+    local previous = rawget(self, "__key")
+    if parent ~= nil and previous ~= nil then
       local kids = rawget(parent, "__children")
-      if kids ~= nil then kids[old] = nil end
+      if kids ~= nil then kids[previous] = nil end
     end
     rawset(self, "Name", value)
     if parent ~= nil then
       local kids = rawget(parent, "__children")
-      if kids ~= nil then kids[tostring(value)] = self end
+      if kids ~= nil then
+        kids[tostring(value)] = self
+        rawset(self, "__key", tostring(value))
+      end
     end
     return
   end
@@ -154,12 +259,18 @@ INSTANCE_MT.__newindex = function(self, key, value)
       if kids ~= nil then kids[name] = nil end
     end
     rawset(self, "__parent", value)
-    if value ~= nil and name ~= nil and name ~= "" then
+    if value ~= nil then
+      -- An instance with no name is still a child. The first version of this only
+      -- registered named children, so `Instance.new("BillboardGui"); bb.Parent = p`
+      -- silently produced no child at all and every FindFirstChild on it returned nil
+      -- while the real engine would have found it.
+      local key = (name ~= nil and name ~= "") and name or ("__anon_" .. tostring(self))
       local kids = rawget(value, "__children")
       if kids ~= nil then
-        kids[name] = self
-        STUB_TRACE[#STUB_TRACE + 1] = "parent " .. tostring(name) .. " -> " .. tostring(rawget(value, "ClassName") or rawget(value, "Name"))
-        STUB_REGISTRATIONS[#STUB_REGISTRATIONS + 1] = { name = tostring(name), target = tostring(value) }
+        kids[key] = self
+        rawset(self, "__key", key)
+        STUB_TRACE[#STUB_TRACE + 1] = "parent " .. tostring(key) .. " -> " .. tostring(rawget(value, "ClassName") or rawget(value, "Name"))
+        STUB_REGISTRATIONS[#STUB_REGISTRATIONS + 1] = { name = tostring(key), target = tostring(value) }
       end
     end
     return
@@ -182,6 +293,71 @@ local function service(name)
   local svc = makeInstance("Service")
   rawset(svc, "Name", name)
   rawset(svc, "GetCommandLine", function() return "" end)
+
+  if name == "Workspace" then
+    -- A camera the client can point at the map, and a raycast that hits the tile
+    -- plane. The raycast is real geometry: it intersects the ray with the horizontal
+    -- plane y = 0 and then asks the *world* which tile is there, which is what makes a
+    -- click test exercise the client's actual selection path rather than a mock of it.
+    local cam = makeInstance("Camera")
+    cam.Name = "Camera"
+    cam.CameraType = Enum.CameraType.Custom
+    cam.CFrame = CFrame.new and CFrame.new or setmetatable({ Position = Vector3.new(0, 1000, 0) }, CFrame)
+    rawset(cam, "ScreenPointToRay", function(_, sx, sy)
+      -- A camera at altitude 1000 looking straight down at the origin, with the
+      -- cursor mapping linearly across a 1920x1080 viewport. Good enough to aim at a
+      -- tile in a test; not a projection matrix.
+      local x = (sx / 1920 - 0.5) * 2000
+      local z = (sy / 1080 - 0.5) * 1200
+      return { Origin = Vector3.new(x, 1000, z), Direction = Vector3.new(0, -1, 0) }
+    end)
+    rawset(svc, "CurrentCamera", cam)
+    rawset(svc, "Raycast", function(_, origin, direction, params)
+      -- Intersect with the tile plane at y = 0. Tiles are 1 stud thick, centred on 0,
+      -- so the first surface a downward ray meets is y = 0.5.
+      if direction.Y >= 0 then return nil end
+      local t = (0.5 - origin.Y) / direction.Y
+      if t < 0 then return nil end
+      local hitX = origin.X + direction.X * t
+      local hitZ = origin.Z + direction.Z * t
+      local hit = STUB_LOG.raycastHit
+      if hit == nil then return nil end
+      local part = hit.part
+      return {
+        Instance = part,
+        Position = Vector3.new(hitX, 0.5, hitZ),
+        Normal = Vector3.new(0, 1, 0),
+      }
+    end)
+    -- Finds the part whose footprint contains a point, at any depth. Used by probes and
+    -- by the raycast fallback; recursive because tiles live in a folder and a future
+    -- map may nest them deeper.
+    local function findPart(inst, x, z)
+      for _, child in pairs(rawget(inst, "__children") or {}) do
+        local p = rawget(child, "Position")
+        local size = rawget(child, "Size")
+        if p ~= nil and size ~= nil then
+          if math.abs(p.X - x) <= size.X / 2 and math.abs(p.Z - z) <= size.Z / 2 then
+            return child
+          end
+        end
+        local deeper = findPart(child, x, z)
+        if deeper ~= nil then return deeper end
+      end
+      return nil
+    end
+    rawset(svc, "GetPartAt", function(a, b, c)
+      local x, z = b, c
+      if type(a) == "number" then x, z = a, b end
+      return findPart(svc, x, z)
+    end)
+  end
+
+  if name == "UserInputService" then
+    local mouseX, mouseY = 0, 0
+    rawset(svc, "GetMouseLocation", function() return Vector2.new(mouseX, mouseY) end)
+    rawset(svc, "SetMouseLocation", function(_, x, y) mouseX, mouseY = x, y end)
+  end
   services[name] = svc
   SERVICE_NAMES[name] = true
   return svc
@@ -203,6 +379,18 @@ Players = {
   LocalPlayer = localPlayer,
   GetPlayers = function() return { localPlayer } end,
 }
+
+-- The Players *service* is the same object as the global: client code reaches the
+-- local player both ways (`Players.LocalPlayer` from the global and
+-- `game:GetService("Players").LocalPlayer`), and the core script API actually exposes
+-- it as a service. Keeping two separate objects is how the stub grew a bug where a HUD
+-- parented to one PlayerGui and a probe read from the other.
+rawset(service("Players"), "LocalPlayer", localPlayer)
+rawset(service("Players"), "PlayerAdded", {
+  Connect = function(_, fn) rawset(service("Players"), "__playerAdded", fn) end,
+})
+rawset(service("Players"), "GetPlayers", function() return { localPlayer } end)
+rawset(localPlayer, "__children", localPlayer.__children)
 
 function stubPlayer(name)
   local p = makeInstance("Player")

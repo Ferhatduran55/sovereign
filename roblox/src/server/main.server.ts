@@ -14,10 +14,58 @@
  */
 
 import { setSpeed, startCampaign, worldHash } from "server/campaign";
-import { installRemotes, broadcastWorld } from "server/remotes";
+import { installRemotes, broadcastWorld, applyOrder, parseOrder, validateOrder } from "server/remotes";
 import { verifyDeterminism } from "server/selfcheck";
 import { generateGeography, placeRealms, validateGeography, seedHash } from "engine/worldgen";
 import { WorldState } from "shared/types/world";
+
+/**
+ * The realm a player commands.
+ *
+ * One player per realm for now, assigned by join order, because a campaign needs a
+ * player to own *something* before orders mean anything. A lobby that lets players
+ * pick their realm belongs here and is the next thing this file gains; until then a
+ * second player gets realm 2 and a ninth player is a spectator.
+ */
+const playerRealms = new Map<Player, number>();
+
+/**
+ * The public description of a realm, sent when a player is assigned one.
+ *
+ * Gold is not in it. A client that can read its own treasury is only slightly less
+ * harmful than one that can read an enemy's: the UI would start calculating, and the UI
+ * is not authoritative.
+ */
+export function realmBrief(world: WorldState, realmId: number): { id: number; name: string; culture: string } {
+  const r = world.realms[realmId];
+  return { id: r.id, name: r.name, culture: r.culture };
+}
+
+function assignRealm(player: Player): void {
+  const realm = realmFor(player);
+  if (realm === undefined) {
+    remotes.assignment.FireClient(player, -1, "spectator", "");
+    return;
+  }
+  const brief = realmBrief(campaign.world, realm);
+  remotes.assignment.FireClient(player, brief.id, brief.name, brief.culture);
+}
+
+function realmFor(player: Player): number | undefined {
+  const assigned = playerRealms.get(player);
+  if (assigned !== undefined) return assigned;
+  const taken: Array<number> = [];
+  for (const [, id] of playerRealms) taken.push(id);
+  const world = campaign.world;
+  for (const r of world.realms) {
+    if (!r.alive) continue;
+    if (taken.indexOf(r.id) >= 0) continue;
+    playerRealms.set(player, r.id);
+    world.realms[r.id].isPlayer = true;
+    return r.id;
+  }
+  return undefined;
+}
 
 /** Seed used when the launch arguments do not name one. */
 const DEFAULT_SEED = 123456;
@@ -90,6 +138,39 @@ remotes.requestSpeed.OnServerEvent.Connect((_player: Player, ...args: Array<unkn
     broadcastWorld(remotes, campaign.world);
   }
 });
+
+/**
+ * Player orders. The payload is untrusted from the moment it leaves the client, so it
+ * is parsed and validated against the world before anything is mutated, and every
+ * refusal is explained to the player rather than silently dropped.
+ */
+remotes.requestOrder.OnServerEvent.Connect((player: Player, ...args: Array<unknown>) => {
+  const world = campaign.world;
+  const realm = realmFor(player);
+  if (realm === undefined) {
+    remotes.orderReply.FireClient(player, false, "you are commanding no realm");
+    return;
+  }
+  const parsed = parseOrder(world, args);
+  if (typeOf(parsed) === "string") {
+    remotes.orderReply.FireClient(player, false, parsed as string);
+    return;
+  }
+  const order = parsed as { armyId: number; provinceId: number };
+  const problem = validateOrder(world, realm, order);
+  if (problem !== undefined) {
+    remotes.orderReply.FireClient(player, false, problem);
+    return;
+  }
+  applyOrder(world, order);
+  remotes.orderReply.FireClient(player, true, "marching");
+});
+
+// Assign on join and again on the first order, which covers a player who joined
+// before the world existed (it always does exist at boot, but the lobby will change
+// that) and a player who reconnects into a running campaign.
+game.GetService("Players").PlayerAdded.Connect((player: Player) => assignRealm(player));
+for (const player of game.GetService("Players").GetPlayers()) assignRealm(player);
 
 remotes.requestHash.OnServerEvent.Connect((player: Player) => {
   remotes.hashReply.FireClient(player, worldHash(campaign.world));

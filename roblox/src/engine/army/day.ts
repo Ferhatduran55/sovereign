@@ -27,7 +27,7 @@
 
 import { Army, armyStrength, makeArmy } from "shared/types/army";
 import { Battle, BattleSide, BATTLE, startBattle, stepBattle } from "engine/combat/battle";
-import { ProvinceState, WorldState } from "shared/types/world";
+import { provinceOf, ProvinceState, WorldState } from "shared/types/world";
 import { TICKS_PER_DAY } from "shared/types/clock";
 import { Rng } from "shared/util/math";
 import { changeOwner, garrisonOf, resolveSiege, Siege, startSiege, stepSiege } from "engine/army/siege";
@@ -101,13 +101,13 @@ export function advanceArmies(
     }
     if (a.path.size() === 0) {
       // Idle armies still eat; a garrison at home recovers supply.
-      const home = a.province >= 0 && a.province < w.provinces.size() ? w.provinces[a.province] : undefined;
+      const home = a.province >= 0 && a.province < w.provinces.size() ? provinceOf(w, a.province) : undefined;
       const friendly = home !== undefined && home.realm === a.owner;
       stepArmySupply(a, 1, friendly, rng);
       continue;
     }
 
-    const current = a.province >= 0 && a.province < w.provinces.size() ? w.provinces[a.province] : undefined;
+    const current = a.province >= 0 && a.province < w.provinces.size() ? provinceOf(w, a.province) : undefined;
     const friendly = current !== undefined && current.realm === a.owner;
     const before = armyStrength(a);
     const result = stepMarch(a, 1, friendly, (x, z) => provinceAt(w, x, z));
@@ -247,7 +247,7 @@ function arrive(
 ): void {
   const province = a.province;
   if (province < 0) return;
-  const p = w.provinces[province];
+  const p = provinceOf(w, province);
   if (p === undefined) return;
 
   // A hostile army in the province means a fight, whoever owns the ground. "Hostile"
@@ -436,7 +436,7 @@ export function applyBattleResult(w: WorldState, pair: BattlePair, sieges: Map<n
   // the walls, in which case the siege that follows is the next decision the realm
   // has to make. That asymmetry is the point of fortification.
   if (b.attackerWins && attacker !== undefined) {
-    const p = w.provinces[b.province];
+    const p = provinceOf(w, b.province);
     if (p !== undefined && p.realm !== attacker.owner) {
       attacker.province = p.id;
       attacker.x = p.x;
@@ -456,7 +456,7 @@ function stepRout(w: WorldState, a: Army, report: CampaignDayReport): void {
     return;
   }
   if (a.retreatTarget >= 0 && a.path.size() === 0) {
-    const p = w.provinces[a.retreatTarget];
+    const p = provinceOf(w, a.retreatTarget);
     if (p !== undefined) {
       a.path = [{ x: p.x, z: p.z }];
       a.destination = p.id;

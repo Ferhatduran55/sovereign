@@ -17,7 +17,7 @@
  */
 
 import { Army, armyStrength } from "shared/types/army";
-import { ProvinceState, WorldState } from "shared/types/world";
+import { provinceOf, ProvinceState, WorldState } from "shared/types/world";
 import { UNIT_BY_ID } from "data/units";
 import { SIEGE } from "data/balance";
 
@@ -74,7 +74,7 @@ export function siegePower(a: Army): number {
 
 /** Begins a siege. The attacking army is pinned where it stands. */
 export function startSiege(id: number, w: WorldState, army: Army, provinceId: number): Siege {
-  const p = w.provinces[provinceId];
+  const p = provinceOf(w, provinceId);
   const siege: Siege = {
     id,
     province: provinceId,
@@ -107,7 +107,7 @@ export interface SiegeStep {
  * someone else is abandoned, which is what stops two realms from both "holding" it.
  */
 export function stepSiege(s: Siege, w: WorldState, army: Army): SiegeStep {
-  const p = w.provinces[s.province];
+  const p = provinceOf(w, s.province);
   if (p === undefined) return { fell: false, starved: false, abandoned: true };
 
   // If the province has already changed hands, the siege is over.
@@ -147,7 +147,7 @@ export function stepSiege(s: Siege, w: WorldState, army: Army): SiegeStep {
  * population never moves is a province where war has no consequence.
  */
 export function resolveSiege(w: WorldState, s: Siege, army: Army, realm: number): void {
-  const p = w.provinces[s.province];
+  const p = provinceOf(w, s.province);
   if (p === undefined) return;
   changeOwner(w, p, realm);
   // A stormed city is sacked; a starved one is merely taken. Both hurt, the sack

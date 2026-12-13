@@ -78,12 +78,27 @@ MODULES = [
     ("engine/army/siege", "SIEGE"),
     ("engine/ai/campaign", "AI"),
     ("engine/army/day", "DAY"),
+    # Server modules, last: the client gate encodes its frame with the server's own
+    # encoders, so the two cannot drift into a wire format only one side understands.
+    ("server/remotes", "REMOTES"),
+]
+
+# Modules that need Roblox's presentation types (Color3, UDim2, Instance) and therefore
+# cannot load under `MODULES`, whose only Roblox global is a three-line resolver. The
+# engine gates and the client gate use different lists for that reason; adding a client
+# module to MODULES breaks every engine gate with `Color3 is nil`.
+CLIENT_MODULES = [
+    ("client/map/palette", "PALETTE"),
+    ("client/map/renderer", "RENDERER"),
+    ("client/map/armies", "ARMIES"),
+    ("client/hud/hud", "HUD"),
 ]
 
 # Derived, not hand-written. A second copy of this table drifted once already
 # (a module was added to MODULES but not to the import map, and the failure showed
 # up as a stray `nil.BATTLE_LINES` in generated Luau rather than as a gate error).
 IMPORT_PATHS.update({rel: binding for rel, binding in MODULES})
+IMPORT_PATHS.update({rel: binding for rel, binding in CLIENT_MODULES})
 
 # Installed after `roblox_stub.ROBLOX_STUB`, which already provides `game`.
 MODULE_REGISTRY = """
@@ -119,37 +134,101 @@ def chunk(rel: str) -> str:
     return "\n".join(src.split("\n")[1:])
 
 
-def unimport(src: str) -> str:
-    """Resolve every TS.import in a compiled module to a harness binding."""
+def resolve_import_path(owner: str, args: str) -> str:
+    """The module path an import refers to, given the importing module's path.
 
-    def path_of(args: str) -> str:
-        return "/".join(re.findall(r'"([^"]+)"', args))
+    roblox-ts emits two shapes:
+
+        TS.import(script, game:GetService("ServerStorage"), "engine", "world")
+        TS.import(script, script.Parent, "palette")
+
+    The first names an absolute path from the root. The second is relative, and the
+    part it names is a sibling of the importing module — `client/map/renderer`
+    importing `"palette"` means `client/map/palette`. Resolving only the quoted segments
+    (which is what this did first) turns that into the nonsense path `palette` and the
+    gate fails with a message about a missing binding rather than about a missing path.
+    """
+    quoted = re.findall(r'"([^"]+)"', args)
+    if "GetService" in args:
+        # Absolute import: the first quoted string is the service, which is not part of
+        # the module path. `game:GetService("ServerStorage")` and
+        # `game:GetService("ReplicatedStorage")` both name the root.
+        return "/".join(quoted[1:])
+    if "script.Parent" in args:
+        # Relative import: the quoted tail is joined to the importer's directory.
+        tail = "/".join(quoted)
+        head = owner.rsplit("/", 1)[0] if "/" in owner else ""
+        return f"{head}/{tail}" if head else tail
+    return "/".join(quoted)
+
+
+def unimport(src: str, owner: str = "") -> str:
+    """Resolve every TS.import in a compiled module to a harness binding."""
 
     def repl(match: "re.Match[str]") -> str:
         name = match.group(1)
-        path = path_of(match.group(2))
+        path = resolve_import_path(owner, match.group(2))
         target = IMPORT_PATHS.get(path)
         if target is None:
             raise KeyError(f"no harness binding for {path} (imported as {name})")
         return f"local {name} = {target}"
 
     src = re.sub(r"^local TS = .*$", "", src, flags=re.M)
-    src = re.sub(r'^local (\w+) = TS\.import\(script, [^\n]*?, ("[^\n]*?")\)$', repl, src, flags=re.M)
+    src = re.sub(r'^local (\w+) = TS\.import\(script, (.+)\)$', repl, src, flags=re.M)
     # Member-access imports inline:  TS.import(...).foo
-    src = re.sub(
-        r'TS\.import\(script, [^\n]*?, ("[^\n]*?")\)',
-        lambda m: IMPORT_PATHS.get(path_of(m.group(1)), "nil"),
-        src,
-    )
+    #
+    # Matched with a balanced-paren scan rather than a regex. The argument list can
+    # contain parentheses of its own — `game:GetService("ReplicatedStorage")` is the
+    # common case — and a non-greedy regex stops at the inner closing paren, producing
+    # `nil, "shared", "util", "hash").hashInt` and a parse error fifty lines later.
+    src = replace_inline_imports(src, owner)
     return src
+
+
+def replace_inline_imports(src: str, owner: str) -> str:
+    """Replaces every `TS.import(...)` expression outside a `local x = ...` line."""
+    out: list[str] = []
+    i = 0
+    marker = "TS.import("
+    while True:
+        at = src.find(marker, i)
+        if at < 0:
+            out.append(src[i:])
+            break
+        # Find the matching close paren.
+        depth = 1
+        j = at + len(marker)
+        while j < len(src) and depth > 0:
+            ch = src[j]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            j += 1
+        args = src[at + len(marker) : j - 1]
+        out.append(src[i:at])
+        out.append(IMPORT_PATHS.get(resolve_import_path(owner, args), "nil"))
+        i = j
+    return "".join(out)
 
 
 def module_expr(rel: str, binding: str, aliases: dict) -> str:
     """A `local BINDING=(function() <module> end)()` plus its registration."""
-    body = unimport(chunk(rel))
+    body = unimport(chunk(rel), rel)
     for name, target in aliases.items():
         body = re.sub(rf"^local {re.escape(name)} = .*$", "", body, flags=re.M) if target is None else body
     return f'local {binding}=(function()\n{body}\nend)()'
+
+
+def run_parts(parts: list[str], probe: str, timeout: int = 300) -> tuple[int, str, str]:
+    """Runs a program assembled from parts with no resolver prepended.
+
+    `run` always prepends `MODULE_RESOLVER`, which defines a minimal `game`. Gates that
+    need the full Roblox stub cannot use it: the stub's `game` is a service tree, and a
+    second `game` definition would shadow it.
+    """
+    program = "\n".join(parts) + "\n" + probe
+    return run(program, timeout=timeout)
 
 
 def run(program: str, *args: str, timeout: int = 300) -> tuple[int, str, str]:

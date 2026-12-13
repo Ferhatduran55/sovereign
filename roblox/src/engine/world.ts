@@ -10,7 +10,7 @@
 
 import { Rng } from "shared/util/math";
 import { TICKS_PER_DAY } from "shared/types/clock";
-import { emptyWorld, WorldState, ProvinceState, RealmState } from "shared/types/world";
+import { emptyWorld, provinceOf, WorldState, ProvinceState, RealmState } from "shared/types/world";
 import { ECONOMY, REALM_ECONOMY } from "data/balance";
 
 export { emptyWorld };
@@ -97,7 +97,7 @@ export function populationCap(p: ProvinceState): number {
 export function realmIncome(w: WorldState, r: RealmState): number {
   let gross = 0;
   for (const id of r.provinces) {
-    const p = w.provinces[id];
+    const p = provinceOf(w, id);
     if (p === undefined) continue;
     const unrest = math.max(0, p.unrest) / 100;
     const devastated = math.max(0, p.devastation) / 100;

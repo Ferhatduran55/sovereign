@@ -157,6 +157,32 @@ export function provinceCount(w: WorldState): number {
   return w.provinces.size();
 }
 
+/**
+ * The province with a given id.
+ *
+ * `ProvinceState.id` is zero-based and `w.provinces` is a Luau array, so it is
+ * one-based: `w.provinces[id]` returns the province *after* the one you asked for.
+ * That off-by-one was live in seventeen places — sieges applied to the wrong province,
+ * garrisons read from a neighbour, the AI marching on a province adjacent to its
+ * target — and every one of them looked like a balance problem rather than a bug,
+ * because the game kept running and the map kept looking plausible.
+ *
+ * Index by scanning rather than by arithmetic so the accessor stays correct if the
+ * array is ever sparse or reordered, and so a mismatch between `id` and position is a
+ * real failure rather than a silent shift. Called once per army per day, not per
+ * province per tick, so the linear scan is affordable; if it ever is not, a map built
+ * alongside the array is the fix.
+ */
+export function provinceOf(w: WorldState, id: number): ProvinceState | undefined {
+  if (id < 0) return undefined;
+  const direct = w.provinces[id];
+  if (direct !== undefined && direct.id === id) return direct;
+  for (const p of w.provinces) {
+    if (p.id === id) return p;
+  }
+  return undefined;
+}
+
 export function realmOf(w: WorldState, id: number): RealmState {
   const r = w.realms[id];
   if (r === undefined) {
