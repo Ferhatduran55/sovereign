@@ -6,11 +6,11 @@ gates that decide when the work is finished.
 
 | File | What it is for |
 |---|---|
-| [`sovereign-master-build-prompt.md`](sovereign-master-build-prompt.md) | v1 of the photoreal-leaning, WebGPU-first rebuild prompt (§0–§20, ~840 lines) |
+| [`sovereign-master-build-prompt.md`](sovereign-master-build-prompt.md) | v1 of the photoreal-leaning, WebGPU-first rebuild prompt (§0–§20, ~850 lines) |
 
-The owner's target for this prompt is **GPT Astra 6.3**. The text itself is model-agnostic on purpose:
-it names gates and artefacts, never a vendor, so it still holds if the session runs on a different
-frontier model tomorrow.
+The intended executor is **GPT Astra 6.3**; the prompt says so in its header, but the body is
+deliberately model-agnostic — it names gates and artefacts, never a vendor, so the same file still
+holds if the session runs on a different frontier model tomorrow.
 
 ## Using the master prompt
 

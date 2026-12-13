@@ -5,6 +5,10 @@
 > directives once, build against the acceptance gates continuously, and do not declare the build
 > complete until every gate in §16 passes on a real browser.
 >
+> **Who executes it.** The owner wrote this for **GPT Astra 6.3** as the intended executor. Nothing in
+> the text names a vendor or a model: the contract is written against the repository, so it still holds
+> on any competent agent with a shell, a browser and the patience to run the probes.
+>
 > This prompt **supersedes** the earlier art rules (ADR-0006 "no runtime generation") and the old
 > phase plan's rendering assumptions. Where this document and any older doc disagree, this document
 > wins — but the older doc must be **updated, not ignored** (§0.4).
