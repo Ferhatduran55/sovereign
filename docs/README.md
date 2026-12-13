@@ -10,3 +10,4 @@
 | [`oyun-iyilestirme-analizi.md`](oyun-iyilestirme-analizi.md) | Measured gameplay/balance analysis and backlog |
 | [`adr/`](adr/) | Architectural decisions (why it is this way) |
 | [`benchmarks/`](benchmarks/) | Per-phase KPI records (before/after) |
+| [`prompts/`](prompts/) | Long-form build prompts for future sessions — start with [`prompts/README.md`](prompts/README.md) |
