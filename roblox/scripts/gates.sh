@@ -2,7 +2,7 @@
 # Runs every offline gate the port has. This is what `npm run verify` calls and
 # what CI should call; if it exits non-zero, the branch is not shippable.
 #
-# Why these eight, and what each one actually proves:
+# Why these ten, and what each one actually proves:
 #
 #   parity-run     every scalar the noise, RNG and hash code produces matches the
 #                  browser build bit for bit. This is the port's contract with the
@@ -24,6 +24,10 @@
 #   client         the map builds a tile per province at a size derived from the map's
 #                  own density, armies get pooled banners that move, the HUD renders the
 #                  date and the selection, and a click resolves to the province under it.
+#   play           the whole loop as a player: raise a levy, march it to the front,
+#                  take a province, have it contested by a relief force, and check the
+#                  realm lists still partition the map. Every other gate tests a system;
+#                  this one tests the seams, which is where the province off-by-one lived.
 #   campaign AI    eight realms run thirty simulated years: wars start and end,
 #                  provinces change hands, the economy stays solvent without hoarding,
 #                  and every one of those outcomes reproduces from the seed. This gate
@@ -71,6 +75,7 @@ run "battle resolution"                    scripts/run-battle-check.py
 run "army movement and supply"             scripts/run-march-check.py
 run "campaign AI (30 simulated years)"     scripts/run-ai-check.py
 run "client map, armies and HUD"           scripts/run-client-check.py
+run "the loop end to end (as a player)"    scripts/run-play-check.py
 run "server boot and remotes"              scripts/run-server-smoke.py
 
 if [ "$fail" -ne 0 ]; then

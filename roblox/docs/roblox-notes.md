@@ -232,7 +232,7 @@ so a mismatch fails loudly rather than shifting by one.
 
 ## Gates, and what each one costs
 
-Nine gates, all passing, in `npm run verify`:
+Ten gates, all passing, in `npm run verify`:
 
 | gate | checks | time | what it would catch |
 |---|---|---|---|
@@ -244,11 +244,22 @@ Nine gates, all passing, in `npm run verify`:
 | march | 17 | 1 s | speed, supply and starvation regressions |
 | campaign AI | 18 | 9 s | a world where nothing is ever decided |
 | client | 28 | 6 s | a map that draws the wrong province, a HUD that lies |
+| play | 26 | 18 s | a seam between systems that no unit test crosses |
 | server smoke | 8 | 6 s | a boot failure, an unregistered remote |
 
-The last two were added after the systems they cover had already shipped broken: the
-client had no gate while the map scale and position rounding were both wrong, and the
-campaign had no gate while every realm went bankrupt.
+The last three were added after the systems they cover had already shipped broken: the
+client had no gate while the map scale and position rounding were both wrong, the
+campaign had no gate while every realm went bankrupt, and nothing tested the seams —
+which is exactly where a second instance of the province off-by-one was still live in
+`neighboursOf`, making the AI read the road list of a different province when deciding
+who to attack.
+
+The play gate is the one worth keeping honest. It walks the path a player walks:
+raise a levy at the capital, order it to the front, order it onto a hostile province,
+watch the siege resolve and the province change hands, then have a relief force
+contest it. On seed 123456 that is 7 days to the front, 2 more to the target, 34 days
+of siege. If any of those numbers becomes absurd, the gate says so by failing the
+coherence checks rather than by a balance table.
 
 ## Known gaps
 

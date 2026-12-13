@@ -183,6 +183,28 @@ export function provinceOf(w: WorldState, id: number): ProvinceState | undefined
   return undefined;
 }
 
+/**
+ * The neighbour list of a province.
+ *
+ * `w.neighbours` is parallel to `w.provinces`, so it is one-based for the same reason
+ * the province array is: `w.neighbours[id]` is the road list of the province *after*
+ * the one asked for. The first version of `neighboursOf` did exactly that, which made
+ * the AI believe a province bordered the wrong neighbours and quietly produced a map
+ * where almost nobody shared a border with anyone.
+ */
+export function neighboursAt(w: WorldState, provinceId: number): Array<number> {
+  if (provinceId < 0) return [];
+  // The slot is the province's position in the array, found by id -- the same lookup
+  // `provinceOf` does, for the same reason.
+  for (let i = 0; i < w.provinces.size(); i++) {
+    if (w.provinces[i].id === provinceId) {
+      const ns = w.neighbours[i];
+      return ns === undefined ? [] : ns;
+    }
+  }
+  return [];
+}
+
 export function realmOf(w: WorldState, id: number): RealmState {
   const r = w.realms[id];
   if (r === undefined) {

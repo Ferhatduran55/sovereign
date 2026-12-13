@@ -25,7 +25,7 @@ import { Rng } from "shared/util/math";
 import { TICKS_PER_DAY } from "shared/types/clock";
 import { Army, ArmyOrder, armyStrength, makeArmy } from "shared/types/army";
 import { BATTLE_LINES, UnitSlot } from "shared/types/battle";
-import { provinceOf, ProvinceState, RealmState, WorldState, yearOfTick } from "shared/types/world";
+import { neighboursAt, provinceOf, ProvinceState, RealmState, WorldState, yearOfTick } from "shared/types/world";
 import { cultureOf } from "data/cultures";
 import { UNIT_TYPES, UnitType } from "data/units";
 
@@ -372,8 +372,7 @@ export function defendersOfProvince(w: WorldState, provinceId: number): number {
 
 /** Neighbours of a province, from the world's road network. */
 export function neighboursOf(w: WorldState, provinceId: number): Array<number> {
-  const ns = w.neighbours[provinceId];
-  return ns === undefined ? [] : ns;
+  return neighboursAt(w, provinceId);
 }
 
 /**
