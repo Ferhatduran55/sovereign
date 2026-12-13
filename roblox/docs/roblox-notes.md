@@ -193,6 +193,63 @@ days, no realm above 23,000 gold. That is a campaign with a story in it.
   battle id.** The same two armies meeting on the same day fight the same battle
   even if a different number of other battles happened first that morning.
 
+## The client: a board, not a landscape
+
+Roblox cannot express the browser build's continuous 48 km camera, so the map is a
+plane of tiles — one Part per province, coloured by owner and tinted by terrain. A
+tile is one click target and one colour change; terrain drawn as geometry would make
+a revolution cost a repaint of a mountain.
+
+Three measurements decided the look, and two of them were wrong first:
+
+- **`WORLD_TO_STUD` is 3.2.** The first value, 0.6, came from a guess that a
+  464-province map spans 2,600 world units. It actually spans 1,281 x 1,275 (377
+  provinces on seed 123456), so 0.6 shrank the continent to a 769-stud board — a tile
+  3.6 studs wide, smaller than a character. At 3.2 the map is ~4,100 studs and a tile
+  ~19.
+- **Tile size is derived, not constant.** A fixed 6 world units left 19-stud tiles 208
+  studs apart: a map made of dust. `tileSize()` computes `sqrt(area / provinces)` from
+  the frame and takes 92% of it, so a 200-province map and a 2,000-province map both
+  read as maps.
+- **Positions are sent unrounded.** The frame used `math.floor` on province and army
+  coordinates, which saved nothing (a double in a Roblox number array costs the same
+  as an integer) and cost 2.4 studs per province at map scale — half a tile.
+
+### The off-by-one that looked like balance
+
+`ProvinceState.id` is zero-based; `w.provinces` is a Luau array and therefore
+one-based. Seventeen call sites indexed `w.provinces[id]`, which returns the province
+*after* the one asked for. Sieges applied to a neighbour's province, garrisons were
+read from the wrong province, the AI marched on a province adjacent to its target.
+
+Nothing crashed. The campaign ran, provinces changed hands, and the AI gate passed —
+because a shifted lookup is still a valid lookup. It was found by driving one battle
+through the real day loop and watching the two armies never meet: they were two
+provinces away from each other in every coordinate the day loop read.
+
+`provinceOf(w, id)` is now the only sanctioned lookup. It scans instead of indexing,
+so a mismatch fails loudly rather than shifting by one.
+
+## Gates, and what each one costs
+
+Nine gates, all passing, in `npm run verify`:
+
+| gate | checks | time | what it would catch |
+|---|---|---|---|
+| parity | 15 | 1 s | a trig noise bit drift vs the browser build |
+| parity bulk | 20,000 | 3 s | the same, at scale |
+| data | — | 1 s | a registry that does not resolve under Luau |
+| worldgen | 20 | 6 s | an unowned province, a disconnected realm |
+| battle | 907 | 2 s | an unbalanced force-ratio curve |
+| march | 17 | 1 s | speed, supply and starvation regressions |
+| campaign AI | 18 | 9 s | a world where nothing is ever decided |
+| client | 28 | 6 s | a map that draws the wrong province, a HUD that lies |
+| server smoke | 8 | 6 s | a boot failure, an unregistered remote |
+
+The last two were added after the systems they cover had already shipped broken: the
+client had no gate while the map scale and position rounding were both wrong, and the
+campaign had no gate while every realm went bankrupt.
+
 ## Known gaps
 
 - The client HUD is a placeholder: it draws the year, the speed and the province
@@ -207,5 +264,8 @@ days, no realm above 23,000 gold. That is a campaign with a story in it.
   either number.
 - Sieges are advanced but a relieving army does not yet break a siege by arriving;
   it fights the besieger only if the besieger's stance allows it.
-- There is no player order interface: the server accepts speed and hash requests
-  and broadcasts the world, but no RemoteEvent lets a player move an army.
+- Movement follows a straight line to the province centre. Routing along the road
+  network would look better on a map with roads drawn and is the next improvement.
+- A relieving army does not break a siege by arriving; it fights the besieger only if
+  the besieger's stance allows it.
+- The realm-size discrepancy noted above is still unresolved.
