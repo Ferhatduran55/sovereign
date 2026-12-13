@@ -98,6 +98,39 @@ function commandLine(): string | undefined {
   return ok ? (line as string) : undefined;
 }
 
+// ── the place the game runs in ────────────────────────────────────────────
+//
+// A Roblox game that draws a map from above must not also spawn a character, because
+// the default `Camera` follows the character's head: the player would start inside a
+// tile, looking at the underside of the board, and every click would be a fight with
+// the camera. The character is not merely hidden — it is never loaded, so there is no
+// physics body to fall out of the world and no respawn to interrupt play.
+//
+// This is the one place the build assumes it owns the place. It runs before the world
+// exists, so a player joining during generation already has the camera they need.
+const playersService = game.GetService("Players");
+playersService.CharacterAutoLoads = false;
+
+game.GetService("Lighting").ClockTime = 15;
+(game.GetService("Lighting") as unknown as { GlobalShadows: boolean }).GlobalShadows = true;
+game.GetService("Workspace").Gravity = 0;
+
+function spawnLocation(): void {
+  const workspace = game.GetService("Workspace");
+  if (workspace.FindFirstChild("SovereignSpawn") !== undefined) return;
+  // A spawn is not used (characters never load) but Roblox warns "no spawn location
+  // found" in Studio and some tooling treats it as a broken place. It costs one part.
+  const spawn = new Instance("SpawnLocation");
+  spawn.Name = "SovereignSpawn";
+  spawn.Anchored = true;
+  spawn.CanCollide = false;
+  spawn.Transparency = 1;
+  spawn.Size = new Vector3(12, 1, 12);
+  spawn.Position = new Vector3(0, -60, 0);
+  spawn.Parent = workspace;
+}
+spawnLocation();
+
 // ── boot ──────────────────────────────────────────────────────────────────
 const remotes = installRemotes();
 const session: Session = newSession();
@@ -134,7 +167,7 @@ const campaign = startCampaign(
 );
 
 function players(): Array<Player> {
-  return game.GetService("Players").GetPlayers();
+  return playersService.GetPlayers();
 }
 
 /** Sends one player their assignment and a first frame, so the HUD has data at once. */
@@ -166,13 +199,13 @@ function sendFrame(player: Player): void {
 }
 
 // ── remotes ───────────────────────────────────────────────────────────────
-game.GetService("Players").PlayerAdded.Connect((player: Player) => {
+playersService.PlayerAdded.Connect((player: Player) => {
   // A player can join before the world exists in a future lobby build; the check costs
   // nothing and a nil world here would take the whole server down.
   if (campaign.world.realms.size() >= 2) greet(player);
 });
 
-game.GetService("Players").PlayerRemoving.Connect((player: Player) => {
+playersService.PlayerRemoving.Connect((player: Player) => {
   const realm = releaseRealm(session, campaign.world, player);
   if (realm >= 0) {
     print(`player left; realm ${realm} returns to the AI`);

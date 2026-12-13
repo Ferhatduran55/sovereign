@@ -25,11 +25,19 @@
  */
 
 import { TICKS_PER_DAY, yearOf } from "shared/types/clock";
-import { buildMap, mapCentre, mapExtent, updateMap, MapModel } from "client/map/renderer";
+import {
+  buildFurniture,
+  buildMap,
+  FurnitureModel,
+  mapCentre,
+  mapExtent,
+  updateFurniture,
+  updateMap,
+  MapModel,
+} from "client/map/renderer";
 import { createArmyModel, updateArmies, ArmyModel } from "client/map/armies";
 import { createDiplomacyPanel, createHud, DiplomacyPanel, RealmRow, Hud } from "client/hud/hud";
-import { WORLD_TO_STUD } from "client/map/palette";
-import { garrisonOf } from "engine/army/siege";
+import { realmColour, WORLD_TO_STUD } from "client/map/palette";
 
 const remotesFolder = game.GetService("ReplicatedStorage").WaitForChild("SovereignRemotes") as Folder;
 const worldFrame = remotesFolder.WaitForChild("WorldFrame") as RemoteEvent;
@@ -60,6 +68,7 @@ const ARMY_STRIDE = 11;
 let lastFrame: Frame | undefined;
 let mapModel: MapModel | undefined;
 let armyModel: ArmyModel | undefined;
+let furniture: FurnitureModel | undefined;
 let hud: Hud | undefined;
 let diplomacy: DiplomacyPanel | undefined;
 /** The realm this client was assigned by the server, learned from its own armies. */
@@ -72,6 +81,11 @@ const playerGui = player.WaitForChild("PlayerGui");
 const camera = game.GetService("Workspace").CurrentCamera;
 if (camera !== undefined) {
   camera.CameraType = Enum.CameraType.Scriptable;
+  // The world generates on the server, which takes a moment, and the map is built from
+  // the first frame. Until then the camera has to point *somewhere*: the default camera
+  // sits at the origin looking at nothing, which reads as a broken game rather than a
+  // loading one.
+  camera.CFrame = CFrame.lookAt(new Vector3(0, 2400, 2600), new Vector3(0, 0, 0));
 }
 
 function frameCamera(centre: Vector3, extent: number): void {
@@ -123,6 +137,32 @@ diplomacyButton.MouseButton1Click.Connect(() => {
   else diplomacy.open();
 });
 
+// ── loading ───────────────────────────────────────────────────────────────
+// The server generates ~580 provinces before it sends anything. On a cold server that
+// is a few hundred milliseconds, but a player staring at an empty sky has no way to
+// tell that from a game that failed to load, so the wait is stated rather than implied.
+const loading = new Instance("ScreenGui");
+loading.Name = "SovereignLoading";
+loading.IgnoreGuiInset = true;
+loading.ResetOnSpawn = false;
+loading.Parent = playerGui;
+
+const loadingText = new Instance("TextLabel");
+loadingText.BackgroundColor3 = Color3.fromRGB(18, 16, 14);
+loadingText.BackgroundTransparency = 0;
+loadingText.BorderSizePixel = 0;
+loadingText.Size = new UDim2(1, 0, 1, 0);
+loadingText.Font = Enum.Font.GothamBold;
+loadingText.TextSize = 20;
+loadingText.TextColor3 = Color3.fromRGB(196, 156, 74);
+loadingText.Text = "SOVEREIGN\nraising the world…";
+loadingText.TextScaled = false;
+loadingText.Parent = loading;
+
+function doneLoading(): void {
+  loading.Destroy();
+}
+
 // ── frame handling ────────────────────────────────────────────────────────
 worldFrame.OnClientEvent.Connect(
   (
@@ -136,13 +176,19 @@ worldFrame.OnClientEvent.Connect(
     borders: Array<number>,
   ) => {
     lastFrame = { tick, paused, speed, realms, provinces, armies, wars, borders };
+    if (loading.Parent !== undefined) doneLoading();
 
     if (mapModel === undefined) {
-      mapModel = buildMap(provinces, game.GetService("Workspace"));
+      const workspace = game.GetService("Workspace");
+      mapModel = buildMap(provinces, workspace);
+      // Scenery is built once from the first frame: terrain and province kind never
+      // change during a campaign, so the geometry is static and only its tint moves.
+      furniture = buildFurniture(provinces, workspace);
       frameCamera(mapCentre(mapModel), mapExtent(mapModel));
     } else {
       updateMap(mapModel, provinces);
     }
+    if (furniture !== undefined) updateFurniture(furniture, provinces, realmColour);
 
     if (armyModel === undefined) {
       armyModel = createArmyModel(game.GetService("Workspace"));

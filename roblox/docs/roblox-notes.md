@@ -338,6 +338,50 @@ This was live in the *order* path's neighbour too: the speed buttons had been se
 `self` as the payload since the HUD was written, and worked only because a table is a
 table and `typeOf(requested) !== "number"` happens to be checked downstream.
 
+## The place is a build artifact
+
+`Sovereign.rbxlx` is committed, because "install Rojo and sync" is not an install: the
+person who wants to play is not necessarily the person who wants a toolchain. The file
+is generated from `out/` by `scripts/build_place.py`, and `run-place-check.py` asserts the
+committed place still matches the source.
+
+The builder is not a bundler. It wraps every compiled `.lua` in the Instance class its
+*filename suffix* implies (`main.server.lua` → `Script`) and nests it where the compiled
+`TS.import` calls will look. The layout is not a choice made here: `rbxtsc` emits
+`TS.import(script, game:GetService("ServerStorage"), "engine", "fog")`, so `fog` must be
+at `ServerStorage.engine.fog`. `default.project.json` is the contract, and this script
+and Rojo are two readers of it.
+
+Four bugs the gate caught, each of which produced a file that opened and ran nothing:
+
+**Services emitted as Folders.** The first version wrote `<Item class="Folder">` named
+`ServerStorage`. That is not `ServerStorage`: `GetService` returns the real, empty
+service and the folder sits beside it, so every `WaitForChild("engine")` waits forever.
+The whole game hangs on a folder that looks correct in the Explorer.
+
+**The client under `ReplicatedStorage`.** `LocalScript`s do not run there. They run in
+`StarterPlayer.StarterPlayerScripts` — which copies into a player's `PlayerScripts` on
+join, character or no character, so the build's lack of a character does not matter.
+
+**Duplicate referents.** Referents were hashed from name-and-depth, so two modules at the
+same depth could collide, and Studio rejects a place with duplicate referents outright.
+Full-path hashing plus a collision loop.
+
+**Truncated source.** Every script's text is compared byte-for-byte with the file it came
+from. A `]]>` inside a comment would end the CDATA section and silently cut the module.
+
+Two structural decisions worth stating because they are not obvious from the code:
+
+- **No character ever loads.** `Players.CharacterAutoLoads = false`. A character means a
+  camera following a head, and the camera must be over the board. Without it there is
+  also no physics body to fall out of the world and no respawn to interrupt play.
+- **Scenery is static, visibility is not.** Terrain and province kind never change in a
+  campaign, so castles, mountains and forests are built once from the first frame. What
+  changes is who owns them: a province changing hands repaints its stone from the
+  *remembered original*, never from its current colour, or the second owner's tint would
+  be a coat over the first's. Fog hides scenery by transparency rather than reparenting,
+  because reparenting 377 models per frame is the cost the renderer exists to avoid.
+
 ## Known gaps
 
 - The client HUD is a placeholder: it draws the year, the speed and the province

@@ -92,6 +92,13 @@ export function provinceColor(realm: number, kind: number, terrain: number, know
 }
 
 /** Colour for an army banner: the owning realm's colour, brightened. */
+/** A realm's flat colour, for anything that is not a province tile. */
+export function realmColour(realm: number): Color3 {
+  if (realm < 0 || realm >= REALM_COLORS.size()) return Color3.fromRGB(UNOWNED[0], UNOWNED[1], UNOWNED[2]);
+  const [r, g, b] = REALM_COLORS[realm];
+  return Color3.fromRGB(r, g, b);
+}
+
 export function armyColor(realm: number): Color3 {
   const base: [number, number, number] = realm >= 0 && realm < REALM_COLORS.size() ? REALM_COLORS[realm] : UNOWNED;
   const [r, g, b] = shade(base, 0.45);

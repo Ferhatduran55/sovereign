@@ -241,6 +241,90 @@ check("pressing peace sends that row's realm", #peaceCalls == 1 and peaceCalls[1
 diplo:close()
 check("the diplomacy panel closes", diplo.isOpen() == false)
 
+-- 10b. the map has scenery, not just coloured squares ------------------------
+-- Build a small frame with one province of every kind and terrain, so the scenery
+-- builder is exercised on every branch rather than only on whatever the seed happens
+-- to produce.
+local sframe = {}
+local function prov(id, realm, x, z, kind, terrain)
+  sframe[#sframe + 1] = id; sframe[#sframe + 1] = realm
+  sframe[#sframe + 1] = x;  sframe[#sframe + 1] = z
+  sframe[#sframe + 1] = 40; sframe[#sframe + 1] = 1200
+  sframe[#sframe + 1] = kind; sframe[#sframe + 1] = terrain
+end
+prov(10, 0, 10, 10, 2, 1)   -- castle on a plain
+prov(11, 1, 30, 10, 1, 1)   -- city
+prov(12, 0, 50, 10, 3, 1)   -- village
+prov(13, 0, 70, 10, 0, 3)   -- bare mountain
+prov(14, 0, 90, 10, 0, 2)   -- bare hill
+prov(15, 0, 110, 10, 0, 5)  -- forest
+prov(16, 0, 130, 10, 0, 6)  -- swamp
+local space = Instance.new("Folder")
+local fx = RENDERER.buildFurniture(sframe, space)
+-- A roblox-ts `Map` compiles to a plain Luau table, so the probe counts with `pairs`
+-- rather than calling `:size()` the way the TypeScript source reads.
+local function countPieces(t)
+  local n = 0
+  for _ in pairs(t) do n = n + 1 end
+  return n
+end
+check("scenery is built for every province that has any", countPieces(fx.pieces) == 7,
+  tostring(countPieces(fx.pieces)))
+check("a castle is a castle", fx.pieces[10].Name == "Province10" and #fx.pieces[10]:GetChildren() >= 5)
+check("a city is not a castle", fx.pieces[11] ~= nil and #fx.pieces[11]:GetChildren() >= 4)
+check("a village is smaller than a city",
+  #fx.pieces[12]:GetChildren() < #fx.pieces[11]:GetChildren(),
+  string.format("village %d, city %d", #fx.pieces[12]:GetChildren(), #fx.pieces[11]:GetChildren()))
+check("mountains are geometry, not a tint", fx.pieces[13] ~= nil and #fx.pieces[13]:GetChildren() >= 2)
+check("hills exist but are not mountains",
+  fx.pieces[14] ~= nil and #fx.pieces[14]:GetChildren() < #fx.pieces[13]:GetChildren())
+check("a forest is trees", fx.pieces[15] ~= nil and #fx.pieces[15]:GetChildren() >= 4)
+
+-- Fog must hide the scenery as well as the tile colour, or a player sees the shape of
+-- an enemy capital through the fog while the tile under it is dark.
+local hiddenFrame = {}
+for i = 1, #sframe do hiddenFrame[i] = sframe[i] end
+hiddenFrame[2] = -1   -- province 10 falls out of sight
+RENDERER.updateFurniture(fx, hiddenFrame, PALETTE.realmColour)
+-- The first child of a castle Model is a Part; find it rather than indexing, because
+-- the model's children include the parts only (there are no nested models once the
+-- terrain merge has happened).
+local function firstPart(model)
+  for _, child in pairs(model:GetChildren()) do
+    if child.IsA ~= nil and child:IsA("BasePart") then return child end
+  end
+  return nil
+end
+local castlePart = firstPart(fx.pieces[10])
+if castlePart == nil then
+  local kids = fx.pieces[10]:GetChildren()
+  check("DEBUG castle children", false, "count=" .. tostring(#kids) .. " class=" .. tostring(rawget(fx.pieces[10], "ClassName")))
+end
+check("fog hides the scenery on a province", castlePart ~= nil and castlePart.Transparency == 1,
+  castlePart ~= nil and tostring(castlePart.Transparency) or "no parts")
+local cityPart = firstPart(fx.pieces[11])
+check("fog leaves visible scenery alone", cityPart ~= nil and cityPart.Transparency == 0)
+
+-- ...and coming back into sight must restore it, which is the case a one-way hide
+-- would fail silently on.
+RENDERER.updateFurniture(fx, sframe, PALETTE.realmColour)
+check("scenery returns when a province is seen again",
+  firstPart(fx.pieces[10]).Transparency == 0)
+
+-- A province changing hands must repaint, and repainting twice must not compound:
+-- the second owner's tint is applied to the *original* stone, not to the first owner's.
+RENDERER.updateFurniture(fx, sframe, PALETTE.realmColour)
+local stone = firstPart(fx.pieces[10])
+local asRealm0 = stone.Color
+hiddenFrame[2] = 3
+RENDERER.updateFurniture(fx, hiddenFrame, PALETTE.realmColour)
+local asRealm3 = stone.Color
+hiddenFrame[2] = 0
+RENDERER.updateFurniture(fx, hiddenFrame, PALETTE.realmColour)
+check("a province changing hands repaints its scenery", asRealm0 ~= asRealm3)
+check("repainting does not compound", stone.Color == asRealm0,
+  string.format("%s vs %s", tostring(stone.Color), tostring(asRealm0)))
+
 -- 11. a province panel renders
 hud:setProvince("Province 12", "realm 3", "castle", 850)
 check("province panel accepts a province", true)

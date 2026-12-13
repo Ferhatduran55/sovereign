@@ -2,7 +2,7 @@
 # Runs every offline gate the port has. This is what `npm run verify` calls and
 # what CI should call; if it exits non-zero, the branch is not shippable.
 #
-# Why these twelve, and what each one actually proves:
+# Why these thirteen, and what each one actually proves:
 #
 #   parity-run     every scalar the noise, RNG and hash code produces matches the
 #                  browser build bit for bit. This is the port's contract with the
@@ -32,6 +32,10 @@
 #                  provinces arrive with owner -1, enemy armies in the fog are absent
 #                  entirely. This is the anticheat, and it is structure rather than
 #                  rendering -- the client has nothing to hide.
+#   place          the artifact, not the code: a downloadable `.rbxlx` whose services
+#                  are services, whose LocalScript sits where Roblox runs it, and whose
+#                  source is byte-identical to the compiled Luau. Every other gate here
+#                  tests a module; this one tests the file someone double-clicks.
 #   session        the multiplayer model: one player per realm, spectators when the
 #                  server is full, a departing player hands their realm back to the AI,
 #                  speed is a vote resolved to the slowest, and every malformed or
@@ -86,6 +90,7 @@ run "client map, armies and HUD"           scripts/run-client-check.py
 run "the loop end to end (as a player)"    scripts/run-play-check.py
 run "fog of war and what reaches a client" scripts/run-fog-check.py
 run "multiplayer sessions and authority"   scripts/run-session-check.py
+run "the place someone actually opens"     scripts/run-place-check.py
 run "server boot and remotes"              scripts/run-server-smoke.py
 
 if [ "$fail" -ne 0 ]; then
