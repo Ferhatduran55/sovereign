@@ -42,6 +42,10 @@ IMPORT_PATHS = {
     "data/cultures": "CULTURES",
     "engine/world": "ENGINE",
     "engine/combat/battle": "BATTLE",
+    "shared/types/army": "ARMY",
+    "engine/army/movement": "MOVEMENT",
+    "shared/types/battle": "BATTLETYPES",
+    "engine/ai/campaign": "AI",
     "server/remotes": "REMOTES",
     "server/campaign": "CAMPAIGN",
     "server/selfcheck": "SELFCHECK",
@@ -64,11 +68,22 @@ MODULES = [
     ("data/balance", "__BALANCE"),
     ("data/units", "UNITS"),
     ("data/cultures", "CULTURES"),
+    ("shared/types/battle", "BATTLETYPES"),
+    ("shared/types/army", "ARMY"),
     ("shared/types/world", "WORLD"),
     ("engine/world", "ENGINE"),
     ("engine/worldgen", "WORLDGEN"),
     ("engine/combat/battle", "BATTLE"),
+    ("engine/army/movement", "MOVEMENT"),
+    ("engine/army/siege", "SIEGE"),
+    ("engine/ai/campaign", "AI"),
+    ("engine/army/day", "DAY"),
 ]
+
+# Derived, not hand-written. A second copy of this table drifted once already
+# (a module was added to MODULES but not to the import map, and the failure showed
+# up as a stray `nil.BATTLE_LINES` in generated Luau rather than as a gate error).
+IMPORT_PATHS.update({rel: binding for rel, binding in MODULES})
 
 # Installed after `roblox_stub.ROBLOX_STUB`, which already provides `game`.
 MODULE_REGISTRY = """

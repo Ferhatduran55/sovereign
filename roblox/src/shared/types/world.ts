@@ -20,6 +20,7 @@
 
 import { START_YEAR, TICKS_PER_DAY } from "shared/types/clock";
 import type { CultureId } from "shared/types/culture";
+import type { Army } from "shared/types/army";
 
 /** Save format version, bumped whenever the shape below changes. */
 export const SAVE_VERSION = 1;
@@ -45,6 +46,15 @@ export interface RealmState {
   focus: string;
   alive: boolean;
   defeatedYear: number;
+  /**
+   * Year this realm last made peace, or a large negative number if it never has.
+   *
+   * Stored rather than derived from `w.wars`, because a war that ends is removed from
+   * that list and its memory of when it ended is exactly what a war cooldown needs.
+   * Deriving it from a list of *current* wars would silently let every realm restart
+   * the war the month after making peace.
+   */
+  lastPeaceYear: number;
 }
 
 export interface ProvinceState {
@@ -74,6 +84,13 @@ export interface ProvinceState {
   market: number;
 }
 
+/** A war between two realms. Alliances are not modelled yet, so a pair suffices. */
+export interface WarState {
+  a: number;
+  b: number;
+  startedYear: number;
+}
+
 export interface WorldState {
   version: number;
   seed: number;
@@ -87,6 +104,20 @@ export interface WorldState {
   nextArmyId: number;
   realms: Array<RealmState>;
   provinces: Array<ProvinceState>;
+  /** Every army in the world, addressed by `army.id`. */
+  armies: Array<Army>;
+  /** Active wars, as undirected pairs. */
+  wars: Array<WarState>;
+  /**
+   * Province adjacency, index -> neighbour indices.
+   *
+   * This is the world's road network: armies march along it, the AI asks who
+   * borders whom, and a siege is only meaningful between neighbours. The
+   * generator produces it with the geography, and it is carried in the save
+   * because recomputing it would make the world's connectivity depend on the
+   * cell-to-province map rather than on the saved provinces.
+   */
+  neighbours: Array<Array<number>>;
   /** Number of realms still holding ground. */
   aliveRealms: number;
   /** Year the campaign ended, 0 while running. */
@@ -107,6 +138,9 @@ export function emptyWorld(seed: number): WorldState {
     nextArmyId: 1,
     realms: [],
     provinces: [],
+    armies: [],
+    wars: [],
+    neighbours: [],
     aliveRealms: 0,
     endedYear: 0,
     victory: "",
@@ -159,6 +193,7 @@ export function cloneWorld(w: WorldState): WorldState {
       focus: r.focus,
       alive: r.alive,
       defeatedYear: r.defeatedYear,
+      lastPeaceYear: r.lastPeaceYear,
     });
   }
   const provinces: Array<ProvinceState> = [];
@@ -189,6 +224,47 @@ export function cloneWorld(w: WorldState): WorldState {
       market: p.market,
     });
   }
+  const neighbours: Array<Array<number>> = [];
+  for (const ns of w.neighbours) {
+    const copy: Array<number> = [];
+    for (const n of ns) copy.push(n);
+    neighbours.push(copy);
+  }
+  const wars: Array<WarState> = [];
+  for (const war of w.wars) wars.push({ a: war.a, b: war.b, startedYear: war.startedYear });
+  const armies: Array<Army> = [];
+  for (const a of w.armies) {
+    const slots: Array<{ type: typeof a.slots[number]["type"]; count: number; xp: number; line: typeof a.slots[number]["line"] }> = [];
+    for (const slot of a.slots) {
+      slots.push({ type: slot.type, count: slot.count, xp: slot.xp, line: slot.line });
+    }
+    const path: Array<{ x: number; z: number }> = [];
+    for (const waypoint of a.path) path.push({ x: waypoint.x, z: waypoint.z });
+    armies.push({
+      id: a.id,
+      owner: a.owner,
+      name: a.name,
+      skill: a.skill,
+      x: a.x,
+      z: a.z,
+      province: a.province,
+      destination: a.destination,
+      path,
+      slots,
+      organisation: a.organisation,
+      morale: a.morale,
+      supplies: a.supplies,
+      stance: a.stance,
+      order: { kind: a.order.kind, province: a.order.province, army: a.order.army },
+      battle: a.battle,
+      siege: a.siege,
+      routUntil: a.routUntil,
+      retreatTarget: a.retreatTarget,
+      isRebel: a.isRebel,
+      arrivedTick: a.arrivedTick,
+      raisedTick: a.raisedTick,
+    });
+  }
   return {
     version: w.version,
     seed: w.seed,
@@ -199,6 +275,9 @@ export function cloneWorld(w: WorldState): WorldState {
     nextArmyId: w.nextArmyId,
     realms,
     provinces,
+    armies,
+    wars,
+    neighbours,
     aliveRealms: w.aliveRealms,
     endedYear: w.endedYear,
     victory: w.victory,

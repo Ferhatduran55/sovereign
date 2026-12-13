@@ -557,6 +557,15 @@ export function placeRealms(geo: Geography, realmCount: number, seed: number): W
     realm.manpower = math.floor(realm.manpowerMax * 0.6);
   }
 
+  // Carry the road network into the world state. The AI, movement and sieges all
+  // read it, and a world without it cannot tell a neighbour from a stranger.
+  w.neighbours = [];
+  for (const ns of geo.neighbours) {
+    const copy: Array<number> = [];
+    for (const n of ns) copy.push(n);
+    w.neighbours.push(copy);
+  }
+
   return w;
 }
 

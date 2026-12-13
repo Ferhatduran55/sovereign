@@ -20,6 +20,13 @@ import { Rng } from "shared/util/math";
 import { advanceDay } from "engine/world";
 import { WorldState, yearOfTick } from "shared/types/world";
 import { assertDefinitions } from "data/registry";
+import { AiDecisionLogEntry, isDecisionTick, stepAi } from "engine/ai/campaign";
+import { advanceArmies, BattlePair, CampaignDayReport } from "engine/army/day";
+import { Siege } from "engine/army/siege";
+import type { Battle } from "engine/combat/battle";
+
+/** How many months of AI decisions the server keeps for the chronicle. */
+const DECISION_LOG_LIMIT = 400;
 
 /** Guard against a server that stalls and then tries to simulate an hour. */
 const MAX_CATCHUP_TICKS = 20;
@@ -27,8 +34,38 @@ const MAX_CATCHUP_TICKS = 20;
 /** How often the client is told the world changed, in seconds. */
 const REPLICATE_EVERY = 0.25;
 
+/**
+ * The parts of a campaign that are not the world.
+ *
+ * Battles and sieges live here rather than in `WorldState` for two reasons: they are
+ * big (a battle carries two full rosters plus per-line state) and they are transient
+ * (a battle lasts days, a world lasts centuries). Keeping them out of the save also
+ * means a save taken mid-battle does not have to serialise a half-fought battle, which
+ * is the kind of thing that produces a campaign that cannot be loaded.
+ */
+export interface CampaignRuntime {
+  battles: Map<number, BattlePair>;
+  sieges: Map<number, Siege>;
+  nextIds: { battle: number; siege: number };
+  /** Recent AI decisions, for the chronicle the client shows. */
+  decisions: Array<AiDecisionLogEntry>;
+  /** Last day's report, exposed for tests and telemetry. */
+  lastReport: CampaignDayReport | undefined;
+}
+
+export function newRuntime(): CampaignRuntime {
+  return {
+    battles: new Map<number, BattlePair>(),
+    sieges: new Map<number, Siege>(),
+    nextIds: { battle: 1, siege: 1 },
+    decisions: [],
+    lastReport: undefined,
+  };
+}
+
 export interface CampaignLoop {
   world: WorldState;
+  runtime: CampaignRuntime;
   /** Set by the lobby when a campaign starts. */
   running: boolean;
   stop(): void;
@@ -38,7 +75,11 @@ export interface CampaignLoop {
  * Starts the loop. `onReplicate` is called at most four times a second with the
  * world; the transport layer decides how much of it a given player may see.
  */
-export function startCampaign(world: WorldState, onReplicate: (w: WorldState) => void): CampaignLoop {
+export function startCampaign(
+  world: WorldState,
+  onReplicate: (w: WorldState) => void,
+  humanRealms: Array<number> = [],
+): CampaignLoop {
   assertDefinitions();
   if (world.realms.size() < 2) {
     // A world with fewer than two realms is over before it starts; `step()` would
@@ -48,9 +89,11 @@ export function startCampaign(world: WorldState, onReplicate: (w: WorldState) =>
   let stopped = false;
   let accumulator = 0;
   let replicateClock = 0;
+  const runtime = newRuntime();
 
   const loop: CampaignLoop = {
     world,
+    runtime,
     running: true,
     stop() {
       stopped = true;
@@ -73,7 +116,7 @@ export function startCampaign(world: WorldState, onReplicate: (w: WorldState) =>
         while (accumulator >= tickSeconds && budget < MAX_CATCHUP_TICKS) {
           accumulator -= tickSeconds;
           budget += 1;
-          step(world);
+          step(world, runtime, humanRealms);
         }
         if (budget === MAX_CATCHUP_TICKS) accumulator = 0;
       }
@@ -92,15 +135,43 @@ export function startCampaign(world: WorldState, onReplicate: (w: WorldState) =>
   return loop;
 }
 
-/** One simulation tick. Exported so tests can step without a scheduler. */
-export function step(world: WorldState): void {
+/**
+ * One simulation tick. Exported so tests can step without a scheduler.
+ *
+ * The day boundary is where the game actually happens, and the order inside it is
+ * the game's rules: the AI decides once a month, then the economy settles, then the
+ * armies march and fight on the outcome. Running the AI *before* the day's economy
+ * means a realm decides with yesterday's treasury, which is what a real war council
+ * does — it does not know what today's harvest will bring.
+ */
+export function step(world: WorldState, runtime: CampaignRuntime = newRuntime(), humanRealms: Array<number> = []): void {
   world.tick += 1;
-  if (world.tick % TICKS_PER_DAY === 0) advanceDay(world);
+  if (isDecisionTick(world.tick)) {
+    stepAi(world, humanRealms, runtime.decisions);
+    trimLog(runtime.decisions, DECISION_LOG_LIMIT);
+  }
+  if (world.tick % TICKS_PER_DAY === 0) {
+    advanceDay(world);
+    runtime.lastReport = advanceArmies(world, runtime.battles, runtime.sieges, runtime.nextIds);
+  }
   if (world.endedYear === 0 && world.aliveRealms <= 1) {
     world.endedYear = yearOfTick(world.tick);
     world.victory = "sovereignty";
     world.paused = true;
   }
+}
+
+/**
+ * Drops the oldest entries once a log passes its limit.
+ *
+ * Kept as a helper because the obvious version — a `while` popping index 0 — is O(n)
+ * per pop in Luau and this runs every month for the life of a campaign.
+ */
+export function trimLog(log: Array<AiDecisionLogEntry>, limit: number): void {
+  const overflow = log.size() - limit;
+  if (overflow <= 0) return;
+  for (let i = 0; i < limit; i++) log[i] = log[i + overflow];
+  for (let i = 0; i < overflow; i++) log.pop();
 }
 
 /** Sets speed from a client request, clamped to the allowed ladder. */

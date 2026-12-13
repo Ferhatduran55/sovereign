@@ -11,7 +11,7 @@
 import { Rng } from "shared/util/math";
 import { TICKS_PER_DAY } from "shared/types/clock";
 import { emptyWorld, WorldState, ProvinceState, RealmState } from "shared/types/world";
-import { ECONOMY } from "data/balance";
+import { ECONOMY, REALM_ECONOMY } from "data/balance";
 
 export { emptyWorld };
 
@@ -37,6 +37,7 @@ export function makeRealm(id: number, name: string, culture: RealmState["culture
     focus: "none",
     alive: true,
     defeatedYear: 0,
+    lastPeaceYear: -9999,
   };
 }
 
@@ -92,6 +93,28 @@ export function populationCap(p: ProvinceState): number {
   return (ECONOMY.popBase + p.fertility * ECONOMY.popPerFertility) * kindMul * (1 + p.development * ECONOMY.popPerDevelopment + p.irrigation * ECONOMY.popPerIrrigation);
 }
 
+/** Gross daily income a realm draws from the provinces it holds. */
+export function realmIncome(w: WorldState, r: RealmState): number {
+  let gross = 0;
+  for (const id of r.provinces) {
+    const p = w.provinces[id];
+    if (p === undefined) continue;
+    const unrest = math.max(0, p.unrest) / 100;
+    const devastated = math.max(0, p.devastation) / 100;
+    const yield_ = p.prosperity * REALM_ECONOMY.taxPerProsperity + p.development * REALM_ECONOMY.developmentIncome;
+    gross += yield_ * (1 - unrest) * (1 - devastated);
+  }
+  return gross * (1 - REALM_ECONOMY.corruptionShare);
+}
+
+/** True when a realm has any active war. */
+export function atWarWithAnyone(w: WorldState, realmId: number): boolean {
+  for (const war of w.wars) {
+    if (war.a === realmId || war.b === realmId) return true;
+  }
+  return false;
+}
+
 /**
  * One day of province and realm bookkeeping.
  *
@@ -127,6 +150,54 @@ export function advanceDay(w: WorldState): void {
     if (w.tick > 0 && w.tick % (TICKS_PER_DAY * 30) === 0) {
       r.manpower = math.min(r.manpowerMax, r.manpower + r.manpowerMax * ECONOMY.manpowerReplenishRate);
     }
+
+    // Income, upkeep and morale. This pass is the reason a realm can afford a war for
+    // a season and not for a decade: revenue scales with the ground it holds, while
+    // upkeep scales with the men it keeps under arms.
+    const income = realmIncome(w, r);
+    let upkeep = 0;
+    for (const a of w.armies) {
+      if (a.owner !== r.id) continue;
+      upkeep += armyUpkeep(a);
+    }
+    r.gold += income - upkeep;
+
+    // Bankruptcy is a state, not an error: a realm in the red recovers a little each
+    // day rather than spiralling, so a bad war does not end the campaign for good.
+    if (r.gold < 0) {
+      r.gold += income * REALM_ECONOMY.bankruptcyRecovery;
+      r.stability = math.max(0, r.stability - 0.02);
+    } else if (!atWarWithAnyone(w, r.id)) {
+      r.stability = math.min(100, r.stability + REALM_ECONOMY.stabilityRecovery);
+    }
+    if (atWarWithAnyone(w, r.id)) {
+      r.stability = math.max(0, r.stability - REALM_ECONOMY.stabilityWarDrain);
+    }
+
+    // The court spends. Applied monthly rather than daily so a treasury reads as a
+    // monthly budget rather than a continuously leaking bucket.
+    if (w.tick % (TICKS_PER_DAY * 30) === 0 && r.gold > 0) {
+      r.gold = r.gold * (1 - REALM_ECONOMY.courtSpendingShare);
+    }
   }
   w.rngState = rng.state;
+}
+
+/**
+ * Daily wage for a standing army, in gold.
+ *
+ * Separate from `advanceDay`'s upkeep loop so the AI can reason about it: a realm
+ * deciding whether to raise another levy needs the same number the treasury will
+ * actually charge it. The browser build's wage table is per unit type; this port uses
+ * a flat wage per man plus a multiplier for mounted troops, which is within a few
+ * percent of the per-type sums and far easier to keep balanced.
+ */
+export function armyUpkeep(a: { slots: Array<{ type: string; count: number }> }): number {
+  let cost = 0;
+  for (const slot of a.slots) {
+    const mounted = slot.type === "cavalry" || slot.type === "horseArcher";
+    const siege = slot.type === "siege";
+    cost += slot.count * REALM_ECONOMY.upkeepPerMan * (mounted ? 1.8 : siege ? 2.2 : 1);
+  }
+  return cost;
 }

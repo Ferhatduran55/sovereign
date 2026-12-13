@@ -26,18 +26,9 @@ import { Rng } from "shared/util/math";
 import type { CultureId } from "shared/types/culture";
 import { cultureAtk, cultureDef, cultureOf } from "data/cultures";
 import { UNIT_BY_ID, UnitType } from "data/units";
+import type { Line, UnitSlot } from "shared/types/battle";
 
-/** Which of the three lines a unit fights on. */
-export type Line = "left" | "center" | "right" | "vanguard" | "rear";
-
-/** One block of a like-typed unit inside an army. */
-export interface UnitSlot {
-  type: UnitType;
-  count: number;
-  /** 0..1, gained from surviving battles; multiplies attack and defence. */
-  xp: number;
-  line: Line;
-}
+export type { Line, UnitSlot };
 
 export interface BattleSide {
   realm: number;

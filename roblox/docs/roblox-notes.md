@@ -138,6 +138,61 @@ The four bugs that produced the first, wrong version of that table:
   stores tables in `Float32Array`; the doubled precision would be a different
   world, not a better one.
 
+## Armies, movement and the campaign AI
+
+Armies walk along the province road network at their slowest unit's pace, so a
+column with a siege train moves at 29 units/day against cavalry's 60 — roughly
+half speed, which is the entire reason a realm thinks twice about bringing one.
+`marchDaysRemaining` returns a fraction and the HUD rounds it up; an army that
+needs 4.14 days arrives on tick 5, and the gate asserts exactly that rather than
+"within one day".
+
+Supply drains at 8.5%/day in enemy ground and recovers at 18%/day at home, so a
+full magazine lasts about twelve days — three provinces. That is deliberate: the
+campaign has to force a choice between going deeper and going home.
+
+### The AI is where the game is, and where it went wrong
+
+The first version of `engine/ai/campaign.ts` passed the gate that existed at the
+time and produced a thirty-year campaign with **20,321 battles**, every realm
+bankrupt, and no province ever held. Six separate defects, each of which alone
+looked like a balance tweak:
+
+1. **War was never checked before battle.** Two armies in the same province
+   fought regardless of whether their realms were at war, so peace treaties were
+   decorative. Fixing this alone halved the battle count.
+2. **Peace was unreachable.** The peace branch sat last in `decideRealm`, behind a
+   `return` in every branch above it. A realm at war always has something to do,
+   so it never reached the end of the function. Peace is now checked *first* and
+   ends the realm's month.
+3. **No levy cooldown.** A destroyed army was replaced within a month, so a beaten
+   realm met its enemy at full strength every time and no war ever resolved.
+   `Army.raisedTick` now enforces a six-month cooldown, and a realm fields a third
+   of its manpower rather than 55%.
+4. **The economy produced no income at all.** `advanceDay` decayed province heat
+   and regenerated manpower but never added gold, so every realm ran negative
+   while fielding armies. Income, upkeep and court spending now exist.
+5. **Gold compounded into six figures.** With income but no spending, a thirty-year
+   peace left realms with 880,000 gold and every war trivially affordable. A
+   monthly court-spending share drains the surplus.
+6. **Garrisons were 44 men.** `population` is ~870 per province at these balance
+   numbers, so `population * 0.012` was a token. `SIEGE.garrisonShare` is 0.035 and
+   the AI compares its host against garrison *plus* any enemy field army within
+   reach, rather than walking into the army two provinces away.
+
+After those six, thirty years on seed 123456 gives: **3,513 battles, 1,204
+sieges, 528 provinces taken, 96 wars declared and 92 ended**, fighting on 26% of
+days, no realm above 23,000 gold. That is a campaign with a story in it.
+
+### Two design decisions worth keeping
+
+- **Battles and sieges live outside `WorldState`.** They are transient and large;
+  a save taken mid-battle would otherwise have to serialise a half-fought battle.
+  `CampaignRuntime` holds them next to the world and is created fresh per server.
+- **A battle's RNG is seeded from the world seed and the *pair of armies*, not the
+  battle id.** The same two armies meeting on the same day fight the same battle
+  even if a different number of other battles happened first that morning.
+
 ## Known gaps
 
 - The client HUD is a placeholder: it draws the year, the speed and the province
@@ -145,5 +200,12 @@ The four bugs that produced the first, wrong version of that table:
 - `emptyWorld()` has no provinces, so the campaign loop ends on its first tick if
   it is started without `generateGeography`/`placeRealms`. `main.server.ts` runs
   both before starting the loop, but any new entry point must too.
-- Armies, sieges, economy and diplomacy are ported as data and battle mechanics
-  but are not yet driven by a per-tick AI.
+- Realm size is reported two different ways: the server smoke says 53–62 provinces
+  per realm, the worldgen gate says 21/101 min/max, both for seed 123456 and 464
+  provinces. One of the two is measuring something other than what it claims, and
+  the discrepancy should be resolved before any balance conclusion is drawn from
+  either number.
+- Sieges are advanced but a relieving army does not yet break a siege by arriving;
+  it fights the besieger only if the besieger's stance allows it.
+- There is no player order interface: the server accepts speed and hash requests
+  and broadcasts the world, but no RemoteEvent lets a player move an army.

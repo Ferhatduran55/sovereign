@@ -2,7 +2,7 @@
 # Runs every offline gate the port has. This is what `npm run verify` calls and
 # what CI should call; if it exits non-zero, the branch is not shippable.
 #
-# Why these six, and what each one actually proves:
+# Why these eight, and what each one actually proves:
 #
 #   parity-run     every scalar the noise, RNG and hash code produces matches the
 #                  browser build bit for bit. This is the port's contract with the
@@ -19,6 +19,13 @@
 #   server smoke   the server entry point boots against a fake Roblox runtime, makes
 #                  its remotes, generates a populated world, passes its own
 #                  determinism check, and survives malformed client payloads.
+#   march          armies walk at their slowest unit's pace, arrive when predicted,
+#                  starve in enemy ground, and do it identically twice.
+#   campaign AI    eight realms run thirty simulated years: wars start and end,
+#                  provinces change hands, the economy stays solvent without hoarding,
+#                  and every one of those outcomes reproduces from the seed. This gate
+#                  exists because the first version of the AI passed every other gate
+#                  while producing a map where nothing was ever decided.
 #
 # The Luau CLI must exist at /tmp/luau-src/luau; `npm run verify` explains how to
 # build it if it is missing.
@@ -58,6 +65,8 @@ run "parity bulk (20k noise samples)"      scripts/parity-bulk.py
 run "data layer"                           scripts/run-data-check.py
 run "world generation"                     scripts/run-worldgen.py
 run "battle resolution"                    scripts/run-battle-check.py
+run "army movement and supply"             scripts/run-march-check.py
+run "campaign AI (30 simulated years)"     scripts/run-ai-check.py
 run "server boot and remotes"              scripts/run-server-smoke.py
 
 if [ "$fail" -ne 0 ]; then
