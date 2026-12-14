@@ -34,6 +34,13 @@ What it asserts, and why each one is a bug that actually happened:
 6. **The place is reproducible.** Building twice produces the same bytes. A place that
    changes on every build cannot be reviewed, and a stale committed place is worse than
    none at all.
+
+7. **The committed Luau is not stale.** `out/` is checked in (see `roblox/.gitignore`),
+   which is what lets this gate -- and therefore the artifact -- be verified on a fresh
+   clone. The cost of that decision is that the compiled Luau can drift from `src/`.
+   When the compiler is installed, the gate rebuilds and compares; when it is not, the
+   check is skipped rather than failed, because a reader without a toolchain should still
+   be able to verify the place they downloaded.
 """
 
 from __future__ import annotations
@@ -211,6 +218,9 @@ def inspect(path: Path, xml_text: str) -> int:
     check("the client entry point is under StarterPlayerScripts",
           client_entry is not None)
 
+    # ── 6b. the committed Luau matches the source ────────────────────────────
+    check_compiled_is_current()
+
     # ── 6. every module can reach the runtime library ────────────────────────
     # Every compiled module's first non-comment line requires
     # ReplicatedStorage.include.RuntimeLib. It is the one dependency that must exist
@@ -228,6 +238,42 @@ def inspect(path: Path, xml_text: str) -> int:
     check("the compiled modules were built by roblox-ts", len(boots) > 20, str(len(boots)))
 
     return report()
+
+
+def check_compiled_is_current() -> None:
+    """
+    Rebuilds if the compiler is present and compares `out/` against the result.
+
+    A stale `out/` is the failure mode that checking it in introduces: someone edits
+    `src/`, forgets to rebuild, and the place keeps shipping the old behaviour while the
+    source says otherwise. The place gate would still pass, because the place matches
+    the Luau -- and the Luau would be lying.
+    """
+    import subprocess
+
+    compiler = ROOT / "node_modules" / ".bin" / "rbxtsc"
+    if not compiler.exists():
+        print(" ok  the committed Luau is current (skipped: no compiler installed)")
+        return
+
+    before = {p: p.read_bytes() for p in build_place.OUT.rglob("*.lua")}
+    try:
+        result = subprocess.run(
+            [str(compiler)], cwd=str(ROOT), capture_output=True, text=True, timeout=600
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        check("the compiler runs", False, str(e))
+        return
+    check("the compiler runs", result.returncode == 0, result.stderr.strip()[:200])
+
+    after = {p: p.read_bytes() for p in build_place.OUT.rglob("*.lua")}
+    drifted = [str(p.relative_to(ROOT)) for p in after if before.get(p) != after[p]]
+    vanished = [str(p.relative_to(ROOT)) for p in before if p not in after]
+    check(
+        "the committed Luau matches the TypeScript source",
+        not drifted and not vanished,
+        "stale: " + ", ".join((drifted + vanished)[:3]),
+    )
 
 
 def report() -> int:

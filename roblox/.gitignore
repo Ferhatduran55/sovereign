@@ -1,6 +1,16 @@
-# Compiler output. Reproducible with `npm run build`; committing it would make
-# every source change a two-file diff and invite hand-edits to generated Luau.
-out/
+# `out/` is committed, deliberately.
+#
+# The usual argument against committing compiler output is that it invites hand-edits
+# to generated code and doubles the size of every diff. Both are true here and both are
+# outweighed by a simpler fact: `Sovereign.rbxlx` *is* the build, it is committed so
+# that playing needs no toolchain, and it is generated from `out/`. Committing the place
+# but not the Luau it came from leaves a fresh clone unable to check the one artifact it
+# ships -- `run-place-check.py` fails with "run rbxtsc first", which is exactly the
+# moment a reader wants an answer rather than a homework assignment.
+#
+# So the rule is: the place is checked, and the check must run on a fresh clone.
+# `scripts/run-place-check.py` asserts `out/` still matches `src/` when the compiler is
+# available, so stale checked-in Luau is caught rather than trusted.
 
 # Harness scratch files. The gates write these and unlink them, but a crashed run
 # leaves one behind and it is large.

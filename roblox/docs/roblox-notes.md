@@ -382,6 +382,22 @@ Two structural decisions worth stating because they are not obvious from the cod
   be a coat over the first's. Fog hides scenery by transparency rather than reparenting,
   because reparenting 377 models per frame is the cost the renderer exists to avoid.
 
+### Why `out/` is checked in
+
+The usual rule is that compiler output does not belong in a repository, and it was
+followed here until the place file existed. Then it became a contradiction: the artifact
+that *is* the build was committed, so that playing needs no toolchain, while the Luau it
+was generated from was ignored -- which left a fresh clone unable to check the one thing
+it ships. `run-place-check.py` failed with "run rbxtsc first" on a clean checkout, which
+is exactly the moment a reader wants an answer rather than homework.
+
+The cost is real and is paid explicitly: checked-in Luau can drift from `src/`. The place
+gate rebuilds with the compiler when one is installed and compares every file, so a
+source edit that was never compiled turns the gate red; without a compiler it says so and
+skips, because a reader who only wants to verify the downloaded place should not need
+`npm`. Both behaviours were verified by editing `MAX_PLAYERS` and watching the gate name
+`out/server/session.lua`.
+
 ## Known gaps
 
 - The client HUD is a placeholder: it draws the year, the speed and the province
