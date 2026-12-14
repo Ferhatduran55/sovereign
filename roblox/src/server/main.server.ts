@@ -32,13 +32,14 @@ import {
   applyOrderChecked,
   applySpeedVote,
   broadcastWorld,
+  lobbySnapshot,
   installRemotes,
   parseOrder,
   parseDiplomacy,
   validateOrder,
 } from "server/remotes";
 import { verifyDeterminism } from "server/selfcheck";
-import { generateGeography, placeRealms, validateGeography, seedHash } from "engine/worldgen";
+import { generateEarth, placeRealms, validateGeography, seedHash } from "engine/worldgen";
 import { recomputeVisibility } from "engine/fog";
 import { WorldState } from "shared/types/world";
 import {
@@ -58,6 +59,18 @@ import {
   peaceVerdict,
 } from "server/diplomacy";
 import { declareWar, makePeace, atWar, warEnemyOf } from "engine/ai/campaign";
+import {
+  applyEra,
+  begin,
+  canStart,
+  close,
+  eraOf,
+  Lobby,
+  newLobby,
+  propose,
+  withdraw,
+  winner,
+} from "server/lobby";
 import { Rng } from "shared/util/math";
 
 /** Seed used when the launch arguments do not name one. */
@@ -136,7 +149,13 @@ const remotes = installRemotes();
 const session: Session = newSession();
 
 const seed = seedFromLaunchArgs() ?? DEFAULT_SEED;
-const geography = generateGeography(seed, TARGET_PROVINCES);
+// The real Earth, not a fictional continent. `generateEarth` returns the same
+// `Geography` shape the procedural generator did, so everything downstream -- realms,
+// adjacency, biomes, the renderer -- is unchanged.
+const geography = generateEarth(seed);
+// The lobby votes on the year before the campaign loop may step. The world is built at
+// the fallback year and re-stamped when the lobby closes, because a world has to exist
+// for players to claim realms in while they are still choosing.
 const startingWorld = placeRealms(geography, REALM_COUNT, seed);
 const report = validateGeography(geography, startingWorld);
 
@@ -154,6 +173,14 @@ if (!report.ok) {
 
 startingWorld.speed = DEFAULT_SPEED;
 recomputeVisibility(startingWorld);
+
+// ── the lobby ─────────────────────────────────────────────────────────────
+//
+// A Roblox server is already running before anyone can choose anything, so "before the
+// game starts" has to be built rather than waited for. The world exists and is drawn
+// behind the lobby panel, but `startCampaign` does not step it until the lobby closes
+// and the era for the voted year has been applied.
+const lobby: Lobby = newLobby();
 
 const campaign = startCampaign(
   startingWorld,
@@ -203,6 +230,8 @@ playersService.PlayerAdded.Connect((player: Player) => {
   // A player can join before the world exists in a future lobby build; the check costs
   // nothing and a nil world here would take the whole server down.
   if (campaign.world.realms.size() >= 2) greet(player);
+  if (lobby.host === undefined) lobby.host = player;
+  broadcastLobby();
 });
 
 playersService.PlayerRemoving.Connect((player: Player) => {
@@ -210,11 +239,88 @@ playersService.PlayerRemoving.Connect((player: Player) => {
   if (realm >= 0) {
     print(`player left; realm ${realm} returns to the AI`);
   }
+  broadcastLobby();
 });
 
 for (const player of players()) {
   if (campaign.world.realms.size() >= 2) greet(player);
 }
+
+// ── lobby messaging ───────────────────────────────────────────────────────
+function claimedCount(): number {
+  let n = 0;
+  for (const p of players()) {
+    if (realmOfPlayer(session, p) >= 0) n += 1;
+  }
+  return n;
+}
+
+function broadcastLobby(): void {
+  const snap = lobbySnapshot(lobby, session, claimedCount(), players().size());
+  for (const p of players()) {
+    remotes.lobbyUpdate.FireClient(
+      p,
+      snap.phase,
+      snap.proposals,
+      snap.leadingYear,
+      snap.chosenYear,
+      snap.canStart,
+      snap.hostRealm,
+      snap.playerCount,
+      snap.claimedCount,
+    );
+  }
+}
+
+/**
+ * Starts the match in the year the lobby chose.
+ *
+ * Order matters and is the whole reason this is a function rather than three lines in a
+ * handler: the era has to be applied to the *unstepped* world, the world's `startYear`
+ * has to move with it, and only then may the loop run. Applying the era after a tick
+ * would multiply a population that had already grown for a day at the wrong scale, and
+ * re-stamping the year after a tick would make the first frame disagree with the HUD.
+ */
+function startMatch(year: number): void {
+  const world = campaign.world;
+  world.startYear = year;
+  applyEra(world, eraOf(year));
+  // The world is built paused so the lobby can choose a year without the calendar
+  // advancing behind the panel. Opening it is the last thing that happens.
+  world.paused = false;
+  begin(lobby);
+  recomputeVisibility(world);
+  broadcastWorld(remotes, world, players(), session);
+  broadcastLobby();
+  print(`campaign opens in ${year} (${eraOf(year).name})`);
+}
+
+remotes.requestLobby.OnServerEvent.Connect((player: Player, ...args: Array<unknown>) => {
+  const kind = args[0];
+  if (typeOf(kind) === "string" && kind === "year") {
+    const year = args[1];
+    if (typeOf(year) !== "number") return;
+    const stored = propose(lobby, player, year as number);
+    if (stored === undefined) {
+      remotes.lobbyUpdate.FireClient(player, "refused", [], -1, 0, false, -1, 0, 0);
+      return;
+    }
+    broadcastLobby();
+    return;
+  }
+  if (typeOf(kind) === "string" && kind === "start") {
+    if (!canStart(lobby, claimedCount())) {
+      remotes.lobbyUpdate.FireClient(player, "not-ready", [], -1, 0, false, -1, 0, 0);
+      return;
+    }
+    // Any player may start once the conditions are met; the "host" field exists so the
+    // client can highlight one button, not so the server can gate on identity. Gating on
+    // a host would strand a lobby whose host left and never reconnected.
+    const year = close(lobby);
+    if (year === undefined) return;
+    startMatch(year);
+  }
+});
 
 /**
  * Speed votes.

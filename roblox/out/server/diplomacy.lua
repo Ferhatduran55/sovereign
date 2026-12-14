@@ -133,7 +133,7 @@ end
 --* The year a realm may next declare a war, for the client to show. 
 local function nextWarYear(w, realm)
 	local since = yearsSinceLastWar(w, realm)
-	return yearOfTick(w.tick) + math.max(0, 1 - since)
+	return yearOfTick(w) + math.max(0, 1 - since)
 end
 return {
 	declarationProblem = declarationProblem,

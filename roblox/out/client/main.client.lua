@@ -40,6 +40,7 @@ local updateArmies = _armies.updateArmies
 local _hud = TS.import(script, script.Parent, "hud", "hud")
 local createDiplomacyPanel = _hud.createDiplomacyPanel
 local createHud = _hud.createHud
+local createLobbyPanel = _hud.createLobbyPanel
 local realmColour = TS.import(script, script.Parent, "map", "palette").realmColour
 local remotesFolder = game:GetService("ReplicatedStorage"):WaitForChild("SovereignRemotes")
 local worldFrame = remotesFolder:WaitForChild("WorldFrame")
@@ -49,6 +50,8 @@ local orderReply = remotesFolder:WaitForChild("OrderReply")
 local assignment = remotesFolder:WaitForChild("Assignment")
 local requestDiplomacy = remotesFolder:WaitForChild("RequestDiplomacy")
 local diplomacyReply = remotesFolder:WaitForChild("DiplomacyReply")
+local requestLobby = remotesFolder:WaitForChild("RequestLobby")
+local lobbyUpdate = remotesFolder:WaitForChild("LobbyUpdate")
 --* A frame flattened into what the client draws. See `broadcastWorld`. 
 local PROVINCE_STRIDE = 8
 local ARMY_STRIDE = 11
@@ -58,6 +61,7 @@ local armyModel
 local furniture
 local hud
 local diplomacy
+local lobby
 --* The realm this client was assigned by the server, learned from its own armies. 
 local myRealm = -1
 local player = game:GetService("Players").LocalPlayer
@@ -110,6 +114,26 @@ hud = createHud(playerGui, {
 	end,
 })
 buildDiplomacy()
+-- ── lobby ─────────────────────────────────────────────────────────────────
+lobby = createLobbyPanel(playerGui, {
+	onPropose = function(year)
+		return requestLobby:FireServer("year", year)
+	end,
+	onStart = function()
+		return requestLobby:FireServer("start")
+	end,
+})
+lobbyUpdate.OnClientEvent:Connect(function(phase, proposals, leadingYear, chosenYear, canStart, hostRealm, playerCount, claimedCount)
+	local _result = lobby
+	if _result ~= nil then
+		_result:update(phase, proposals, leadingYear, chosenYear, canStart, hostRealm, playerCount, claimedCount, myRealm)
+	end
+	-- The lobby panel owns the screen until the campaign opens; once it closes, the HUD
+	-- is what the player reads.
+	if phase == "playing" and hud ~= nil then
+		hud:status(`{chosenYear} · the campaign has begun`)
+	end
+end)
 local diplomacyButton = Instance.new("TextButton")
 diplomacyButton.Name = "DiplomacyToggle"
 diplomacyButton.AnchorPoint = Vector2.new(1, 0)
@@ -157,9 +181,10 @@ local function doneLoading()
 	loading:Destroy()
 end
 -- ── frame handling ────────────────────────────────────────────────────────
-worldFrame.OnClientEvent:Connect(function(tick, paused, speed, realms, provinces, armies, wars, borders)
+worldFrame.OnClientEvent:Connect(function(tick, paused, speed, realms, provinces, armies, wars, borders, startYear)
 	lastFrame = {
 		tick = tick,
+		startYear = startYear,
 		paused = paused,
 		speed = speed,
 		realms = realms,
@@ -232,7 +257,7 @@ worldFrame.OnClientEvent:Connect(function(tick, paused, speed, realms, provinces
 	end
 	local _result = hud
 	if _result ~= nil then
-		_result:setTop(tick, paused, speed, myRealm, if myRealm >= 0 then myProvinces else provinceCount, if myRealm >= 0 then myArmies else armyCount)
+		_result:setTop(tick, startYear, paused, speed, myRealm, if myRealm >= 0 then myProvinces else provinceCount, if myRealm >= 0 then myArmies else armyCount)
 	end
 	-- Diplomacy rows, rebuilt from the frame rather than tracked separately: the frame
 	-- is the only thing that knows which wars exist, and a panel that keeps its own copy

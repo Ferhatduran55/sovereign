@@ -71,7 +71,7 @@ for _, realm in ipairs(wA.realms) do
       local cur = table.remove(stack)
       count = count + 1
       for _, nb in ipairs(geoA.neighbours[cur + 1]) do
-        if not seen[nb] and geoA.provinces[nb + 1].realm == realm.id then
+        if not seen[nb] and wA.provinces[nb + 1].realm == realm.id then
           seen[nb] = true
           stack[#stack + 1] = nb
         end

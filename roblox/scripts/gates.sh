@@ -2,7 +2,7 @@
 # Runs every offline gate the port has. This is what `npm run verify` calls and
 # what CI should call; if it exits non-zero, the branch is not shippable.
 #
-# Why these thirteen, and what each one actually proves:
+# Why these fifteen, and what each one actually proves:
 #
 #   parity-run     every scalar the noise, RNG and hash code produces matches the
 #                  browser build bit for bit. This is the port's contract with the
@@ -32,6 +32,13 @@
 #                  provinces arrive with owner -1, enemy armies in the fog are absent
 #                  entirely. This is the anticheat, and it is structure rather than
 #                  rendering -- the client has nothing to hide.
+#   lobby          the year vote: majority wins, a tie goes to the earlier year, a year
+#                  outside 0..2026 is refused rather than indexing past the era table,
+#                  and no era has a gap that would hand an Iron Age campaign modern
+#                  armies. Every year in 0..2026 is walked.
+#   earth          the map is Earth: coastlines where they should be, named provinces at
+#                  their real coordinates, and eight realms that partition the world
+#                  without one of them taking half of it.
 #   place          the artifact, not the code: a downloadable `.rbxlx` whose services
 #                  are services, whose LocalScript sits where Roblox runs it, and whose
 #                  source is byte-identical to the compiled Luau. Every other gate here
@@ -90,6 +97,8 @@ run "client map, armies and HUD"           scripts/run-client-check.py
 run "the loop end to end (as a player)"    scripts/run-play-check.py
 run "fog of war and what reaches a client" scripts/run-fog-check.py
 run "multiplayer sessions and authority"   scripts/run-session-check.py
+run "the lobby and the year vote"          scripts/run-lobby-check.py
+run "the map is Earth"                     scripts/run-earth-check.py
 run "the place someone actually opens"     scripts/run-place-check.py
 run "server boot and remotes"              scripts/run-server-smoke.py
 

@@ -25,8 +25,20 @@ export const DAYS_PER_MONTH = 30;
 export const DAYS_PER_SEASON = 90;
 export const SEASONS_PER_YEAR = 4;
 
-/** The campaign opens in this year, in the Anatolian highlands. */
+/**
+ * The year a campaign opens in when the server does not say otherwise.
+ *
+ * The lobby votes on this (see `server/lobby.ts`): a match can start in 0 AD or in 2020,
+ * and the world carries its own `startYear` so nothing downstream has to know which.
+ * This constant is only the fallback for a server that starts without a lobby, which is
+ * what the gates and a bare `rbxlx` run.
+ */
 export const START_YEAR = 1200;
+
+/** The earliest year a match may open in: the Iron Age, before Rome. */
+export const MIN_START_YEAR = 0;
+/** The latest. The game is about states, and 2026 is as far as the calendar goes. */
+export const MAX_START_YEAR = 2026;
 
 /** Realms in a match, player included. */
 export const MAX_REALMS = 8;
@@ -46,9 +58,16 @@ export function secondsPerDay(speed: number): number {
   return TICKS_PER_DAY / (SIM_HZ * speed);
 }
 
-/** In-game year for an absolute tick, counting from 1200. */
-export function yearOf(tick: number): number {
-  return START_YEAR + math.floor(tick / (TICKS_PER_DAY * DAYS_PER_YEAR));
+/**
+ * In-game year for an absolute tick.
+ *
+ * `base` is the year the campaign opened in, carried on the world rather than assumed:
+ * a match that starts in 1450 must show 1450 on the first frame, and a helper that
+ * silently assumed 1200 would show 1450 only after the HUD had been corrected in three
+ * places. The default is the standalone-server fallback.
+ */
+export function yearOf(tick: number, base: number = START_YEAR): number {
+  return base + math.floor(tick / (TICKS_PER_DAY * DAYS_PER_YEAR));
 }
 
 /** Day index inside the year, 0..359. */

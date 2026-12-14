@@ -136,8 +136,8 @@ local function createHud(playerGui, callbacks)
 		status = function(self, text)
 			statusLine.Text = text
 		end,
-		setTop = function(self, tick, paused, speed, realm, provinces, armies)
-			local year = yearOf(tick)
+		setTop = function(self, tick, startYear, paused, speed, realm, provinces, armies)
+			local year = yearOf(tick, startYear)
 			local day = math.floor(tick / TICKS_PER_DAY) % 360
 			dateLine.Text = `{year} · day {day + 1}`
 			local pace = if paused then "paused" else `{speed}x`
@@ -375,7 +375,235 @@ local function createDiplomacyPanel(parent, callbacks)
 	return panel
 end
 --* Appended to the panel object after construction; see `createDiplomacyPanel`. 
+--[[
+	*
+	 * The lobby panel: choose a year, watch the votes, start the match.
+	 *
+	 * This is the first screen a player sees, and it exists because a Roblox server is
+	 * already running a world before anyone can decide anything. The board is drawn behind
+	 * it, fogged, so the year being voted on is a year the player can already see the shape
+	 * of -- choosing 1450 shows you the world you are choosing it for.
+	 *
+	 * Two things the panel deliberately does not do:
+	 *
+	 * - **It does not decide the year.** It sends a proposal and draws what the server says
+	 *   the tally is. A client-side majority would be a client-side majority of one client.
+	 * - **It does not hide the vote.** Every proposal is shown with the realm that made it,
+	 *   because a vote whose tally is private is a vote nobody can argue with.
+	 
+]]
+--* Quick-pick years, so a player can vote without typing. 
+local LOBBY_YEARS = { 0, 800, 1200, 1450, 1789, 1914, 2025 }
+local function createLobbyPanel(parent, callbacks)
+	local frame = Instance.new("Frame")
+	frame.Name = "Lobby"
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Position = UDim2.new(0.5, 0, 0.5, 0)
+	frame.Size = UDim2.new(0, 420, 0, 340)
+	frame.BackgroundColor3 = PALETTE.panel
+	frame.BackgroundTransparency = 0.06
+	frame.BorderSizePixel = 0
+	-- Hidden until the server says the lobby is open. `Frame.Visible` defaults to true, so
+	-- without this the panel is on screen from the moment it is built -- including after
+	-- the campaign has started, when there is nothing to vote on.
+	frame.Visible = false
+	frame.Parent = parent
+	local title = Instance.new("TextLabel")
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 20
+	title.TextColor3 = PALETTE.accent
+	title.Size = UDim2.new(1, 0, 0, 34)
+	title.Position = UDim2.new(0, 0, 0, 12)
+	title.Text = "SOVEREIGN"
+	title.Parent = frame
+	local subtitle = Instance.new("TextLabel")
+	subtitle.BackgroundTransparency = 1
+	subtitle.Font = Enum.Font.Gotham
+	subtitle.TextSize = 13
+	subtitle.TextColor3 = PALETTE.dim
+	subtitle.Size = UDim2.new(1, -32, 0, 36)
+	subtitle.Position = UDim2.new(0, 16, 0, 44)
+	subtitle.TextWrapped = true
+	subtitle.TextXAlignment = Enum.TextXAlignment.Left
+	subtitle.Text = "Choose the year the campaign opens in. The world starts frozen; the year with the most votes wins."
+	subtitle.Parent = frame
+	-- One button per quick-pick year.
+	local yearButtons = {}
+	local perRow = #LOBBY_YEARS
+	do
+		local i = 0
+		local _shouldIncrement = false
+		while true do
+			if _shouldIncrement then
+				i += 1
+			else
+				_shouldIncrement = true
+			end
+			if not (i < #LOBBY_YEARS) then
+				break
+			end
+			local b = Instance.new("TextButton")
+			b.BackgroundColor3 = PALETTE.panel
+			b.BackgroundTransparency = 0.2
+			b.BorderSizePixel = 0
+			b.Font = Enum.Font.GothamBold
+			b.TextSize = 13
+			b.TextColor3 = PALETTE.text
+			b.Size = UDim2.new(1 / perRow, -6, 0, 34)
+			b.Position = UDim2.new(i / perRow, 3, 0, 86)
+			b.Text = `{LOBBY_YEARS[i + 1]}`
+			b.Parent = frame
+			local year = LOBBY_YEARS[i + 1]
+			b.MouseButton1Click:Connect(function()
+				return callbacks.onPropose(year)
+			end)
+			table.insert(yearButtons, b)
+		end
+	end
+	local tally = Instance.new("TextLabel")
+	tally.BackgroundTransparency = 1
+	tally.Font = Enum.Font.Gotham
+	tally.TextSize = 13
+	tally.TextColor3 = PALETTE.text
+	tally.Size = UDim2.new(1, -32, 0, 120)
+	tally.Position = UDim2.new(0, 16, 0, 132)
+	tally.TextWrapped = true
+	tally.TextXAlignment = Enum.TextXAlignment.Left
+	tally.TextYAlignment = Enum.TextYAlignment.Top
+	tally.Text = ""
+	tally.Parent = frame
+	local start = Instance.new("TextButton")
+	start.BackgroundColor3 = Color3.fromRGB(48, 72, 56)
+	start.BorderSizePixel = 0
+	start.Font = Enum.Font.GothamBold
+	start.TextSize = 16
+	start.TextColor3 = PALETTE.text
+	start.AnchorPoint = Vector2.new(0.5, 1)
+	start.Position = UDim2.new(0.5, 0, 1, -14)
+	start.Size = UDim2.new(0, 220, 0, 40)
+	start.Text = "begin the campaign"
+	start.Parent = frame
+	start.MouseButton1Click:Connect(function()
+		return callbacks.onStart()
+	end)
+	local panel = {
+		frame = frame,
+		isOpen = function(self)
+			return frame.Visible
+		end,
+		update = function(self, phase, proposals, leadingYear, chosenYear, canStartNow, hostRealm, playerCount, claimedCount, myRealm)
+			-- The panel is only for the years before the campaign opens. Once the loop is
+			-- running it is not a lobby any more, and a panel that stayed up would suggest the
+			-- year could still be changed.
+			if phase == "playing" then
+				frame.Visible = false
+				return nil
+			end
+			frame.Visible = true
+			-- Which years are in play, and who is behind them. Built from the flat pairs the
+			-- server sends, so the panel can never hold a vote the server did not count.
+			local counts = {}
+			do
+				local i = 0
+				local _shouldIncrement = false
+				while true do
+					if _shouldIncrement then
+						i += 2
+					else
+						_shouldIncrement = true
+					end
+					if not (i + 1 < #proposals) then
+						break
+					end
+					local realm = proposals[i + 1]
+					local year = proposals[i + 2]
+					local list = counts[year]
+					if list == nil then
+						local _arg1 = { realm }
+						counts[year] = _arg1
+					else
+						table.insert(list, realm)
+					end
+				end
+			end
+			local text = ""
+			if playerCount == 0 then
+				text = "Waiting for players."
+			else
+				-- ▼ ReadonlyMap.size ▼
+				local _size = 0
+				for _ in counts do
+					_size += 1
+				end
+				-- ▲ ReadonlyMap.size ▲
+				if _size == 0 then
+					text = `{playerCount} here, {claimedCount} commanding a realm.\nNobody has proposed a year yet.`
+				else
+					for year, realms in counts do
+						local who = {}
+						for _, r in realms do
+							local _arg0 = `R{r + 1}`
+							table.insert(who, _arg0)
+						end
+						local mark = if year == leadingYear then "  ← leading" else ""
+						text ..= `{year}: {table.concat(who, ", ")}{mark}\n`
+					end
+					if leadingYear >= 0 then
+						text ..= `\nLeading: {leadingYear}`
+					end
+				end
+			end
+			tally.Text = text
+			-- Highlight the leading year so the panel answers "what is winning" at a glance.
+			do
+				local i = 0
+				local _shouldIncrement = false
+				while true do
+					if _shouldIncrement then
+						i += 1
+					else
+						_shouldIncrement = true
+					end
+					if not (i < #yearButtons) then
+						break
+					end
+					local isLead = LOBBY_YEARS[i + 1] == leadingYear
+					yearButtons[i + 1].BackgroundColor3 = if isLead then PALETTE.accent else PALETTE.panel
+					yearButtons[i + 1].TextColor3 = if isLead then PALETTE.panel else PALETTE.text
+				end
+			end
+			start.Visible = true
+			start.BackgroundColor3 = if canStartNow then Color3.fromRGB(48, 84, 60) else Color3.fromRGB(46, 44, 42)
+			start.TextColor3 = if canStartNow then PALETTE.text else PALETTE.dim
+			if canStartNow then
+				start.Text = if leadingYear >= 0 then `begin in {leadingYear}` else "begin the campaign"
+			elseif claimedCount > 1 then
+				local _exp = claimedCount
+				-- ▼ ReadonlyMap.size ▼
+				local _size = 0
+				for _ in counts do
+					_size += 1
+				end
+				-- ▲ ReadonlyMap.size ▲
+				start.Text = `waiting for {_exp - _size} more vote(s)`
+			else
+				start.Text = "propose a year to begin"
+			end
+			-- The button refuses nothing on the client -- the server decides -- but a button
+			-- that looks pressable and does nothing is how a UI teaches players to distrust it.
+			start.Active = canStartNow
+			if myRealm >= 0 and hostRealm >= 0 and myRealm ~= hostRealm then
+				subtitle.Text = `Realm {myRealm + 1}. The lobby is led by realm {hostRealm + 1}.`
+			elseif myRealm >= 0 then
+				subtitle.Text = `Realm {myRealm + 1}. Choose the year the campaign opens in.`
+			end
+		end,
+	}
+	return panel
+end
 return {
 	createHud = createHud,
 	createDiplomacyPanel = createDiplomacyPanel,
+	createLobbyPanel = createLobbyPanel,
 }

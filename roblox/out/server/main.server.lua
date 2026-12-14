@@ -36,11 +36,12 @@ local _remotes = TS.import(script, game:GetService("ServerScriptService"), "serv
 local applyOrderChecked = _remotes.applyOrderChecked
 local applySpeedVote = _remotes.applySpeedVote
 local broadcastWorld = _remotes.broadcastWorld
+local lobbySnapshot = _remotes.lobbySnapshot
 local installRemotes = _remotes.installRemotes
 local parseDiplomacy = _remotes.parseDiplomacy
 local verifyDeterminism = TS.import(script, game:GetService("ServerScriptService"), "server", "selfcheck").verifyDeterminism
 local _worldgen = TS.import(script, game:GetService("ServerStorage"), "engine", "worldgen")
-local generateGeography = _worldgen.generateGeography
+local generateEarth = _worldgen.generateEarth
 local placeRealms = _worldgen.placeRealms
 local validateGeography = _worldgen.validateGeography
 local seedHash = _worldgen.seedHash
@@ -57,6 +58,14 @@ local applyPeace = _diplomacy.applyPeace
 local declarationProblem = _diplomacy.declarationProblem
 local peaceVerdict = _diplomacy.peaceVerdict
 local atWar = TS.import(script, game:GetService("ServerStorage"), "engine", "ai", "campaign").atWar
+local _lobby = TS.import(script, game:GetService("ServerScriptService"), "server", "lobby")
+local applyEra = _lobby.applyEra
+local begin = _lobby.begin
+local canStart = _lobby.canStart
+local close = _lobby.close
+local eraOf = _lobby.eraOf
+local newLobby = _lobby.newLobby
+local propose = _lobby.propose
 local Rng = TS.import(script, game:GetService("ReplicatedStorage"), "shared", "util", "math").Rng
 --* Seed used when the launch arguments do not name one. 
 local DEFAULT_SEED = 123456
@@ -141,7 +150,13 @@ if _condition == nil then
 	_condition = DEFAULT_SEED
 end
 local seed = _condition
-local geography = generateGeography(seed, TARGET_PROVINCES)
+-- The real Earth, not a fictional continent. `generateEarth` returns the same
+-- `Geography` shape the procedural generator did, so everything downstream -- realms,
+-- adjacency, biomes, the renderer -- is unchanged.
+local geography = generateEarth(seed)
+-- The lobby votes on the year before the campaign loop may step. The world is built at
+-- the fallback year and re-stamped when the lobby closes, because a world has to exist
+-- for players to claim realms in while they are still choosing.
 local startingWorld = placeRealms(geography, REALM_COUNT, seed)
 local report = validateGeography(geography, startingWorld)
 if not report.ok then
@@ -153,6 +168,13 @@ else
 end
 startingWorld.speed = DEFAULT_SPEED
 recomputeVisibility(startingWorld)
+-- ── the lobby ─────────────────────────────────────────────────────────────
+--
+-- A Roblox server is already running before anyone can choose anything, so "before the
+-- game starts" has to be built rather than waited for. The world exists and is drawn
+-- behind the lobby panel, but `startCampaign` does not step it until the lobby closes
+-- and the era for the voted year has been applied.
+local lobby = newLobby()
 local players
 local campaign = startCampaign(startingWorld, function(world)
 	-- Recompute fog on the day boundary and whenever the army set changed, then send
@@ -192,24 +214,101 @@ function sendFrame(player)
 	broadcastWorld(remotes, campaign.world, { player }, session)
 end
 -- ── remotes ───────────────────────────────────────────────────────────────
+local broadcastLobby
 playersService.PlayerAdded:Connect(function(player)
 	-- A player can join before the world exists in a future lobby build; the check costs
 	-- nothing and a nil world here would take the whole server down.
 	if #campaign.world.realms >= 2 then
 		greet(player)
 	end
+	if lobby.host == nil then
+		lobby.host = player
+	end
+	broadcastLobby()
 end)
 playersService.PlayerRemoving:Connect(function(player)
 	local realm = releaseRealm(session, campaign.world, player)
 	if realm >= 0 then
 		print(`player left; realm {realm} returns to the AI`)
 	end
+	broadcastLobby()
 end)
 for _, player in players() do
 	if #campaign.world.realms >= 2 then
 		greet(player)
 	end
 end
+-- ── lobby messaging ───────────────────────────────────────────────────────
+local function claimedCount()
+	local n = 0
+	for _, p in players() do
+		if realmOfPlayer(session, p) >= 0 then
+			n += 1
+		end
+	end
+	return n
+end
+function broadcastLobby()
+	local snap = lobbySnapshot(lobby, session, claimedCount(), #players())
+	for _, p in players() do
+		remotes.lobbyUpdate:FireClient(p, snap.phase, snap.proposals, snap.leadingYear, snap.chosenYear, snap.canStart, snap.hostRealm, snap.playerCount, snap.claimedCount)
+	end
+end
+--[[
+	*
+	 * Starts the match in the year the lobby chose.
+	 *
+	 * Order matters and is the whole reason this is a function rather than three lines in a
+	 * handler: the era has to be applied to the *unstepped* world, the world's `startYear`
+	 * has to move with it, and only then may the loop run. Applying the era after a tick
+	 * would multiply a population that had already grown for a day at the wrong scale, and
+	 * re-stamping the year after a tick would make the first frame disagree with the HUD.
+	 
+]]
+local function startMatch(year)
+	local world = campaign.world
+	world.startYear = year
+	applyEra(world, eraOf(year))
+	-- The world is built paused so the lobby can choose a year without the calendar
+	-- advancing behind the panel. Opening it is the last thing that happens.
+	world.paused = false
+	begin(lobby)
+	recomputeVisibility(world)
+	broadcastWorld(remotes, world, players(), session)
+	broadcastLobby()
+	print(`campaign opens in {year} ({eraOf(year).name})`)
+end
+remotes.requestLobby.OnServerEvent:Connect(function(player, ...)
+	local args = { ... }
+	local kind = args[1]
+	if typeof(kind) == "string" and kind == "year" then
+		local year = args[2]
+		if typeof(year) ~= "number" then
+			return nil
+		end
+		local stored = propose(lobby, player, year)
+		if stored == nil then
+			remotes.lobbyUpdate:FireClient(player, "refused", {}, -1, 0, false, -1, 0, 0)
+			return nil
+		end
+		broadcastLobby()
+		return nil
+	end
+	if typeof(kind) == "string" and kind == "start" then
+		if not canStart(lobby, claimedCount()) then
+			remotes.lobbyUpdate:FireClient(player, "not-ready", {}, -1, 0, false, -1, 0, 0)
+			return nil
+		end
+		-- Any player may start once the conditions are met; the "host" field exists so the
+		-- client can highlight one button, not so the server can gate on identity. Gating on
+		-- a host would strand a lobby whose host left and never reconnected.
+		local year = close(lobby)
+		if year == nil then
+			return nil
+		end
+		startMatch(year)
+	end
+end)
 --[[
 	*
 	 * Speed votes.

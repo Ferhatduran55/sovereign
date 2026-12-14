@@ -41,7 +41,7 @@ export interface Hud {
   selected: number;
   /** Sets the status line, used for server refusals and confirmations. */
   status(text: string): void;
-  setTop(tick: number, paused: boolean, speed: number, realm: number, provinces: number, armies: number): void;
+  setTop(tick: number, startYear: number, paused: boolean, speed: number, realm: number, provinces: number, armies: number): void;
   setSelection(armyId: number, men: number, stance: string): void;
   clearSelection(): void;
   setProvince(name: string, realm: string, kind: string, garrison: number): void;
@@ -141,8 +141,8 @@ export function createHud(playerGui: Instance, callbacks: HudCallbacks): Hud {
     status(text: string) {
       statusLine.Text = text;
     },
-    setTop(tick: number, paused: boolean, speed: number, realm: number, provinces: number, armies: number) {
-      const year = yearOf(tick);
+    setTop(tick: number, startYear: number, paused: boolean, speed: number, realm: number, provinces: number, armies: number) {
+      const year = yearOf(tick, startYear);
       const day = math.floor(tick / TICKS_PER_DAY) % 360;
       dateLine.Text = `${year} · day ${day + 1}`;
       const pace = paused ? "paused" : `${speed}x`;
@@ -393,3 +393,200 @@ export function createDiplomacyPanel(parent: Instance, callbacks: DiplomacyCallb
 }
 
 /** Appended to the panel object after construction; see `createDiplomacyPanel`. */
+
+/**
+ * The lobby panel: choose a year, watch the votes, start the match.
+ *
+ * This is the first screen a player sees, and it exists because a Roblox server is
+ * already running a world before anyone can decide anything. The board is drawn behind
+ * it, fogged, so the year being voted on is a year the player can already see the shape
+ * of -- choosing 1450 shows you the world you are choosing it for.
+ *
+ * Two things the panel deliberately does not do:
+ *
+ * - **It does not decide the year.** It sends a proposal and draws what the server says
+ *   the tally is. A client-side majority would be a client-side majority of one client.
+ * - **It does not hide the vote.** Every proposal is shown with the realm that made it,
+ *   because a vote whose tally is private is a vote nobody can argue with.
+ */
+export interface LobbyCallbacks {
+  onPropose: (year: number) => void;
+  onStart: () => void;
+}
+
+export interface LobbyPanel {
+  frame: Frame;
+  /** Rebuilds the panel from a server snapshot. */
+  update(
+    phase: string,
+    proposals: Array<number>,
+    leadingYear: number,
+    chosenYear: number,
+    canStart: boolean,
+    hostRealm: number,
+    playerCount: number,
+    claimedCount: number,
+    myRealm: number,
+  ): void;
+  isOpen(): boolean;
+}
+
+/** Quick-pick years, so a player can vote without typing. */
+const LOBBY_YEARS: ReadonlyArray<number> = [0, 800, 1200, 1450, 1789, 1914, 2025];
+
+export function createLobbyPanel(parent: Instance, callbacks: LobbyCallbacks): LobbyPanel {
+  const frame = new Instance("Frame");
+  frame.Name = "Lobby";
+  frame.AnchorPoint = new Vector2(0.5, 0.5);
+  frame.Position = new UDim2(0.5, 0, 0.5, 0);
+  frame.Size = new UDim2(0, 420, 0, 340);
+  frame.BackgroundColor3 = PALETTE.panel;
+  frame.BackgroundTransparency = 0.06;
+  frame.BorderSizePixel = 0;
+  // Hidden until the server says the lobby is open. `Frame.Visible` defaults to true, so
+  // without this the panel is on screen from the moment it is built -- including after
+  // the campaign has started, when there is nothing to vote on.
+  frame.Visible = false;
+  frame.Parent = parent;
+
+  const title = new Instance("TextLabel");
+  title.BackgroundTransparency = 1;
+  title.Font = Enum.Font.GothamBold;
+  title.TextSize = 20;
+  title.TextColor3 = PALETTE.accent;
+  title.Size = new UDim2(1, 0, 0, 34);
+  title.Position = new UDim2(0, 0, 0, 12);
+  title.Text = "SOVEREIGN";
+  title.Parent = frame;
+
+  const subtitle = new Instance("TextLabel");
+  subtitle.BackgroundTransparency = 1;
+  subtitle.Font = Enum.Font.Gotham;
+  subtitle.TextSize = 13;
+  subtitle.TextColor3 = PALETTE.dim;
+  subtitle.Size = new UDim2(1, -32, 0, 36);
+  subtitle.Position = new UDim2(0, 16, 0, 44);
+  subtitle.TextWrapped = true;
+  subtitle.TextXAlignment = Enum.TextXAlignment.Left;
+  subtitle.Text = "Choose the year the campaign opens in. The world starts frozen; the year with the most votes wins.";
+  subtitle.Parent = frame;
+
+  // One button per quick-pick year.
+  const yearButtons = new Array<TextButton>();
+  const perRow = LOBBY_YEARS.size();
+  for (let i = 0; i < LOBBY_YEARS.size(); i++) {
+    const b = new Instance("TextButton");
+    b.BackgroundColor3 = PALETTE.panel;
+    b.BackgroundTransparency = 0.2;
+    b.BorderSizePixel = 0;
+    b.Font = Enum.Font.GothamBold;
+    b.TextSize = 13;
+    b.TextColor3 = PALETTE.text;
+    b.Size = new UDim2(1 / perRow, -6, 0, 34);
+    b.Position = new UDim2(i / perRow, 3, 0, 86);
+    b.Text = `${LOBBY_YEARS[i]}`;
+    b.Parent = frame;
+    const year = LOBBY_YEARS[i];
+    b.MouseButton1Click.Connect(() => callbacks.onPropose(year));
+    yearButtons.push(b);
+  }
+
+  const tally = new Instance("TextLabel");
+  tally.BackgroundTransparency = 1;
+  tally.Font = Enum.Font.Gotham;
+  tally.TextSize = 13;
+  tally.TextColor3 = PALETTE.text;
+  tally.Size = new UDim2(1, -32, 0, 120);
+  tally.Position = new UDim2(0, 16, 0, 132);
+  tally.TextWrapped = true;
+  tally.TextXAlignment = Enum.TextXAlignment.Left;
+  tally.TextYAlignment = Enum.TextYAlignment.Top;
+  tally.Text = "";
+  tally.Parent = frame;
+
+  const start = new Instance("TextButton");
+  start.BackgroundColor3 = Color3.fromRGB(48, 72, 56);
+  start.BorderSizePixel = 0;
+  start.Font = Enum.Font.GothamBold;
+  start.TextSize = 16;
+  start.TextColor3 = PALETTE.text;
+  start.AnchorPoint = new Vector2(0.5, 1);
+  start.Position = new UDim2(0.5, 0, 1, -14);
+  start.Size = new UDim2(0, 220, 0, 40);
+  start.Text = "begin the campaign";
+  start.Parent = frame;
+  start.MouseButton1Click.Connect(() => callbacks.onStart());
+
+  const panel: LobbyPanel = {
+    frame,
+    isOpen() {
+      return frame.Visible;
+    },
+    update(phase, proposals, leadingYear, chosenYear, canStartNow, hostRealm, playerCount, claimedCount, myRealm) {
+      // The panel is only for the years before the campaign opens. Once the loop is
+      // running it is not a lobby any more, and a panel that stayed up would suggest the
+      // year could still be changed.
+      if (phase === "playing") {
+        frame.Visible = false;
+        return;
+      }
+      frame.Visible = true;
+
+      // Which years are in play, and who is behind them. Built from the flat pairs the
+      // server sends, so the panel can never hold a vote the server did not count.
+      const counts = new Map<number, Array<number>>();
+      for (let i = 0; i + 1 < proposals.size(); i += 2) {
+        const realm = proposals[i];
+        const year = proposals[i + 1];
+        const list = counts.get(year);
+        if (list === undefined) counts.set(year, [realm]);
+        else list.push(realm);
+      }
+
+      let text = "";
+      if (playerCount === 0) {
+        text = "Waiting for players.";
+      } else if (counts.size() === 0) {
+        text = `${playerCount} here, ${claimedCount} commanding a realm.\nNobody has proposed a year yet.`;
+      } else {
+        for (const [year, realms] of counts) {
+          const who = new Array<string>();
+          for (const r of realms) who.push(`R${r + 1}`);
+          const mark = year === leadingYear ? "  ← leading" : "";
+          text += `${year}: ${who.join(", ")}${mark}\n`;
+        }
+        if (leadingYear >= 0) text += `\nLeading: ${leadingYear}`;
+      }
+      tally.Text = text;
+
+      // Highlight the leading year so the panel answers "what is winning" at a glance.
+      for (let i = 0; i < yearButtons.size(); i++) {
+        const isLead = LOBBY_YEARS[i] === leadingYear;
+        yearButtons[i].BackgroundColor3 = isLead ? PALETTE.accent : PALETTE.panel;
+        yearButtons[i].TextColor3 = isLead ? PALETTE.panel : PALETTE.text;
+      }
+
+      start.Visible = true;
+      start.BackgroundColor3 = canStartNow ? Color3.fromRGB(48, 84, 60) : Color3.fromRGB(46, 44, 42);
+      start.TextColor3 = canStartNow ? PALETTE.text : PALETTE.dim;
+      if (canStartNow) {
+        start.Text = leadingYear >= 0 ? `begin in ${leadingYear}` : "begin the campaign";
+      } else if (claimedCount > 1) {
+        start.Text = `waiting for ${claimedCount - counts.size()} more vote(s)`;
+      } else {
+        start.Text = "propose a year to begin";
+      }
+      // The button refuses nothing on the client -- the server decides -- but a button
+      // that looks pressable and does nothing is how a UI teaches players to distrust it.
+      start.Active = canStartNow;
+
+      if (myRealm >= 0 && hostRealm >= 0 && myRealm !== hostRealm) {
+        subtitle.Text = `Realm ${myRealm + 1}. The lobby is led by realm ${hostRealm + 1}.`;
+      } else if (myRealm >= 0) {
+        subtitle.Text = `Realm ${myRealm + 1}. Choose the year the campaign opens in.`;
+      }
+    },
+  };
+
+  return panel;
+}

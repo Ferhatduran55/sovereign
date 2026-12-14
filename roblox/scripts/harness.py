@@ -68,6 +68,7 @@ MODULES = [
     ("data/balance", "__BALANCE"),
     ("data/units", "UNITS"),
     ("data/cultures", "CULTURES"),
+    ("data/earth", "EARTH"),
     ("shared/types/battle", "BATTLETYPES"),
     ("shared/types/army", "ARMY"),
     ("shared/types/world", "WORLD"),
@@ -82,6 +83,7 @@ MODULES = [
     # Server modules, last: the client gate encodes its frame with the server's own
     # encoders, so the two cannot drift into a wire format only one side understands.
     ("server/session", "SESSION"),
+    ("server/lobby", "LOBBY"),
     ("server/diplomacy", "DIPLOMACY"),
     ("server/remotes", "REMOTES"),
 ]

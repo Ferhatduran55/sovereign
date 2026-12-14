@@ -162,7 +162,7 @@ export function step(world: WorldState, runtime: CampaignRuntime = newRuntime(),
     runtime.lastReport = advanceArmies(world, runtime.battles, runtime.sieges, runtime.nextIds);
   }
   if (world.endedYear === 0 && world.aliveRealms <= 1) {
-    world.endedYear = yearOfTick(world.tick);
+    world.endedYear = yearOfTick(world);
     world.victory = "sovereignty";
     world.paused = true;
   }

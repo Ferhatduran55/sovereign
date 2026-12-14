@@ -112,7 +112,7 @@ def main() -> int:
         # WorldFrame) plus RequestOrder, OrderReply, Assignment, RequestDiplomacy and
         # DiplomacyReply. Pinned to the exact count rather than "at least four" so that a
         # channel silently failing to register is still caught, which is the whole point.
-        "nine remotes": "remote count: 9" in out,
+        "eleven remotes": "remote count: 11" in out,
         "speed handler": "speed handler accepts 4x: ok" in out,
         "junk rejected": "speed handler survives junk payload: true" in out,
         "hash handler": "hash handler: ok" in out,

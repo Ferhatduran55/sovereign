@@ -12,6 +12,7 @@ import { provinceOf, WorldState } from "shared/types/world";
 import { castVote, realmOfPlayer, Session } from "server/session";
 import { SPEEDS } from "shared/types/clock";
 import { borderRealms } from "engine/fog";
+import { canStart, Lobby, winner } from "server/lobby";
 
 export interface Remotes {
   requestSpeed: RemoteEvent;
@@ -34,6 +35,10 @@ export interface Remotes {
    * broadcast every player's realm to every client or force a per-client frame build.
    */
   assignment: RemoteEvent;
+  /** Client proposes a starting year, or asks to start the match. */
+  requestLobby: RemoteEvent;
+  /** Server tells everyone the lobby state: proposals, the leading year, who may start. */
+  lobbyUpdate: RemoteEvent;
 }
 
 const CHANNEL = "SovereignRemotes";
@@ -63,6 +68,8 @@ export function installRemotes(): Remotes {
     requestDiplomacy: make("RequestDiplomacy"),
     diplomacyReply: make("DiplomacyReply"),
     assignment: make("Assignment"),
+    requestLobby: make("RequestLobby"),
+    lobbyUpdate: make("LobbyUpdate"),
   };
 }
 
@@ -153,7 +160,18 @@ export function sendWorldFrame(remotes: Remotes, world: WorldState, player: Play
     for (const r of borderRealms(world, viewer)) borders.push(r);
   }
 
-  remotes.worldFrame.FireClient(player, world.tick, world.paused, world.speed, realms, provinces, armies, wars, borders);
+  remotes.worldFrame.FireClient(
+    player,
+    world.tick,
+    world.paused,
+    world.speed,
+    realms,
+    provinces,
+    armies,
+    wars,
+    borders,
+    world.startYear,
+  );
 }
 
 /** Sends each player the frame for their own realm. */
@@ -379,4 +397,48 @@ export function parseDiplomacy(world: WorldState, payload: Array<unknown> | unkn
   const k = kind as string;
   if (k !== "war" && k !== "peace" && k !== "accept") return "unknown request";
   return { kind: k, target: t };
+}
+
+/**
+ * The lobby as every client may see it.
+ *
+ * Proposals travel as flat pairs `(realm, year)` rather than as player names, for the
+ * same reason the world frame does: the client needs to draw a vote tally, and who voted
+ * for what is already public in the lobby panel. A player's UserId never leaves the
+ * server.
+ */
+export interface LobbySnapshot {
+  phase: string;
+  proposals: Array<number>;
+  leadingYear: number;
+  chosenYear: number;
+  canStart: boolean;
+  /** The realm that may press start, or -1 when nobody may. */
+  hostRealm: number;
+  playerCount: number;
+  claimedCount: number;
+}
+
+export function lobbySnapshot(
+  lobby: Lobby,
+  session: Session,
+  claimed: number,
+  playerCount: number,
+): LobbySnapshot {
+  const proposals = new Array<number>();
+  for (const p of lobby.proposals) {
+    const realm = realmOfPlayer(session, p.player);
+    if (realm >= 0) proposals.push(realm, p.year);
+  }
+  const lead = winner(lobby);
+  return {
+    phase: lobby.phase,
+    proposals,
+    leadingYear: lead === undefined ? -1 : lead,
+    chosenYear: lobby.chosenYear,
+    canStart: canStart(lobby, claimed),
+    hostRealm: lobby.host !== undefined ? realmOfPlayer(session, lobby.host) : -1,
+    playerCount,
+    claimedCount: claimed,
+  };
 }

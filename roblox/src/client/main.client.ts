@@ -36,7 +36,15 @@ import {
   MapModel,
 } from "client/map/renderer";
 import { createArmyModel, updateArmies, ArmyModel } from "client/map/armies";
-import { createDiplomacyPanel, createHud, DiplomacyPanel, RealmRow, Hud } from "client/hud/hud";
+import {
+  createDiplomacyPanel,
+  createHud,
+  createLobbyPanel,
+  DiplomacyPanel,
+  LobbyPanel,
+  RealmRow,
+  Hud,
+} from "client/hud/hud";
 import { realmColour, WORLD_TO_STUD } from "client/map/palette";
 
 const remotesFolder = game.GetService("ReplicatedStorage").WaitForChild("SovereignRemotes") as Folder;
@@ -47,6 +55,8 @@ const orderReply = remotesFolder.WaitForChild("OrderReply") as RemoteEvent;
 const assignment = remotesFolder.WaitForChild("Assignment") as RemoteEvent;
 const requestDiplomacy = remotesFolder.WaitForChild("RequestDiplomacy") as RemoteEvent;
 const diplomacyReply = remotesFolder.WaitForChild("DiplomacyReply") as RemoteEvent;
+const requestLobby = remotesFolder.WaitForChild("RequestLobby") as RemoteEvent;
+const lobbyUpdate = remotesFolder.WaitForChild("LobbyUpdate") as RemoteEvent;
 
 /** A frame flattened into what the client draws. See `broadcastWorld`. */
 interface Frame {
@@ -58,6 +68,8 @@ interface Frame {
   armies: Array<number>;
   /** Flat triples: a, b, startedYear. */
   wars: Array<number>;
+  /** The calendar year the campaign opened in, as the lobby voted. */
+  startYear: number;
   /** Realm ids whose border the viewer touches. */
   borders: Array<number>;
 }
@@ -71,6 +83,7 @@ let armyModel: ArmyModel | undefined;
 let furniture: FurnitureModel | undefined;
 let hud: Hud | undefined;
 let diplomacy: DiplomacyPanel | undefined;
+let lobby: LobbyPanel | undefined;
 /** The realm this client was assigned by the server, learned from its own armies. */
 let myRealm = -1;
 
@@ -117,6 +130,40 @@ hud = createHud(playerGui, {
   onSpeed: (speed: number) => requestSpeed.FireServer(speed),
 });
 buildDiplomacy();
+
+// ── lobby ─────────────────────────────────────────────────────────────────
+lobby = createLobbyPanel(playerGui, {
+  onPropose: (year: number) => requestLobby.FireServer("year", year),
+  onStart: () => requestLobby.FireServer("start"),
+});
+
+lobbyUpdate.OnClientEvent.Connect(
+  (
+    phase: string,
+    proposals: Array<number>,
+    leadingYear: number,
+    chosenYear: number,
+    canStart: boolean,
+    hostRealm: number,
+    playerCount: number,
+    claimedCount: number,
+  ) => {
+    lobby?.update(
+      phase,
+      proposals,
+      leadingYear,
+      chosenYear,
+      canStart,
+      hostRealm,
+      playerCount,
+      claimedCount,
+      myRealm,
+    );
+    // The lobby panel owns the screen until the campaign opens; once it closes, the HUD
+    // is what the player reads.
+    if (phase === "playing" && hud !== undefined) hud.status(`${chosenYear} · the campaign has begun`);
+  },
+);
 
 const diplomacyButton = new Instance("TextButton");
 diplomacyButton.Name = "DiplomacyToggle";
@@ -174,8 +221,9 @@ worldFrame.OnClientEvent.Connect(
     armies: Array<number>,
     wars: Array<number>,
     borders: Array<number>,
+    startYear: number,
   ) => {
-    lastFrame = { tick, paused, speed, realms, provinces, armies, wars, borders };
+    lastFrame = { tick, startYear, paused, speed, realms, provinces, armies, wars, borders };
     if (loading.Parent !== undefined) doneLoading();
 
     if (mapModel === undefined) {
@@ -209,7 +257,7 @@ worldFrame.OnClientEvent.Connect(
         if (armies[i + 1] === myRealm) myArmies += 1;
       }
     }
-    hud?.setTop(tick, paused, speed, myRealm, myRealm >= 0 ? myProvinces : provinceCount, myRealm >= 0 ? myArmies : armyCount);
+    hud?.setTop(tick, startYear, paused, speed, myRealm, myRealm >= 0 ? myProvinces : provinceCount, myRealm >= 0 ? myArmies : armyCount);
 
     // Diplomacy rows, rebuilt from the frame rather than tracked separately: the frame
     // is the only thing that knows which wars exist, and a panel that keeps its own copy

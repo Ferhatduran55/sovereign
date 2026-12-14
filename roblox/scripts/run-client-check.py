@@ -173,7 +173,10 @@ check("HUD makes a screen gui", hud.gui ~= nil)
 -- hard-coded: the first version of this check wrote `360 * 1200 + 45` and asserted the
 -- HUD said 1200, which is true only if a year is 1200 ticks. It is 360 days.
 local tenYears = 10 * __CLOCK.DAYS_PER_YEAR * __CLOCK.TICKS_PER_DAY + 5 * __CLOCK.TICKS_PER_DAY
-hud:setTop(tenYears, false, 4, 2, 37, 3)
+-- `startYear` is now an argument: the lobby votes on the year, so the HUD cannot assume
+-- the campaign opened in a constant. This check passes 1200 so the assertion below still
+-- reads "ten years after the start".
+hud:setTop(tenYears, 1200, false, 4, 2, 37, 3)
 -- The labels live inside frames, not directly on the ScreenGui, so a one-level scan
 -- finds nothing. Walk the whole tree: this is what the HUD gate should have done the
 -- first time, and its absence made every HUD check fail for a reason that had nothing
@@ -324,6 +327,55 @@ RENDERER.updateFurniture(fx, hiddenFrame, PALETTE.realmColour)
 check("a province changing hands repaints its scenery", asRealm0 ~= asRealm3)
 check("repainting does not compound", stone.Color == asRealm0,
   string.format("%s vs %s", tostring(stone.Color), tostring(asRealm0)))
+
+-- 10c. the lobby panel draws the vote it is given ---------------------------
+local proposed, started = {}, 0
+local lobby = HUD.createLobbyPanel(game.GetService("Players").LocalPlayer:WaitForChild("PlayerGui"), {
+  onPropose = function(year) proposed[#proposed + 1] = year end,
+  onStart = function() started = started + 1 end,
+})
+check("the lobby panel starts closed", lobby.isOpen() == false)
+
+-- Two players back 1200, one backs 1600. The server says 1200 leads; the panel must
+-- agree with the server rather than recompute the majority itself.
+lobby:update("open", { 0, 1200, 1, 1200, 2, 1600 }, 1200, 0, true, 0, 3, 3, 0)
+check("the lobby panel opens while the lobby is open", lobby.isOpen() == true)
+
+-- The start button must look available exactly when the server says it can start: a
+-- button that looks pressable and does nothing is how a UI teaches distrust.
+local function findButton(root, text)
+  for _, child in pairs(rawget(root, "__children") or {}) do
+    if child.Text == text then return child end
+    local found = findButton(child, text)
+    if found ~= nil then return found end
+  end
+  return nil
+end
+check("a start button exists", findButton(lobby.frame, "begin in 1200") ~= nil)
+
+-- Fewer votes than players: the button says what it is waiting for, and is not active.
+lobby:update("open", { 0, 1200 }, 1200, 0, false, 0, 3, 3, 0)
+local waiting = findButton(lobby.frame, "waiting for 2 more vote(s)")
+check("the button says what it is waiting for", waiting ~= nil)
+check("the button is not active while waiting", waiting ~= nil and waiting.Active == false)
+
+-- Once the campaign opens the panel removes itself: the year is no longer changeable,
+-- and a panel that stayed up would suggest otherwise.
+lobby:update("playing", {}, -1, 1450, false, 0, 3, 3, 0)
+check("the lobby panel closes when the campaign starts", lobby.isOpen() == false)
+
+-- A year button sends a proposal to the server rather than changing anything locally.
+local yearButton = findButton(lobby.frame, "1450")
+check("a quick-pick year button exists", yearButton ~= nil)
+if yearButton ~= nil then
+  -- The stub stores a connected handler under `__handler_<event>`; reach for the same
+  -- slot rather than replacing the event table, which the panel already holds a
+  -- reference to.
+  local handler = rawget(yearButton, "__handler_MouseButton1Click")
+  if handler ~= nil then handler() end
+  check("a year button proposes that year", #proposed == 1 and proposed[1] == 1450,
+    string.format("%d proposals, first %s", #proposed, tostring(proposed[1])))
+end
 
 -- 11. a province panel renders
 hud:setProvince("Province 12", "realm 3", "castle", 850)

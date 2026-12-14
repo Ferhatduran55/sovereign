@@ -28,11 +28,15 @@ local TICKS_PER_DAY = _clock.TICKS_PER_DAY
 local SAVE_VERSION = 1
 --* A war between two realms. Alliances are not modelled yet, so a pair suffices. 
 --* A world with no provinces and no realms, paused at tick 0. 
-local function emptyWorld(seed)
+local function emptyWorld(seed, startYear)
+	if startYear == nil then
+		startYear = START_YEAR
+	end
 	return {
 		version = SAVE_VERSION,
 		seed = seed,
 		tick = 0,
+		startYear = startYear,
 		speed = 1,
 		paused = true,
 		rngState = bit32.bxor(seed, 0x51ed270b),
@@ -48,8 +52,17 @@ local function emptyWorld(seed)
 	}
 end
 --* Simulation tick to calendar year, counting from 1200. 
-local function yearOfTick(tick)
-	return START_YEAR + math.floor(tick / (TICKS_PER_DAY * 360))
+--[[
+	*
+	 * The year a tick falls in, for a given world.
+	 *
+	 * Takes the world rather than a tick, because the starting year is now a property of the
+	 * campaign: the lobby votes on it, and a realm's `lastPeaceYear` and a war's
+	 * `startedYear` are absolute years that only make sense against the world's own clock.
+	 
+]]
+local function yearOfTick(w)
+	return w.startYear + math.floor(w.tick / (TICKS_PER_DAY * 360))
 end
 --* Total provinces the world holds; 580 is the design target. 
 local function provinceCount(w)
@@ -272,6 +285,7 @@ local function cloneWorld(w)
 		version = w.version,
 		seed = w.seed,
 		tick = w.tick,
+		startYear = w.startYear,
 		speed = w.speed,
 		paused = w.paused,
 		rngState = w.rngState,

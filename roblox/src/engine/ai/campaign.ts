@@ -82,7 +82,7 @@ export interface AiDecisionLogEntry {
  * the player feel the game is playing itself.
  */
 export function stepAi(w: WorldState, humanRealms: Array<number>, log: Array<AiDecisionLogEntry>): void {
-  const year = yearOfTick(w.tick);
+  const year = yearOfTick(w);
   for (const realm of w.realms) {
     if (!realm.alive) continue;
     if (humanRealms.indexOf(realm.id) >= 0) continue;
@@ -447,7 +447,7 @@ export function shouldSeekPeace(w: WorldState, realm: RealmState, enemy: number,
 
   // A war that has barely started is not worth ending; a realm with momentum should
   // get to use it.
-  const years = yearOfTick(w.tick) - war.startedYear;
+  const years = yearOfTick(w) - war.startedYear;
   if (years < 1) {
     // ... unless it is being crushed.
     return own * 3 < theirs ? rng.chance(0.6) : false;
@@ -496,7 +496,7 @@ export function nearestEnemyProvince(w: WorldState, realm: RealmState): number {
 export function yearsSinceLastWar(w: WorldState, realmId: number): number {
   const realm = w.realms[realmId];
   if (realm === undefined) return 999;
-  return yearOfTick(w.tick) - realm.lastPeaceYear;
+  return yearOfTick(w) - realm.lastPeaceYear;
 }
 
 function warWith(w: WorldState, a: number, b: number): { a: number; b: number; startedYear: number } | undefined {
@@ -522,7 +522,7 @@ export function warEnemyOf(w: WorldState, realmId: number): number {
 export function declareWar(w: WorldState, attacker: number, defender: number): boolean {
   if (attacker === defender) return false;
   if (atWar(w, attacker, defender)) return false;
-  w.wars.push({ a: attacker, b: defender, startedYear: yearOfTick(w.tick) });
+  w.wars.push({ a: attacker, b: defender, startedYear: yearOfTick(w) });
   return true;
 }
 
@@ -542,7 +542,7 @@ export function makePeace(w: WorldState, a: number, b: number): void {
     if (!matches) kept.push(war);
   }
   w.wars = kept;
-  const year = yearOfTick(w.tick);
+  const year = yearOfTick(w);
   if (a >= 0 && a < w.realms.size()) w.realms[a].lastPeaceYear = year;
   if (b >= 0 && b < w.realms.size()) w.realms[b].lastPeaceYear = year;
 }

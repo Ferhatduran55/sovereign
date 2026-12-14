@@ -11,13 +11,26 @@ march, sieges that take a month, and a war that can end in a peace you did not a
 
 That is the whole install. No Rojo, no plugins, no package manager.
 
-The first run takes a second: the server generates the map, then your realm is assigned
-and the board appears. You command one of eight realms; the other seven are run by the AI
-until other players join and take them.
+The first run takes a second: the server builds Earth, then you land in the **lobby**.
+
+## The lobby
+
+Pick a year — 0 to 2026 — and the campaign opens there. The year is a **vote**: everyone
+in the lobby proposes one, the year with the most proposals wins, and a tie goes to the
+earlier year. The board is drawn behind the panel, so you can see the world you are
+choosing a year for.
+
+The year is not a label. A campaign in 400 BC has no siege engines and provinces that feed
+a third as many people as the same ground in 1950. Six eras: Iron Age, Classical,
+Medieval, Gunpowder, Industrial, Modern.
+
+You command one of eight realms; the other seven are run by the AI until other players
+join and take them.
 
 ## What you are looking at
 
-The map is a board of province tiles seen from above. Each tile's colour is the realm
+The map is the Earth: 392 real provinces, from Londinium to Yakutsk, at their real
+coordinates, drawn as a board of tiles seen from above. Each tile's colour is the realm
 that owns it, and terrain stands on it as geometry — mountains are ridges, forests are
 trees, castles are castles. Dark tiles are *fog*: you cannot see who owns them or what
 armies stand on them, and the server does not send you that information at all.

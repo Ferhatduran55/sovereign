@@ -96,6 +96,15 @@ export interface WorldState {
   seed: number;
   /** Absolute simulation tick since campaign start. */
   tick: number;
+  /**
+   * The calendar year the campaign opened in, as voted by the lobby.
+   *
+   * Every "year" in the world is relative to this: `yearOfTick` returns `startYear` at
+   * tick 0, a war records the absolute year it began, and the HUD prints the result
+   * directly. Storing the offset rather than baking it into the tick arithmetic is what
+   * lets one save format describe a match that starts in 0 and one that starts in 2020.
+   */
+  startYear: number;
   /** 0 stopped, otherwise one of SPEEDS. */
   speed: number;
   paused: boolean;
@@ -127,11 +136,12 @@ export interface WorldState {
 }
 
 /** A world with no provinces and no realms, paused at tick 0. */
-export function emptyWorld(seed: number): WorldState {
+export function emptyWorld(seed: number, startYear: number = START_YEAR): WorldState {
   return {
     version: SAVE_VERSION,
     seed,
     tick: 0,
+    startYear,
     speed: 1,
     paused: true,
     rngState: seed ^ 0x51ed270b,
@@ -148,8 +158,15 @@ export function emptyWorld(seed: number): WorldState {
 }
 
 /** Simulation tick to calendar year, counting from 1200. */
-export function yearOfTick(tick: number): number {
-  return START_YEAR + math.floor(tick / (TICKS_PER_DAY * 360));
+/**
+ * The year a tick falls in, for a given world.
+ *
+ * Takes the world rather than a tick, because the starting year is now a property of the
+ * campaign: the lobby votes on it, and a realm's `lastPeaceYear` and a war's
+ * `startedYear` are absolute years that only make sense against the world's own clock.
+ */
+export function yearOfTick(w: { tick: number; startYear: number }): number {
+  return w.startYear + math.floor(w.tick / (TICKS_PER_DAY * 360));
 }
 
 /** Total provinces the world holds; 580 is the design target. */
@@ -317,6 +334,7 @@ export function cloneWorld(w: WorldState): WorldState {
     version: w.version,
     seed: w.seed,
     tick: w.tick,
+    startYear: w.startYear,
     speed: w.speed,
     paused: w.paused,
     rngState: w.rngState,

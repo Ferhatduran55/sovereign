@@ -23,8 +23,21 @@ local DAYS_PER_YEAR = 360
 local DAYS_PER_MONTH = 30
 local DAYS_PER_SEASON = 90
 local SEASONS_PER_YEAR = 4
---* The campaign opens in this year, in the Anatolian highlands. 
+--[[
+	*
+	 * The year a campaign opens in when the server does not say otherwise.
+	 *
+	 * The lobby votes on this (see `server/lobby.ts`): a match can start in 0 AD or in 2020,
+	 * and the world carries its own `startYear` so nothing downstream has to know which.
+	 * This constant is only the fallback for a server that starts without a lobby, which is
+	 * what the gates and a bare `rbxlx` run.
+	 
+]]
 local START_YEAR = 1200
+--* The earliest year a match may open in: the Iron Age, before Rome. 
+local MIN_START_YEAR = 0
+--* The latest. The game is about states, and 2026 is as far as the calendar goes. 
+local MAX_START_YEAR = 2026
 --* Realms in a match, player included. 
 local MAX_REALMS = 8
 --* Simulation ticks per second at 1x speed. 
@@ -40,9 +53,21 @@ local SPEEDS = { 1, 2, 4, 8, 32 }
 local function secondsPerDay(speed)
 	return TICKS_PER_DAY / (SIM_HZ * speed)
 end
---* In-game year for an absolute tick, counting from 1200. 
-local function yearOf(tick)
-	return START_YEAR + math.floor(tick / (TICKS_PER_DAY * DAYS_PER_YEAR))
+--[[
+	*
+	 * In-game year for an absolute tick.
+	 *
+	 * `base` is the year the campaign opened in, carried on the world rather than assumed:
+	 * a match that starts in 1450 must show 1450 on the first frame, and a helper that
+	 * silently assumed 1200 would show 1450 only after the HUD had been corrected in three
+	 * places. The default is the standalone-server fallback.
+	 
+]]
+local function yearOf(tick, base)
+	if base == nil then
+		base = START_YEAR
+	end
+	return base + math.floor(tick / (TICKS_PER_DAY * DAYS_PER_YEAR))
 end
 --* Day index inside the year, 0..359. 
 local function dayOfYear(tick)
@@ -69,6 +94,8 @@ return {
 	DAYS_PER_SEASON = DAYS_PER_SEASON,
 	SEASONS_PER_YEAR = SEASONS_PER_YEAR,
 	START_YEAR = START_YEAR,
+	MIN_START_YEAR = MIN_START_YEAR,
+	MAX_START_YEAR = MAX_START_YEAR,
 	MAX_REALMS = MAX_REALMS,
 	SIM_HZ = SIM_HZ,
 	TICK_MS = TICK_MS,

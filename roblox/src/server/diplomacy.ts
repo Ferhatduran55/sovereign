@@ -89,5 +89,5 @@ export function applyPeace(w: WorldState, realm: number, target: number): void {
 /** The year a realm may next declare a war, for the client to show. */
 export function nextWarYear(w: WorldState, realm: number): number {
   const since = yearsSinceLastWar(w, realm);
-  return yearOfTick(w.tick) + math.max(0, 1 - since);
+  return yearOfTick(w) + math.max(0, 1 - since);
 }

@@ -81,7 +81,7 @@ local COST_PER_MAN = 0.35
 ]]
 local aiSeed, decideRealm
 local function stepAi(w, humanRealms, log)
-	local year = yearOfTick(w.tick)
+	local year = yearOfTick(w)
 	for _, realm in w.realms do
 		if not realm.alive then
 			continue
@@ -543,7 +543,7 @@ function shouldSeekPeace(w, realm, enemy, rng)
 	local theirs = if other == nil then 0 else #other.provinces
 	-- A war that has barely started is not worth ending; a realm with momentum should
 	-- get to use it.
-	local years = yearOfTick(w.tick) - war.startedYear
+	local years = yearOfTick(w) - war.startedYear
 	if years < 1 then
 		-- ... unless it is being crushed.
 		return if own * 3 < theirs then rng:chance(0.6) else false
@@ -601,7 +601,7 @@ function yearsSinceLastWar(w, realmId)
 	if realm == nil then
 		return 999
 	end
-	return yearOfTick(w.tick) - realm.lastPeaceYear
+	return yearOfTick(w) - realm.lastPeaceYear
 end
 function warWith(w, a, b)
 	for _, war in w.wars do
@@ -641,7 +641,7 @@ function declareWar(w, attacker, defender)
 	local _arg0 = {
 		a = attacker,
 		b = defender,
-		startedYear = yearOfTick(w.tick),
+		startedYear = yearOfTick(w),
 	}
 	table.insert(_wars, _arg0)
 	return true
@@ -665,7 +665,7 @@ function makePeace(w, a, b)
 		end
 	end
 	w.wars = kept
-	local year = yearOfTick(w.tick)
+	local year = yearOfTick(w)
 	if a >= 0 and a < #w.realms then
 		w.realms[a + 1].lastPeaceYear = year
 	end

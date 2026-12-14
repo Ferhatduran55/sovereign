@@ -16,6 +16,9 @@ local castVote = _session.castVote
 local realmOfPlayer = _session.realmOfPlayer
 local SPEEDS = TS.import(script, game:GetService("ReplicatedStorage"), "shared", "types", "clock").SPEEDS
 local borderRealms = TS.import(script, game:GetService("ServerStorage"), "engine", "fog").borderRealms
+local _lobby = TS.import(script, game:GetService("ServerScriptService"), "server", "lobby")
+local canStart = _lobby.canStart
+local winner = _lobby.winner
 local CHANNEL = "SovereignRemotes"
 local function installRemotes()
 	local existing = game:GetService("ReplicatedStorage"):FindFirstChild(CHANNEL)
@@ -44,6 +47,8 @@ local function installRemotes()
 		requestDiplomacy = make("RequestDiplomacy"),
 		diplomacyReply = make("DiplomacyReply"),
 		assignment = make("Assignment"),
+		requestLobby = make("RequestLobby"),
+		lobbyUpdate = make("LobbyUpdate"),
 	}
 end
 --[[
@@ -202,7 +207,7 @@ local function sendWorldFrame(remotes, world, player, viewer)
 			table.insert(borders, r)
 		end
 	end
-	remotes.worldFrame:FireClient(player, world.tick, world.paused, world.speed, realms, provinces, armies, wars, borders)
+	remotes.worldFrame:FireClient(player, world.tick, world.paused, world.speed, realms, provinces, armies, wars, borders, world.startYear)
 end
 --* Sends each player the frame for their own realm. 
 local function broadcastWorld(remotes, world, players, session)
@@ -511,6 +516,40 @@ local function parseDiplomacy(world, payload)
 		target = t,
 	}
 end
+--[[
+	*
+	 * The lobby as every client may see it.
+	 *
+	 * Proposals travel as flat pairs `(realm, year)` rather than as player names, for the
+	 * same reason the world frame does: the client needs to draw a vote tally, and who voted
+	 * for what is already public in the lobby panel. A player's UserId never leaves the
+	 * server.
+	 
+]]
+local function lobbySnapshot(lobby, session, claimed, playerCount)
+	local proposals = {}
+	for _, p in lobby.proposals do
+		local realm = realmOfPlayer(session, p.player)
+		if realm >= 0 then
+			local _year = p.year
+			-- ▼ Array.push ▼
+			table.insert(proposals, realm)
+			table.insert(proposals, _year)
+			-- ▲ Array.push ▲
+		end
+	end
+	local lead = winner(lobby)
+	return {
+		phase = lobby.phase,
+		proposals = proposals,
+		leadingYear = if lead == nil then -1 else lead,
+		chosenYear = lobby.chosenYear,
+		canStart = canStart(lobby, claimed),
+		hostRealm = if lobby.host ~= nil then realmOfPlayer(session, lobby.host) else -1,
+		playerCount = playerCount,
+		claimedCount = claimed,
+	}
+end
 return {
 	installRemotes = installRemotes,
 	sendWorldFrame = sendWorldFrame,
@@ -525,4 +564,5 @@ return {
 	applyOrderChecked = applyOrderChecked,
 	applySpeedVote = applySpeedVote,
 	parseDiplomacy = parseDiplomacy,
+	lobbySnapshot = lobbySnapshot,
 }

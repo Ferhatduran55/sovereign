@@ -38,6 +38,7 @@ import { emptyWorld, ProvinceState, RealmState, WorldState } from "shared/types/
 import { makeProvince, makeRealm } from "engine/world";
 import type { CultureId } from "shared/types/culture";
 import { CULTURE_IDS } from "shared/types/culture";
+import { CONTINENTS, EARTH_PROVINCES, EarthProvince, INLAND_SEAS } from "data/earth";
 
 /** Heightfield resolution: HF_N x HF_N samples across the world. */
 export const HF_N = 257;
@@ -360,7 +361,18 @@ export function generateGeography(seed: number, targetProvinces: number): Geogra
   // never wrote stayed 0, so every pair looked adjacent. Nested arrays keyed by
   // the lower index are the same idea without the square: `touches[a][b]` exists
   // only for pairs that actually meet, which on this map is ~2.5k pairs.
-  const n = finalSeeds.size();
+  buildAdjacency(geo, finalSeeds.size());
+  return geo;
+}
+
+/**
+ * Adjacency from the cell map, shared by both generators.
+ *
+ * Two provinces are neighbours when they share at least two cell edges. A single shared
+ * corner makes a one-cell spearhead on the map and a redundant front line in the war
+ * model, so the threshold is two.
+ */
+function buildAdjacency(geo: Geography, n: number): void {
   // Keyed by `lo * n + hi`, so the map only ever holds pairs that actually
   // touch. Iterating a Map in roblox-ts is `for (const [k, v] of map)`.
   const touches = new Map<number, number>();
@@ -397,7 +409,38 @@ export function generateGeography(seed: number, targetProvinces: number): Geogra
     geo.neighbours[hi].push(lo);
   }
 
-  return geo;
+  // A province with no neighbours is unplayable: it cannot be invaded, cannot trade, and
+  // the AI's frontier walk never visits it. On the projective map this never happened --
+  // seeds were spaced so every province had several borders -- but on Earth a city whose
+  // neighbours are all much larger can share fewer than two cells with every other, and
+  // the threshold then leaves it isolated. Measured: 11 of 345, including Delhi, Panama
+  // and Sydney, which are not islands.
+  //
+  // The fix is a link to the nearest province, not a lower threshold: dropping the
+  // threshold to one cell would also connect provinces that touch at a single corner,
+  // which produces a one-cell spearhead and a redundant front line. A nearest-neighbour
+  // edge is a deliberate edit to the graph that can be counted, and it is counted here.
+  let repaired = 0;
+  for (let i = 0; i < n; i++) {
+    if (geo.neighbours[i].size() > 0) continue;
+    let best = -1;
+    let bestD = math.huge;
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const a = geo.provinces[i];
+      const b = geo.provinces[j];
+      const d = (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z);
+      if (d < bestD) {
+        bestD = d;
+        best = j;
+      }
+    }
+    if (best < 0) continue;
+    geo.neighbours[i].push(best);
+    geo.neighbours[best].push(i);
+    repaired += 1;
+  }
+  (geo as unknown as { repairedIslands: number }).repairedIslands = repaired;
 }
 
 /**
@@ -409,55 +452,138 @@ export function generateGeography(seed: number, targetProvinces: number): Geogra
  * interior. The flood is breadth-first in a deterministic order, so realm
  * borders are reproducible from the seed.
  */
-export function placeRealms(geo: Geography, realmCount: number, seed: number): WorldState {
-  const w = emptyWorld(seed);
-  w.provinces = geo.provinces;
+export function placeRealms(geo: Geography, realmCount: number, seed: number, startYear?: number): WorldState {
+  const w = emptyWorld(seed, startYear);
+  // A *copy* of the province records, not the array itself.
+  //
+  // `Geography` is an input that callers keep: the lobby builds a world at the fallback
+  // year to let players claim realms, then applies the voted era to it, and a test that
+  // places two worlds to compare eras keeps both. Sharing the records meant the second
+  // world aliased the first's provinces, so applying an era to one was applying it to
+  // both -- comparison impossible, and in the lobby a re-generated world would silently
+  // carry the previous match's devastation.
+  w.provinces = [];
+  for (const p of geo.provinces) w.provinces.push({ ...p, visibleTo: [], buildings: [] });
 
   const n = geo.provinces.size();
   const count = math.min(realmCount, n);
-  const capitals: Array<number> = [];
-  if (n > 0) {
-    // First capital: the province closest to the land centroid, which sits in
-    // the interior rather than on a peninsula.
-    let cx = 0;
-    let cz = 0;
-    for (const p of geo.provinces) {
-      cx += p.x;
-      cz += p.z;
-    }
-    cx /= n;
-    cz /= n;
-    let best = 0;
-    let bestD = math.huge;
-    for (let i = 0; i < n; i++) {
-      const p = geo.provinces[i];
-      const d = (p.x - cx) * (p.x - cx) + (p.z - cz) * (p.z - cz);
-      if (d < bestD) {
-        bestD = d;
-        best = i;
+  const componentOf: Array<number> = [];
+  const componentSize: Array<number> = [];
+  {
+    for (let i = 0; i < n; i++) componentOf.push(-1);
+    let nextComponent = 0;
+    for (let start = 0; start < n; start++) {
+      if (componentOf[start] !== -1) continue;
+      const stack: Array<number> = [start];
+      componentOf[start] = nextComponent;
+      let size = 0;
+      while (stack.size() > 0) {
+        const cur = stack[stack.size() - 1];
+        stack.pop();
+        size += 1;
+        for (const nb of geo.neighbours[cur]) {
+          if (componentOf[nb] !== -1) continue;
+          componentOf[nb] = nextComponent;
+          stack.push(nb);
+        }
       }
+      componentSize.push(size);
+      nextComponent += 1;
     }
-    capitals.push(best);
   }
-  while (capitals.size() < count) {
-    let pick = -1;
-    let pickD = -1;
-    for (let i = 0; i < n; i++) {
-      if (capitals.indexOf(i) >= 0) continue;
-      const p = geo.provinces[i];
-      let nearest = math.huge;
-      for (const c of capitals) {
-        const q = geo.provinces[c];
-        const d = (p.x - q.x) * (p.x - q.x) + (p.z - q.z) * (p.z - q.z);
-        if (d < nearest) nearest = d;
+  /**
+   * Capitals are allocated to components in proportion to their size.
+   *
+   * This is the part that took three attempts. Placing one capital per component
+   * assumed components were continents; on this map they are one supercontinent of 296
+   * provinces and twenty-one islands of one to six. One-per-component therefore put a
+   * capital on every island, one in Europe, and left 193 provinces to a single realm.
+   *
+   * Proportional allocation is what a map with one dominant landmass actually wants:
+   * the big component gets most of the capitals, and the small ones get one each only
+   * when they are big enough to deserve it.
+   */
+  /** Components, largest first, so the proportional split is deterministic. */
+  const componentOrder: Array<number> = [];
+  for (let c = 0; c < componentSize.size(); c++) componentOrder.push(c);
+  componentOrder.sort((a, b) => componentSize[a] > componentSize[b]);
+
+  const capitals: Array<number> = [];
+  const allocation: Array<number> = [];
+  {
+    let left = count;
+    const quota: Array<number> = [];
+    for (let c = 0; c < componentSize.size(); c++) {
+      quota.push((componentSize[c] / n) * count);
+      allocation.push(0);
+    }
+    // Largest remainder: give every component its floor, then hand out the rest to
+    // whoever was rounded down hardest. A plain floor would leave capitals unused
+    // whenever the fractions sum to less than `count`.
+    for (let c = 0; c < quota.size(); c++) {
+      allocation[c] = math.floor(quota[c]);
+      left -= allocation[c];
+    }
+    while (left > 0) {
+      let bestC = -1;
+      let bestFrac = -1;
+      for (let c = 0; c < quota.size(); c++) {
+        const frac = quota[c] - allocation[c];
+        // Ties go to the larger component: a two-province island should not get a
+        // capital before the continent does.
+        if (frac > bestFrac || (frac === bestFrac && bestC >= 0 && componentSize[c] > componentSize[bestC])) {
+          bestFrac = frac;
+          bestC = c;
+        }
       }
-      if (nearest > pickD) {
-        pickD = nearest;
-        pick = i;
+      if (bestC < 0) break;
+      allocation[bestC] += 1;
+      left -= 1;
+    }
+    // A component smaller than the number of capitals it was allocated cannot host
+    // them; its extra allocation is handed back and redistributed.
+    let surplus = 0;
+    for (let c = 0; c < allocation.size(); c++) {
+      if (allocation[c] > componentSize[c]) {
+        surplus += allocation[c] - componentSize[c];
+        allocation[c] = componentSize[c];
       }
     }
-    if (pick < 0) break;
-    capitals.push(pick);
+    while (surplus > 0) {
+      let bestC = -1;
+      for (let c = 0; c < allocation.size(); c++) {
+        if (allocation[c] >= componentSize[c]) continue;
+        if (bestC < 0 || componentSize[c] > componentSize[bestC]) bestC = c;
+      }
+      if (bestC < 0) break;
+      allocation[bestC] += 1;
+      surplus -= 1;
+    }
+  }
+
+  for (const comp of componentOrder) {
+    const want = allocation[comp];
+    for (let k = 0; k < want; k++) {
+      let pick = -1;
+      let pickD = -1;
+      for (let i = 0; i < n; i++) {
+        if (componentOf[i] !== comp) continue;
+        if (capitals.indexOf(i) >= 0) continue;
+        const p = geo.provinces[i];
+        let nearest = math.huge;
+        for (const c of capitals) {
+          const q = geo.provinces[c];
+          const d = (p.x - q.x) * (p.x - q.x) + (p.z - q.z) * (p.z - q.z);
+          if (d < nearest) nearest = d;
+        }
+        if (nearest > pickD) {
+          pickD = nearest;
+          pick = i;
+        }
+      }
+      if (pick < 0) break;
+      capitals.push(pick);
+    }
   }
 
   const owner: Array<number> = [];
@@ -535,7 +661,11 @@ export function placeRealms(geo: Geography, realmCount: number, seed: number): W
   w.aliveRealms = w.realms.size();
 
   for (let i = 0; i < n; i++) {
-    const p = geo.provinces[i];
+    // `w.provinces`, not `geo.provinces`: the world owns copies (see above), and writing
+    // ownership into the geography left every province on the map unowned while the
+    // realm lists were correct -- a world where the board is grey and the HUD says the
+    // realm holds 60 provinces.
+    const p = w.provinces[i];
     p.realm = owner[i];
     if (owner[i] >= 0) w.realms[owner[i]].provinces.push(i);
   }
@@ -543,7 +673,7 @@ export function placeRealms(geo: Geography, realmCount: number, seed: number): W
   // Capitals get a city and the highest development, because the campaign opens
   // with one urban centre per realm rather than a uniform field of villages.
   for (let r = 0; r < capitals.size(); r++) {
-    const cap = geo.provinces[capitals[r]];
+    const cap = w.provinces[capitals[r]];
     cap.kind = "city";
     cap.development = 4;
     cap.market = 1;
@@ -591,8 +721,15 @@ export function validateGeography(geo: Geography, w: WorldState): GeographyRepor
   const n = w.provinces.size();
   if (n < 300) problems.push(`only ${n} provinces (design floor 300)`);
   if (w.realms.size() < 2) problems.push(`only ${w.realms.size()} realms`);
-  if (geo.landFraction < 0.3) problems.push(`land fraction ${string.format("%.3f", geo.landFraction)} below 0.30`);
-  if (geo.landFraction > 0.75) problems.push(`land fraction ${string.format("%.3f", geo.landFraction)} above 0.75`);
+  // The land bounds were tuned on a fictional continent, which the procedural generator
+  // keeps at 55-62% land by construction. Earth is 29% land and the map crops to the
+  // inhabited latitudes, so the lower bound had to move: the check that matters is not
+  // "is this the same continent as before" but "is there enough land to play on and
+  // enough water that the map is not one blob". 15% of the cropped board is still a
+  // board with ocean in it; below that every province touches every other and the war
+  // model stops meaning anything.
+  if (geo.landFraction < 0.15) problems.push(`land fraction ${string.format("%.3f", geo.landFraction)} below 0.15`);
+  if (geo.landFraction > 0.85) problems.push(`land fraction ${string.format("%.3f", geo.landFraction)} above 0.85`);
 
   let minSize = math.huge;
   let maxSize = 0;
@@ -657,4 +794,251 @@ export function seedHash(s: string): number {
     h = (h * 16777619) % 4294967296;
   }
   return h;
+}
+
+// ---------------------------------------------------------------------------
+// Real Earth
+// ---------------------------------------------------------------------------
+
+/**
+ * The world as it actually is, rather than as noise makes it.
+ *
+ * Everything downstream of `Geography` -- `placeRealms`, adjacency, biomes, the
+ * renderer -- consumes this function's output and cannot tell the difference. That is
+ * deliberate: the fictional generator stays, and a server picks one or the other. The
+ * alternative, rewriting the campaign to be "about Earth", would have put a
+ * continental special case in every system.
+ *
+ * Three things are genuinely different from the procedural path:
+ *
+ * **The land mask is a polygon test, not a noise field.** A heightfield cell is land
+ * if it is inside a continent ring and outside an inland sea. That makes the coastline
+ * fixed and recognisable; it also means the biome rule cannot be "high = mountain",
+ * because there is no height. Latitude and a small noise term stand in for climate,
+ * which is what actually determines terrain on Earth anyway: deserts near the tropics,
+ * forest at temperate mid-latitudes, tundra at the top.
+ *
+ * **Province centres are real cities.** The generator does not scatter seeds and then
+ * name the results; it places one province per named city, so the province called
+ * "Alexandria" is at Alexandria. Regions without a city in the data are simply not
+ * provinces, which is why Siberia is empty and Italy is crowded -- history, not a bug.
+ *
+ * **One province per cell, not one per seed.** A city is a point; the Voronoi
+ * assignment gives it the surrounding cells, and cities closer than a cell apart merge
+ * into one province. That is why the data list drops duplicates: two names for the same
+ * city would otherwise compete for the same ground and produce a one-cell province with
+ * no borders.
+ */
+export function generateEarth(seed: number): Geography {
+  const heights: Array<number> = [];
+  const moisture: Array<number> = [];
+  const biome: Array<number> = [];
+  let land = 0;
+
+  const landAt = (lon: number, lat: number): boolean => earthLandAt(lon, lat);
+
+  for (let j = 0; j < HF_N; j++) {
+    const v = j / (HF_N - 1);
+    const lat = 82.0 - v * (82.0 - -58.0);
+    for (let i = 0; i < HF_N; i++) {
+      const u = i / (HF_N - 1);
+      const lon = -180 + u * 360;
+      if (!landAt(lon, lat)) {
+        heights.push(0);
+        moisture.push(0);
+        biome.push(BIOME_SEA);
+        continue;
+      }
+      // Climate, not elevation. `abs(lat)` drives the bands; the noise term breaks up
+      // the latitudinal stripes so a desert does not become a perfect rectangle.
+      const wobble = fbm(u * 7.0, v * 7.0, seed + 31, 3);
+      const absLat = math.abs(lat);
+      const wet = math.clamp(0.72 - absLat / 95 + wobble * 0.55 - smoothstep(14, 32, absLat) * 0.42, 0, 1);
+      const relief = 0.5 + fbm(u * 5.5, v * 5.5, seed + 57, 4) * 0.9;
+      const h = math.clamp(relief * (0.72 + wobble * 0.45), 0, 1);
+
+      moisture.push(wet);
+      heights.push(h);
+      if (h > 0.74) {
+        biome.push(BIOME_MOUNTAIN);
+      } else if (h > 0.58) {
+        biome.push(BIOME_HILL);
+      } else if (wet < 0.3 && absLat < 42) {
+        biome.push(BIOME_DESERT);
+      } else if (wet > 0.74) {
+        biome.push(BIOME_FOREST);
+      } else if (wet > 0.62 && absLat < 26) {
+        biome.push(BIOME_SWAMP);
+      } else {
+        biome.push(BIOME_PLAIN);
+      }
+      land += 1;
+    }
+  }
+
+  const geo: Geography = {
+    seed,
+    heights,
+    moisture,
+    biome,
+    cellProvince: [],
+    provinces: [],
+    neighbours: [],
+    landFraction: land / (HF_N * HF_N),
+  };
+
+  // One seed per named city.
+  const seeds: Array<number> = [];
+  // The source record goes *with* the seed. Indexing `EARTH_PROVINCES` by province id
+  // instead was a name-shift bug of exactly one entry per dropped city: Carthage was
+  // skipped for landing on another city's cell, and from then on every province carried
+  // the name of the one before it -- Rome's ground called Carthage, Carthage's called
+  // Volubilis, and the map's coordinates agreed with `earth.ts` while the labels did not.
+  const sources: Array<EarthProvince> = [];
+  const used = new Map<number, number>();
+  for (const city of EARTH_PROVINCES) {
+    const p = city;
+    const u = (p.lon + 180) / 360;
+    const v = 1 - (p.lat - -58.0) / (82.0 - -58.0);
+    const i = math.clamp(math.floor(u * (HF_N - 1) + 0.5), 0, HF_N - 1);
+    const j = math.clamp(math.floor(v * (HF_N - 1) + 0.5), 0, HF_N - 1);
+    // A coastal city's own cell is often sea: the rounding to a cell can put Cork, whose
+    // coordinates are on the shoreline, one cell offshore. Dropping it leaves its name in
+    // `EARTH_PROVINCES` with no province to match, and the name then attaches to whichever
+    // province the index happened to land on -- a map where the pin says Cork and the
+    // ground is fifty units inland.
+    //
+    // So instead of dropping, the seed searches outward for the nearest land cell. The
+    // search is a fixed ring walk, not a flood, and it terminates: the polygon test
+    // guarantees every named city has land within a few cells (the generator script
+    // already nudged the coordinates onto land before writing them).
+    let cell = j * HF_N + i;
+    if (geo.biome[cell] === BIOME_SEA) {
+      let found = -1;
+      for (let radius = 1; radius <= 6 && found < 0; radius++) {
+        for (let dz = -radius; dz <= radius && found < 0; dz++) {
+          for (let dx = -radius; dx <= radius && found < 0; dx++) {
+            const ni = i + dx;
+            const nj = j + dz;
+            if (ni < 0 || nj < 0 || ni >= HF_N || nj >= HF_N) continue;
+            const cand = nj * HF_N + ni;
+            if (geo.biome[cand] !== BIOME_SEA) found = cand;
+          }
+        }
+      }
+      if (found < 0) continue;
+      cell = found;
+    }
+    // A city on a cell another city already took is the same province under a second
+    // name. Keeping both would give one of them no cells, no borders, and no way to be
+    // conquered -- a province that exists in the realm list and nowhere on the map.
+    if (used.has(cell)) continue;
+    used.set(cell, seeds.size());
+    seeds.push(cell);
+    sources.push(p);
+  }
+
+  assignProvinces(geo, seeds);
+
+  for (let i = 0; i < seeds.size(); i++) {
+    const s = seeds[i];
+    const x = (s % HF_N) * HF_CELL;
+    const z = math.floor(s / HF_N) * HF_CELL;
+    const p = makeProvince(i, x, z);
+    const b = geo.biome[s];
+    const src = sources[i];
+    p.name = src !== undefined ? src.name : `Province ${i}`;
+    p.terrain = BIOME_NAMES[b];
+    p.fertility = math.max(0.05, math.min(1, geo.moisture[s] * (b === BIOME_DESERT ? 0.35 : 1) * (b === BIOME_MOUNTAIN ? 0.5 : 1)));
+    // The data's own `kind` wins: a city named "Roma" is a city, not a hill fort that
+    // happens to be called Rome.
+    p.kind = src !== undefined ? src.kind : b === BIOME_HILL || b === BIOME_MOUNTAIN ? "castle" : "village";
+    p.prosperity = 30 + p.fertility * 40;
+    p.population = 300 + p.fertility * 2600;
+    geo.provinces.push(p);
+  }
+
+  buildAdjacency(geo, seeds.size());
+  return geo;
+}
+
+/**
+ * The Earth land mask, by longitude and latitude.
+ *
+ * Exported because the map gate asserts the coastlines directly -- "the Mediterranean is
+ * water" is a fact a test can check and a rendering bug cannot hide from, and it is worth
+ * more than a visual diff of 464 tiles.
+ */
+export function earthLandAt(lon: number, lat: number): boolean {
+  // roblox-ts has no `for...of` over a table, so the rings are named. The names are also
+  // the only thing that makes a map-debugging failure legible: "the Caspian swallowed
+  // Anatolia" beats "a ring did something".
+  for (const name of SEA_NAMES) {
+    const ring = INLAND_SEAS[name];
+    if (ring !== undefined && pointInRing(lon, lat, ring)) return false;
+  }
+  for (const name of CONTINENT_NAMES) {
+    const ring = CONTINENTS[name];
+    if (ring !== undefined && pointInRing(lon, lat, ring)) return true;
+  }
+  return false;
+}
+
+/** Inland water inside a continent: the Caspian, the Black Sea, the Lakes. */
+export const SEA_NAMES: ReadonlyArray<string> = ["caspian", "black_sea", "aral", "great_lakes"];
+
+/** Every landmass ring, in the order the mask tests them. */
+export const CONTINENT_NAMES: ReadonlyArray<string> = [
+  "eurasia",
+  "africa",
+  "north_america",
+  "south_america",
+  "australia",
+  "greenland",
+  "madagascar",
+  "britain",
+  "ireland",
+  "japan",
+  "new_zealand",
+  "indonesia",
+  "philippines",
+  "iceland",
+  "sri_lanka",
+  "cuba",
+  "arabia",
+  "anatolia",
+  "italy",
+  "maghreb",
+];
+
+/**
+ * Land by *board* position, which is what a test has after projecting.
+ *
+ * The projection is duplicated here deliberately: a test that converted board
+ * coordinates back to longitude using the same inverted formula the engine used would
+ * pass with a flipped axis.
+ */
+export function earthIsLand(u: number, v: number): boolean {
+  const lon = -180 + u * 360;
+  const lat = 82.0 - v * (82.0 - -58.0);
+  return earthLandAt(lon, lat);
+}
+
+/** Even-odd point-in-ring test, matching the generator script's. */
+function pointInRing(x: number, y: number, ring: ReadonlyArray<number>): boolean {
+  let inside = false;
+  const n = ring.size() / 2;
+  let j = n - 1;
+  for (let i = 0; i < n; i++) {
+    const xi = ring[i * 2];
+    const yi = ring[i * 2 + 1];
+    const xj = ring[j * 2];
+    const yj = ring[j * 2 + 1];
+    if (yi > y !== yj > y) {
+      const t = (y - yi) / (yj - yi);
+      if (x < xi + t * (xj - xi)) inside = !inside;
+    }
+    j = i;
+  }
+  return inside;
 }

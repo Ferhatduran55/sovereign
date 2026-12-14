@@ -146,7 +146,7 @@ function step(world, runtime, humanRealms)
 		runtime.lastReport = advanceArmies(world, runtime.battles, runtime.sieges, runtime.nextIds)
 	end
 	if world.endedYear == 0 and world.aliveRealms <= 1 then
-		world.endedYear = yearOfTick(world.tick)
+		world.endedYear = yearOfTick(world)
 		world.victory = "sovereignty"
 		world.paused = true
 	end
